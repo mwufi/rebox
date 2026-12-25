@@ -16,3 +16,7 @@ infra/terraform
 **/.ruff_cache
 **/coverage
 apps/api/public
+rebox.env
+backups
+build.log
+start.log

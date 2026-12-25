@@ -1,4 +1,5 @@
-# Rebox local stack.
+# Rebox development stack: fixed passwords, reachable from this machine only.
+# To run a server for real use, use ./rebox up (docs/SELF_HOSTING.md).
 #   cp .env.example .env && docker compose up --build     → http://localhost:3000
 #   docker compose up -d --wait db                         → just Postgres on :54329 (make up)
 # Values come from .env (compose reads it for ${...}); defaults match .env.example.
@@ -51,7 +52,7 @@ services:
     environment:
       POSTGRES_PASSWORD: dev
       POSTGRES_DB: rebox
-    ports: ["${DB_HOST_PORT:-54329}:5432"]
+    ports: ["127.0.0.1:${DB_HOST_PORT:-54329}:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       # TCP check: the image's init phase runs a socket-only server, which must not count as ready.
@@ -83,6 +84,18 @@ services:
       REBOX_DESCRIPTION: ${REBOX_DESCRIPTION:-}
       REBOX_ACCESS: ${REBOX_ACCESS:-public}
       REBOX_ORIGINS: ${REBOX_ORIGINS:-}
+      REBOX_SETUP_TOKEN: ${REBOX_SETUP_TOKEN:-}
+      REBOX_SESSION_DAYS: ${REBOX_SESSION_DAYS:-30}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      X_CLIENT_ID: ${X_CLIENT_ID:-}
+      X_CLIENT_SECRET: ${X_CLIENT_SECRET:-}
+      COSIGN_CLIENT_ID: ${COSIGN_CLIENT_ID:-}
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_NAME: ${OIDC_NAME:-}
+      OIDC_TRUST_EMAIL: ${OIDC_TRUST_EMAIL:-false}
       REBOX_MOVED_TO: ${REBOX_MOVED_TO:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       WIKI_MODEL: ${WIKI_MODEL:-claude-haiku-5-5}

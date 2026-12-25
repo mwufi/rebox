@@ -87,7 +87,7 @@ export function useDebounced<T>(value: T, ms: number): T {
 
 export function useTitle(title: string | null | undefined) {
   useEffect(() => {
-    document.title = title ? `${title} · Rebox` : 'Rebox — an open people graph';
+    document.title = title ? `${title} · Rebox` : 'Rebox';
   }, [title]);
 }
 

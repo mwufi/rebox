@@ -52,6 +52,10 @@ class Connector(Protocol):
 
 
 def is_enabled(connector: Connector, ctx: Ctx) -> bool:
+    """``REBOX_SOURCES`` (comma-separated), when set, names the only connectors that may run by themselves."""
+    only = ctx.env.get("REBOX_SOURCES")
+    if only is not None and connector.name not in {s.strip() for s in only.split(",")}:
+        return False
     check = getattr(connector, "enabled", None)
     return bool(check(ctx)) if callable(check) else True
 

@@ -1,8 +1,8 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Layout } from '../src/App';
+
 import { createClient, type ServerCard } from '../src/api';
 import { ServerGate, ServerSwitcher } from '../src/components/Servers';
 import { kindPhrase } from '../src/lib/format';
@@ -10,8 +10,11 @@ import { clearCache } from '../src/lib/hooks';
 import { kindLooks, kindStyles, lookOf } from '../src/lib/kinds';
 import { HOME, adminTokenKey, entryFor, locate, parseServerUrl, readServers, removeServer, saveServer, serverHref, urlOfKey } from '../src/lib/servers';
 import { ServerProvider } from '../src/lib/session';
-import { HomePage, examplesFor, EXAMPLES } from '../src/pages/Home';
-import { PREDICATES, mockFetch } from './fixtures';
+import { HomePage } from '../src/pages/Home';
+import { AccountMenu } from '../src/components/AccountMenu';
+import { Layout } from '../src/frame/Frame';
+import { PALETTE, graphColors } from '../src/lib/graphColor';
+import { mockFetch } from './fixtures';
 
 const SF: ServerCard = { rebox: 'v0', name: 'SF Startups', description: null, access: 'public', kinds: ['company', 'event', 'launch', 'list', 'person', 'place'], you: { role: 'anonymous', can_read: true } };
 const BOOKS: ServerCard = {
@@ -22,12 +25,6 @@ const BOOKS: ServerCard = {
   kinds: ['author', 'book', 'list', 'publisher'],
   you: { role: 'anonymous', can_read: true },
 };
-const BOOK_PREDICATES = [
-  { id: 'name', subject_kinds: ['author', 'book'], object_kind: null, cardinality: 'one' as const, meta: { label: 'Name' } },
-  { id: 'wrote', subject_kinds: ['author'], object_kind: 'book', cardinality: 'many' as const, meta: { label: 'Wrote' } },
-  { id: 'includes', subject_kinds: ['list'], object_kind: '*', cardinality: 'many' as const, meta: { label: 'Includes', private: true } },
-];
-
 afterEach(() => vi.unstubAllGlobals());
 
 describe('server addresses', () => {
@@ -117,11 +114,6 @@ describe('kinds a server defines', () => {
     expect(kindPhrase(['company'], 'or')).toBe('a company');
     expect(kindPhrase([], 'and')).toBe('entities');
   });
-
-  it('get example queries from their own predicates', () => {
-    expect(examplesFor(PREDICATES.concat([{ id: 'launched', subject_kinds: ['company'], object_kind: 'launch', cardinality: 'many', meta: {} }]))).toBe(EXAMPLES);
-    expect(examplesFor(BOOK_PREDICATES)).toEqual([{ q: 'Every author with a “wrote” book', href: '/query?find=author&w=edge%7Ewrote%7Eout', code: 'find author · wrote → *' }]);
-  });
 });
 
 function renderWith(card: ServerCard | Response, ui: React.ReactNode, serverKey = HOME, routes: Parameters<typeof mockFetch>[0] = {}) {
@@ -142,12 +134,11 @@ describe('ServerSwitcher', () => {
     renderWith(SF, <ServerSwitcher />);
     const button = await screen.findByRole('button', { name: 'SF Startups' });
     await userEvent.click(button);
-    const dialog = screen.getByRole('dialog', { name: 'Servers' });
+    const dialog = screen.getByRole('dialog', { name: 'Graphs' });
     const rows = within(dialog).getAllByRole('listitem');
     expect(rows.map((r) => within(r).getByRole('link').getAttribute('href'))).toEqual(['/', '/s/books.example.com/']);
     expect(rows[0]!.getAttribute('aria-current')).toBe('true');
     expect(within(rows[1]!).getByText('signed in')).toBeTruthy();
-    expect(within(dialog).getByText('Not signed in to SF Startups')).toBeTruthy();
     await userEvent.click(within(rows[1]!).getByRole('button', { name: 'Remove Reading Room' }));
     expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
     expect(readServers().map((e) => e.key)).toEqual([HOME]);
@@ -162,19 +153,19 @@ describe('ServerSwitcher', () => {
     vi.stubGlobal('fetch', remote.fetch);
     renderWith(SF, <ServerSwitcher />);
     await userEvent.click(await screen.findByRole('button', { name: 'SF Startups' }));
-    await userEvent.type(screen.getByLabelText('Server address'), 'books.example.com');
+    await userEvent.type(screen.getByLabelText('Graph address'), 'books.example.com');
     await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
     expect(await screen.findByText('Reading Room')).toBeTruthy();
     expect(screen.getByText('Authors and the books they wrote.')).toBeTruthy();
     expect(remote.calls[0]!.url).toBe('https://books.example.com/v0/server');
 
-    await userEvent.type(screen.getByLabelText('Token for this server'), 'wrong');
+    await userEvent.type(screen.getByLabelText('Token for this graph'), 'wrong');
     await userEvent.click(screen.getByRole('button', { name: 'Open' }));
     expect((await screen.findByRole('alert')).textContent).toContain('That token was not accepted.');
     expect(assign).not.toHaveBeenCalled();
 
-    await userEvent.clear(screen.getByLabelText('Token for this server'));
-    await userEvent.type(screen.getByLabelText('Token for this server'), 'rbxu_ada_x');
+    await userEvent.clear(screen.getByLabelText('Token for this graph'));
+    await userEvent.type(screen.getByLabelText('Token for this graph'), 'rbxu_ada_x');
     await userEvent.click(screen.getByRole('button', { name: 'Open' }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/s/books.example.com/'));
     expect(entryFor('books.example.com')).toEqual({ key: 'books.example.com', url: 'https://books.example.com', name: 'Reading Room', token: 'rbxu_ada_x' });
@@ -185,25 +176,44 @@ describe('ServerSwitcher', () => {
     vi.stubGlobal('fetch', mockFetch({}).fetch);
     renderWith(SF, <ServerSwitcher />);
     await userEvent.click(await screen.findByRole('button', { name: 'SF Startups' }));
-    await userEvent.type(screen.getByLabelText('Server address'), 'nothing.example.com');
+    await userEvent.type(screen.getByLabelText('Graph address'), 'nothing.example.com');
     await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('No Rebox server answered at that address.');
-    await userEvent.clear(screen.getByLabelText('Server address'));
-    await userEvent.type(screen.getByLabelText('Server address'), 'localhost:3000');
+    expect((await screen.findByRole('alert')).textContent).toContain('No graph answered at that address.');
+    await userEvent.clear(screen.getByLabelText('Graph address'));
+    await userEvent.type(screen.getByLabelText('Graph address'), 'localhost:3000');
     await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('That is the server you opened this page from.');
+    expect((await screen.findByRole('alert')).textContent).toContain('That is the graph you opened this page from.');
   });
 
   it('shows who is signed in and signs out', async () => {
     const reload = vi.fn();
     vi.stubGlobal('location', { ...window.location, reload });
     saveServer({ key: HOME, url: '', token: 'rbxu_ada_x' });
-    renderWith({ ...SF, you: { role: 'user', can_read: true, id: 'ada', name: 'Ada', layers: [], local_ids: 'u1-' } }, <ServerSwitcher />);
-    await userEvent.click(await screen.findByRole('button', { name: 'SF Startups' }));
-    expect(screen.getByText('Ada')).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    renderWith({ ...SF, you: { role: 'user', can_read: true, id: 'ada', name: 'Ada', layers: [], local_ids: 'u1-' } }, <AccountMenu />);
+    await userEvent.click(await screen.findByRole('button', { name: /Ada/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
     expect(reload).toHaveBeenCalled();
     expect(entryFor(HOME).token).toBeUndefined();
+  });
+
+  it('offers Settings only to someone who may change them, and sign-in to a visitor', async () => {
+    renderWith({ ...SF, you: { role: 'user', can_read: true, id: 'ada', name: 'Ada', can: { manage: true } } }, <AccountMenu />);
+    await userEvent.click(await screen.findByRole('button', { name: /Ada/ }));
+    expect(await screen.findByRole('menuitem', { name: 'Settings' })).toBeTruthy();
+    cleanup();
+    renderWith(SF, <AccountMenu />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('dialog', { name: 'Sign in to SF Startups' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Settings' })).toBeNull();
+  });
+});
+
+describe('graph colours', () => {
+  it('stay the same wherever a graph is opened, and differ within one list', () => {
+    const remote = graphColors([{ key: 'books.example.com' }], 'rebox.example').get('books.example.com');
+    expect(graphColors([{ key: HOME }], 'books.example.com').get(HOME)).toBe(remote);
+    const many = graphColors(PALETTE.map((_, i) => ({ key: `g${i}.example.com` })), 'x');
+    expect(new Set(many.values()).size).toBe(PALETTE.length);
   });
 });
 
@@ -214,7 +224,7 @@ describe('a server that will not let us read', () => {
     const card: ServerCard = { ...BOOKS, access: 'private', you: { role: 'anonymous', can_read: false } };
     const m = renderWith(card, <Layout />, 'books.example.com');
     expect(await screen.findByRole('heading', { name: 'Reading Room is private' })).toBeTruthy();
-    expect(screen.queryByRole('search')).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull();
     vi.stubGlobal('fetch', m.fetch);
     await userEvent.type(screen.getByLabelText('Token for Reading Room'), 'rbxu_ada_x');
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
@@ -235,36 +245,53 @@ describe('a server that will not let us read', () => {
   it('a home server from before the server card still browses', async () => {
     renderWith(new Response('{"error":"not_found"}', { status: 404 }), <Layout />);
     expect(await screen.findByRole('button', { name: 'localhost:3000' })).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: 'Main' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: /No answer/ })).toBeNull();
   });
 });
 
-describe('HomePage on a server with its own vocabulary', () => {
-  it('takes its title, kinds and examples from the server', async () => {
+const EMPTY = { 'GET /v0/changes*': () => ({ changes: [], next: 0 }), 'POST /v0/query': () => ({ results: [], next: null }) };
+
+describe('home', () => {
+  it('takes its title and kinds from the graph, the biggest first, each a link to its table', async () => {
     renderWith(BOOKS, <HomePage />, 'books.example.com', {
-      'GET /v0/stats': () => ({ entities: { author: 6, book: 16, publisher: 3 }, claims: 148, layers: [{ id: 'public/catalogue', claims: 148 }], last_seq: 0 }),
-      'GET /v0/changes*': () => ({ changes: [], next: 0 }),
-      'GET /v0/predicates': () => BOOK_PREDICATES,
+      ...EMPTY,
+      'GET /v0/stats': () => ({ entities: { author: 6, book: 1600, publisher: 0 }, claims: 148, layers: [], last_seq: 0 }),
     });
     expect(await screen.findByRole('heading', { level: 1, name: 'Reading Room' })).toBeTruthy();
-    expect(screen.getByText(/Authors and the books they wrote\./)).toBeTruthy();
-    expect(screen.getByPlaceholderText('Search an author, book or publisher…')).toBeTruthy();
-    const kinds = within(screen.getByRole('combobox', { name: 'Kind' })).getAllByRole('option');
-    expect(kinds.map((o) => o.textContent)).toEqual(['All kinds', 'authors', 'books', 'publishers']);
-    expect(await screen.findByText('Every author with a “wrote” book')).toBeTruthy();
-    const tiles = await screen.findByLabelText('Graph size');
-    await waitFor(() => expect(within(tiles).getByText('16')).toBeTruthy());
-    expect([...tiles.querySelectorAll('.l')].map((l) => l.textContent)).toEqual(['entities', 'books', 'authors', 'publishers', 'claims', 'sources']);
+    expect(screen.getByText('Authors and the books they wrote.')).toBeTruthy();
+    const browse = screen.getByRole('navigation', { name: 'Browse' });
+    await waitFor(() => expect(within(browse).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['1,600books', '/t/book'], ['6authors', '/t/author']]));
   });
-  it('lists the built-in kinds people first', async () => {
-    renderWith(SF, <HomePage />, HOME, {
-      'GET /v0/stats': () => ({ entities: {}, claims: 0, layers: [], last_seq: 0 }),
-      'GET /v0/changes*': () => ({ changes: [], next: 0 }),
-      'GET /v0/predicates': () => PREDICATES,
+
+  it('says so when the graph is empty', async () => {
+    renderWith(SF, <HomePage />, HOME, { ...EMPTY, 'GET /v0/stats': () => ({ entities: {}, claims: 0, layers: [], last_seq: 0 }) });
+    expect(await screen.findByRole('heading', { name: 'Nothing here yet' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Search/ })).toBeNull();
+  });
+});
+
+describe('search', () => {
+  it('opens with a key, looks in every graph, and opens a result with Enter', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, origin: 'http://localhost:3000', host: 'localhost:3000', assign });
+    saveServer({ key: 'books.example.com', url: 'https://books.example.com', name: 'Reading Room' });
+    vi.stubGlobal('fetch', mockFetch({ 'GET /v0/search*': () => [{ id: 'rbx:author:ada', kind: 'author', name: 'Ada Leverson', score: 1 }] }).fetch);
+    renderWith(SF, <Layout />, HOME, {
+      'GET /v0/stats': () => ({ entities: { company: 2 }, claims: 1, layers: [], last_seq: 0 }),
+      'GET /v0/search*': () => [
+        { id: 'rbx:person:nada', kind: 'person', name: 'Nada', score: 1 },
+        { id: 'rbx:person:ada', kind: 'person', name: 'Ada', score: 0.9 },
+      ],
     });
-    await screen.findByRole('button', { name: /Search/ });
-    await waitFor(() =>
-      expect(within(screen.getByRole('combobox', { name: 'Kind' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['All kinds', 'people', 'companies', 'launches', 'events', 'places']),
-    );
+    await screen.findByRole('button', { name: 'SF Startups' });
+    await userEvent.keyboard('/');
+    await userEvent.type(await screen.findByRole('combobox', { name: 'Search' }), 'ada');
+    const there = within(await screen.findByRole('group', { name: 'Reading Room' })).getByRole('option');
+    const here = within(screen.getByRole('group', { name: 'SF Startups' })).getAllByRole('option');
+    expect(here.map((o) => o.querySelector('.menu-label')!.textContent)).toEqual(['Ada', 'Nada']);
+    expect(there.textContent).toContain('Ada Leverson');
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+    expect(assign).toHaveBeenCalledWith('/s/books.example.com/e/rbx%3Aauthor%3Aada');
   });
 });

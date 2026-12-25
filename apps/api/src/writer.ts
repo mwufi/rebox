@@ -6,7 +6,8 @@
 import { z } from 'zod';
 import type { Db, Tx, View } from './db.js';
 import { isIsoDate, isoToMs } from './dates.js';
-import { forbidden, localIdPrefix } from './auth.js';
+import { forbidden, localIdPrefix, TEAM_ID_PREFIX } from './auth.js';
+import { claimStates, PEOPLE_WORKER, recordEdits, type ClaimKey, type EditMeta } from './edits.js';
 import { ApiError, validation, type ErrorDetail } from './errors.js';
 import { checkNormalized, isNormalizerName } from './normalize.js';
 import { isEdge, type Predicate, type Vocab, type VocabCache } from './vocab.js';
@@ -77,9 +78,27 @@ const bodySchema = z
 
 /**
  * Who is writing: the ingest token (any internal worker), an external worker's own token, or a
- * signed-in account writing its own user/<id>/* layers (CONTRACTS §16; no worker, no run).
+ * signed-in account writing its own user/<id>/* layers (CONTRACTS §16) or, with `team`, the Team
+ * space (§17). An account names no worker and no run. `people` is the server writing a person's
+ * change to the public graph (§19): the body, ids included, is built by changes.ts.
  */
-export type Actor = { kind: 'ingest' } | { kind: 'worker'; workerId: string } | { kind: 'user'; userId: string; visible: readonly string[] };
+export type Actor = { kind: 'ingest' } | { kind: 'worker'; workerId: string } | AccountActor | PeopleActor;
+export interface PeopleActor {
+  kind: 'people';
+  userId: string;
+  meta: EditMeta;
+  /** Runs in the same transaction, after the write; throwing undoes the write. */
+  then?: (tx: Tx, action: string | null) => Promise<void>;
+}
+const byPerson = (a: Actor): a is AccountActor | PeopleActor => a.kind === 'user' || a.kind === 'people';
+export interface AccountActor {
+  kind: 'user';
+  userId: string;
+  /** May write firm/*. */
+  team: boolean;
+  /** The private layers this account sees, so its claims may refer to what is in them. */
+  visible: readonly string[];
+}
 
 type Ref = z.infer<typeof refSchema>;
 type ClaimIn = z.infer<typeof claimSchema>;
@@ -214,10 +233,10 @@ function parseBody(body: unknown, actor: Actor): ParsedBody {
   const layer = parseLayer(parsed.data.layer)!;
   const runId = parsed.data.run_id == null ? null : String(parsed.data.run_id);
   const worker = parsed.data.worker ?? null;
-  if (actor.kind === 'user' && (worker !== null || runId !== null)) {
-    throw validation([{ index: -1, message: 'worker and run_id are not allowed when writing your own layer' }]);
+  if (byPerson(actor) && (worker !== null || runId !== null)) {
+    throw validation([{ index: -1, message: 'worker and run_id are for bots; leave them out' }]);
   }
-  if (actor.kind !== 'user' && worker === null) throw validation([{ index: -1, message: 'worker: is required' }]);
+  if (!byPerson(actor) && worker === null) throw validation([{ index: -1, message: 'worker: is required' }]);
   const details: ErrorDetail[] = [];
   const claims: ClaimIn[] = [];
   parsed.data.claims.forEach((raw, index) => {
@@ -242,7 +261,7 @@ interface WorkerRow {
  * caller and write this layer; the run (if any) belongs to it; evidence where its kind needs it.
  */
 async function checkProvenance(tx: Tx, actor: Actor, body: ParsedBody): Promise<void> {
-  if (actor.kind === 'user') return;
+  if (byPerson(actor)) return;
   const [w] = await tx<WorkerRow[]>`
     select id, kind, owner, layers, status from worker where id = ${body.worker}`;
   if (!w) throw validation([{ index: -1, message: `worker ${body.worker} does not exist` }]);
@@ -268,15 +287,23 @@ async function checkProvenance(tx: Tx, actor: Actor, body: ParsedBody): Promise<
   if (details.length) throw validation(details);
 }
 
-/**
- * An account writes only user/<its id>/<source>, and mints only `local:` ids that carry its own
- * prefix: a private id can then never stand in the way of a public one or of another account's.
- */
-function checkOwnLayer(userId: string, body: ParsedBody): ErrorDetail[] {
-  if (body.layer.scope !== 'user' || body.layer.owner !== userId) {
-    throw forbidden(`you may only write your own layers (user/${userId}/<source>)`);
+/** An account writes its own user/<id>/<source> layers, and firm/<source> with Team access. */
+export function requireLayerWrite(actor: AccountActor, layer: ParsedLayer): void {
+  if (layer.scope === 'user' && layer.owner === actor.userId) return;
+  if (layer.scope === 'firm') {
+    if (actor.team) return;
+    throw forbidden('only an editor may write to the Team space');
   }
-  const prefix = localIdPrefix(userId);
+  throw forbidden(`you may only write your own layers (user/${actor.userId}/<source>)${actor.team ? ' and the Team space (firm/<source>)' : ''}`);
+}
+
+/**
+ * An account mints only `local:` ids that carry the layer's prefix: a private id can then never
+ * stand in the way of a public one or of another account's.
+ */
+function checkMints(actor: AccountActor, body: ParsedBody): ErrorDetail[] {
+  requireLayerWrite(actor, body.layer);
+  const prefix = body.layer.scope === 'firm' ? TEAM_ID_PREFIX : localIdPrefix(actor.userId);
   const details: ErrorDetail[] = [];
   body.claims.forEach((c, index) => {
     for (const ref of [c.subject, c.object]) {
@@ -317,9 +344,9 @@ function collectMints(claims: ClaimIn[]): { mints: Map<string, MintRequest>; det
 async function ensureLayer(tx: Tx, layer: ParsedLayer, actor: Actor): Promise<boolean> {
   const [existing] = await tx<{ scope: string }[]>`select scope::text from layer where id = ${layer.id}`;
   if (existing) return false;
-  if (actor.kind === 'user') {
+  if (actor.kind === 'user' || (actor.kind === 'worker' && layer.scope === 'firm')) {
     await tx`
-      insert into layer (id, scope, owner, source, status) values (${layer.id}, 'user', ${layer.owner}, ${layer.source}, 'ready')
+      insert into layer (id, scope, owner, source, status) values (${layer.id}, ${layer.scope}, ${layer.owner}, ${layer.source}, 'ready')
       on conflict (id) do nothing`;
     return false;
   }
@@ -443,6 +470,18 @@ function compactEvidence(e: Evidence): Evidence {
   return out;
 }
 
+/** Upserts an account's claims; in a shared layer they belong to the people worker and are recorded as edits. */
+async function upsertPersonClaims(tx: Tx, layer: ParsedLayer, actor: AccountActor | PeopleActor, rows: ClaimRow[]): Promise<number> {
+  if (layer.scope === 'user') return upsertClaims(tx, layer.id, null, null, rows);
+  const keys = rows.map((r) => r.row as unknown as ClaimKey);
+  const before = await claimStates(tx, layer.id, keys);
+  const written = await upsertClaims(tx, layer.id, PEOPLE_WORKER, null, rows);
+  const action =
+    written > 0 ? await recordEdits(tx, layer.id, actor.userId, before, await claimStates(tx, layer.id, keys), actor.kind === 'people' ? actor.meta : {}) : null;
+  if (actor.kind === 'people') await actor.then?.(tx, action);
+  return written;
+}
+
 export interface Writer {
   write(body: unknown, actor?: Actor): Promise<WriteResult>;
 }
@@ -455,7 +494,7 @@ export function createWriter(db: Db, vocabCache: VocabCache): Writer {
       const vocab = await vocabCache.get();
 
       const details: ErrorDetail[] = [];
-      if (actor.kind === 'user') details.push(...checkOwnLayer(actor.userId, parsed));
+      if (actor.kind === 'user') details.push(...checkMints(actor, parsed));
       claims.forEach((c, index) => {
         for (const message of validateClaim(c, vocab, layer)) details.push({ index, message });
       });
@@ -465,7 +504,8 @@ export function createWriter(db: Db, vocabCache: VocabCache): Writer {
 
       // CONTRACTS §2: the ingest token sees all public layers (read fresh, inside the same
       // statement) plus the target layer, and writes only the target layer.
-      const own = actor.kind === 'user' ? actor.visible : [];
+      // A Team claim may point only at what the whole team can see, so personal layers stay out.
+      const own = actor.kind !== 'user' ? [] : layer.scope === 'user' ? actor.visible : actor.visible.filter((id) => !id.startsWith('user/'));
       const view = { visible: [...new Set([layer.id, ...own])], writable: [layer.id], allPublic: true };
       const rows = claimRows(claims);
       try {
@@ -474,8 +514,9 @@ export function createWriter(db: Db, vocabCache: VocabCache): Writer {
           const created = await ensureLayer(tx, layer, actor);
           const minted = await mintEntities(tx, layer.id, mints);
           await checkReferences(tx, claims);
-          const written = await upsertClaims(tx, layer.id, parsed.worker, parsed.runId, rows);
-          if (actor.kind === 'user') await tx`update account set last_seen_at = now() where id = ${actor.userId}`;
+          const written =
+            byPerson(actor) ? await upsertPersonClaims(tx, layer, actor, rows) : await upsertClaims(tx, layer.id, parsed.worker, parsed.runId, rows);
+          if (byPerson(actor)) await tx`update account set last_seen_at = now() where id = ${actor.userId}`;
           else await tx`update worker set last_seen_at = now() where id = ${parsed.worker}`;
           return { written, minted, created };
         });

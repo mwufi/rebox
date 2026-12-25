@@ -1,11 +1,11 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient, type ServerCard } from '../src/api';
 import { SaveToList } from '../src/components/SaveToList';
 import { clearCache } from '../src/lib/hooks';
-import { addItem, createList, holds, openShelves, readLists, removeItem, type Shelf } from '../src/lib/lists';
+import { addItem, clearPublicViews, createList, holds, openShelves, readLists, removeItem, type Shelf } from '../src/lib/lists';
 import { HOME, saveServer } from '../src/lib/servers';
 import { ServerProvider } from '../src/lib/session';
 import { ListsPage } from '../src/pages/Lists';
@@ -24,6 +24,12 @@ const READ = 'local:list:ubbb-read';
 const ODILE = ref('rbx:person:odile', 'Odile Fernsby');
 const ORBIT = { server: BOOKS_URL, id: 'rbx:book:orbit', kind: 'book', name: 'The Long Orbit' };
 
+/** What the two servers show a visitor with no sign-in. */
+const publicRoutes = (): Parameters<typeof mockFetch>[0] => ({
+  [`GET /v0/entities/${encodeURIComponent(ODILE.id)}`]: () => ({ id: ODILE.id, kind: 'person', name: 'Odile Fernsby', merged_from: [], facts: [], incoming: [] }),
+  [`GET /v0/entities/${encodeURIComponent(ORBIT.id)}`]: () => ({ id: ORBIT.id, kind: 'book', name: 'The Long Orbit', merged_from: [], facts: [], incoming: [] }),
+});
+
 const listView = (id: string, name: string, facts = [] as ReturnType<typeof fact>[]) => ({ id, kind: 'list', name, merged_from: [], facts, incoming: [] });
 
 /** The SF server: one list with a local person and a book from the other server, plus somebody's public list. */
@@ -36,6 +42,7 @@ const sfRoutes = (): Parameters<typeof mockFetch>[0] => ({
   'POST /v0/me/forget': () => ({ deleted: 1, entities: 0 }),
 });
 const booksRoutes = (): Parameters<typeof mockFetch>[0] => ({
+  ...publicRoutes(),
   'GET /v0/server': () => BOOKS,
   'POST /v0/query': () => ({ results: [{ id: READ, kind: 'list', name: 'Favourite books', reasons: [] }], next: null }),
   [`GET /v0/entities/${encodeURIComponent(READ)}`]: () => listView(READ, 'Favourite books'),
@@ -61,9 +68,12 @@ function setup(ui: React.ReactNode, opts: { home?: Parameters<typeof mockFetch>[
   return { home, books, homeWrites: () => writes(home), bookWrites: () => writes(books) };
 }
 
+beforeEach(() => clearPublicViews());
 afterEach(() => vi.unstubAllGlobals());
 
 describe('lists across servers', () => {
+  beforeEach(() => vi.stubGlobal('fetch', mockFetch(publicRoutes()).fetch));
+
   const shelf = (m: ReturnType<typeof mockFetch>, card: ServerCard, key: string, url: string): Shelf => ({
     server: { key, url }, client: createClient({ base: url, fetch: m.fetch }), name: card.name, layer: `user/${card.you.id}/lists`, idPrefix: `local:list:${card.you.local_ids}`,
   });
@@ -145,6 +155,79 @@ describe('lists across servers', () => {
       layer: 'user/ada-b/lists',
       claims: [{ subject: { id: READ }, predicate: 'includes_remote', value: { server: ORIGIN, id: ODILE.id, kind: 'person', name: 'Odile Fernsby' }, source_ref: `${ORIGIN}|${ODILE.id}` }],
     });
+  });
+});
+
+describe('nothing private is copied to another graph', () => {
+  const shelf = (m: ReturnType<typeof mockFetch>): Shelf => ({ server: { key: HOME, url: '' }, client: createClient({ fetch: m.fetch }), name: 'SF Startups', layer: 'user/ada/lists', idPrefix: 'local:list:uaaa-' });
+  const list = (m: ReturnType<typeof mockFetch>) => ({ shelf: shelf(m), id: MEET, name: 'People to meet', items: [] });
+  const SECRET = { server: 'firm.example.com', id: 'rbx:company:stealth-fusion', kind: 'company', name: 'Stealth Fusion' };
+
+  it('refuses a thing from a private server without asking that server anything', async () => {
+    const net = mockFetch({});
+    vi.stubGlobal('fetch', net.fetch);
+    const m = mockFetch(sfRoutes());
+    const servers = [{ key: HOME, url: '' }, { key: 'firm.example.com', url: 'https://firm.example.com', access: 'private' as const, token: 'rbxu_ada_f' }];
+    await expect(addItem(list(m), SECRET, servers, ORIGIN)).rejects.toThrow(/private to the graph it is on/);
+    expect([net.calls, m.calls]).toEqual([[], []]);
+  });
+
+  it('refuses a private entry on a public server, and anything it cannot check', async () => {
+    const m = mockFetch(sfRoutes());
+    const servers = [{ key: HOME, url: '' }, { key: 'books.example.com', url: BOOKS_URL, access: 'public' as const, token: 'rbxu_ada-b_x' }];
+    const net = mockFetch({});
+    vi.stubGlobal('fetch', net.fetch);
+    await expect(addItem(list(m), { server: 'books.example.com', id: 'local:book:ubbb-draft', kind: 'book', name: 'My draft' }, servers, ORIGIN)).rejects.toThrow(/private/);
+    expect(net.calls.map((c) => [c.url, c.headers.authorization])).toEqual([[`${BOOKS_URL}/v0/entities/local%3Abook%3Aubbb-draft`, undefined]]);
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    await expect(addItem(list(m), { server: 'books.example.com', id: 'rbx:book:other', kind: 'book', name: 'Other' }, servers, ORIGIN)).rejects.toThrow(/private/);
+    expect(m.calls).toEqual([]);
+  });
+
+  it('copies the name a visitor sees, not the one the signed-in reader sees', async () => {
+    vi.stubGlobal('fetch', mockFetch(publicRoutes()).fetch);
+    const m = mockFetch(sfRoutes());
+    const servers = [{ key: HOME, url: '' }, { key: 'books.example.com', url: BOOKS_URL, access: 'public' as const }];
+    await addItem(list(m), { server: 'books.example.com', id: ORBIT.id, kind: 'novel', name: 'My private nickname for it' }, servers, ORIGIN);
+    expect((m.calls[0]!.body as { claims: { value: unknown }[] }).claims[0]!.value).toEqual(ORBIT);
+  });
+
+  it('still saves a private thing to a list kept on its own server', async () => {
+    const m = mockFetch(sfRoutes());
+    await addItem({ ...list(m), shelf: { ...shelf(m), server: { key: 'firm.example.com', url: 'https://firm.example.com' } } }, SECRET, [{ key: 'firm.example.com', url: 'https://firm.example.com', access: 'private' }], ORIGIN);
+    expect((m.calls[0]!.body as { claims: unknown[] }).claims).toEqual([{ subject: { id: MEET }, predicate: 'includes', object: { id: SECRET.id }, value: null, source_ref: MEET }]);
+  });
+
+  it('marks a copy made before this was refused', async () => {
+    const m = mockFetch(sfRoutes());
+    const servers = [{ key: HOME, url: '' }, { key: 'books.example.com', url: BOOKS_URL, access: 'private' as const }];
+    const [read] = await readLists(shelf(m), ORIGIN, servers);
+    expect(read!.items.map((i) => i.leaked)).toEqual([undefined, true]);
+  });
+
+  it('offers only lists kept on the private graph, and says why', async () => {
+    clearCache();
+    vi.stubGlobal('location', { ...window.location, origin: ORIGIN, host: 'localhost:3000' });
+    const firm = mockFetch({ ...booksRoutes(), 'GET /v0/server': () => ({ ...BOOKS, name: 'Firm Graph', access: 'private' }) });
+    const home = mockFetch(sfRoutes());
+    saveServer({ key: HOME, url: '', token: 'rbxu_ada_x' });
+    saveServer({ key: 'firm.example.com', url: 'https://firm.example.com', name: 'Firm Graph', access: 'private', token: 'rbxu_ada-b_x' });
+    vi.stubGlobal('fetch', home.fetch);
+    render(
+      <ServerProvider serverKey="firm.example.com" client={createClient({ base: 'https://firm.example.com', fetch: firm.fetch })}>
+        <MemoryRouter>
+          <SaveToList entity={{ id: SECRET.id, kind: 'company', name: 'Stealth Fusion' }} />
+        </MemoryRouter>
+      </ServerProvider>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Save to a list' });
+    const elsewhere = await within(dialog).findByRole('checkbox', { name: /People to meet/ });
+    await waitFor(() => expect(elsewhere).toHaveProperty('disabled', true));
+    expect(within(dialog).getByRole('checkbox', { name: /Favourite books/ })).toHaveProperty('disabled', false);
+    expect(within(dialog).getByText(/This is private to Firm Graph, so it can only be saved to a list kept there/)).toBeTruthy();
+    expect(within(dialog).queryByLabelText('Keep it on')).toBeNull();
+    expect(home.calls.filter((c) => c.url.includes('/v0/entities/rbx%3Acompany')).length).toBe(0);
   });
 });
 

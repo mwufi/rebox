@@ -20,16 +20,17 @@ Schema: `db/migrations/0001_core.sql` (+ `0004_rls_indexes.sql`, see §2a). Oper
 
 ## 2. Layers and access
 
-- Layer ids: `public/<source>` (e.g. `public/wikidata`), `firm/<source>`, `team/<team>/<source>`, `user/<user>/<source>`.
+- Layer ids: `public/<source>` (e.g. `public/wikidata`), `firm/<source>` (the Team space, §17), `team/<team>/<source>` (reserved, unused), `user/<user>/<source>`.
 - Precedence for the fold (narrowest wins): `user` > `team` > `firm` > `public`; ties within a scope break by newest `updated_at`.
 - **Database access always goes through role `rebox_app`** (RLS applies; superusers bypass it). Owner/superuser URLs are only for migrations and test setup.
 - **Every transaction must first call** `select rebox_set_view(visible text[], writable text[])`. With nothing set, a session sees and writes nothing.
 - v0 viewers:
   - anonymous: visible = all `public/*` layers; writable = none.
   - ingest token (worker): visible = all `public/*`; writable = the one layer named in the request.
-  - admin token: visible = all `public/*`; writable = all `public/*` (merge/split only).
-  - account token (`rbxu_...`, §16): visible = all `public/*` plus the account's `user/<id>/*` layers and its teams' layers; writable = the one `user/<id>/<source>` layer named in the request.
-  - `REBOX_ACCESS=private`: an anonymous caller reads nothing except `/health` and `/v0/server` (401). Any valid token reads as above.
+  - admin token, and a steward deciding on merges: visible = all `public/*`; writable = all `public/*` (merge/split only).
+  - account token (`rbxu_...`, §16): visible = all `public/*` plus the account's `user/<id>/*` layers, and all `firm/*` layers for an editor and up; writable = the one `user/<id>/<source>` or `firm/<source>` layer named in the request.
+  - external worker token: reads also see the `firm/*` layers the worker may write.
+  - A private graph (`REBOX_ACCESS=private`, or the owner's setting, §17): an anonymous caller reads nothing except `/health`, `/v0/server` and the way in (`/v0/auth/*`, `/v0/setup`, §18) (401). Any valid token reads as above.
   - `REBOX_ENV=dev` only: header `X-Rebox-Viewer: <user id>` adds `user/<id>/*` and their teams' layers (for testing private layers).
 - Compute "all public layers" as `select id from layer where scope = 'public'`.
 
@@ -148,7 +149,9 @@ Columns and sorting (all optional), so one request fills a page of a table:
 - `sort`: by an attribute (numbers as numbers, text without case) or, for an edge predicate, by how many edges each entity has. Entities without a value come last in both orders. The default order is by id. A cursor belongs to the sort it came from.
 - `count`: how many entities match, counted up to 10,000.
 
-## 7. Admin API v0 — `Authorization: Bearer $ADMIN_TOKEN`
+## 7. Admin API v0
+
+`Authorization: Bearer $ADMIN_TOKEN`, or the token of an account with the role steward or owner (§17). Decisions are logged under the account's id, or `admin` for the shared token.
 
 | Method + path | Effect |
 | --- | --- |
@@ -221,6 +224,10 @@ Every decision writes `resolution_log`. Batch-local cache so one batch resolves 
 | `REBOX_ACCESS` | api | `public` (default) \| `private` (every read needs a token, §2) |
 | `REBOX_ORIGINS` | api | comma-separated addresses this server answers at, e.g. `https://graph.example.org` (default `http://localhost:<PORT>`); needed for explorers to pin it (§15) |
 | `REBOX_MOVED_TO` | api | set at an address the server has left: the address it lives at now, shown as `moved_to` on the card so explorers follow it (§15) |
+| `REBOX_SETUP_TOKEN` | api | 32 or more characters; makes the first owner (§18) |
+| `REBOX_SESSION_DAYS` | api | `30` (how long a browser stays signed in, §18) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `COSIGN_CLIENT_ID` | api (optional) | offer sign-in with that provider (§18, docs/SIGN_IN.md) |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`, `OIDC_TRUST_EMAIL` | api (optional) | offer sign-in with the graph's own OpenID Connect provider (§18) |
 | `USER_AGENT` | worker | `rebox-bot/0.1 (+https://rebox.example)` |
 | `GITHUB_TOKEN` | worker (optional) | enables live GitHub connector |
 | `X_BEARER_TOKEN` | worker (optional) | enables live X connectors |
@@ -288,11 +295,11 @@ A Rebox server holds one graph with its own vocabulary. An explorer served from 
 
 | Method + path | Returns |
 | --- | --- |
-| `GET /v0/server` | `{"rebox": "v0", "id", "key", "name", "description", "access": "public"\|"private", "kinds": [kind], "you": {"role", "can_read"}}` |
+| `GET /v0/server` | `{"rebox": "v0", "id", "key", "name", "description", "licence", "contact", "access": "public"\|"private", "writes", "joining", "sign_in": [{"id", "name"}], "setup"?, "kinds": [kind], "you": {"role", "can_read", "can"}}` |
 | `GET /v0/server/proof?nonce=<32 hex>&origin=<address>` | `{"id", "key", "origin", "signature"}`; 409 when `origin` is not one of `REBOX_ORIGINS` |
 
 - `GET /v0/server`, `/v0/server/proof` and `/health` answer without a token on every server, so an explorer can tell a private server from a missing one. A token that is not valid is still a 401.
-- `kinds` is every entity kind the vocabulary mentions, and empty for a caller who cannot read. `you.role` is `anonymous`, `ingest`, `admin`, `worker` or `user`. For `user`, `you` also carries `id`, `name`, `layers` (the layers only this account sees) and `local_ids` (§16).
+- `kinds` is every entity kind the vocabulary mentions, and empty for a caller who cannot read. `you.role` is `anonymous`, `ingest`, `admin`, `worker` or `user`. `you.can` says what the caller may do (§17); clients test it, not the role. For `user`, `you` also carries `id`, `name`, `avatar`, `graph_role`, `layers` (the private layers this account sees), `local_ids` (§16) and, with Team access, `team_ids` (§17).
 - CORS: `/v0/*` answers any origin for every method. Callers authenticate with a `Bearer` token and never a cookie, so a page on another origin can do nothing a script outside a browser cannot. `/internal/*` sends no CORS headers.
 - The explorer browses the server that served it at `/` and any other server under `/s/<host[:port]>/…`, with the same pages, so a link carries its server. It reaches other servers over https (plain http only for `localhost`). The list of servers and one account token per server live in the browser's `localStorage`; a token is sent only to the server it was entered for (identity, below). Kind colours and the home page's examples come from that server's card and predicates.
 - Identity (migration 0010): a server makes one ECDSA P-256 key pair on first use and keeps it in its database, so the identity moves with the data and a server rebuilt from scratch is a new one. `key` is the public key (SPKI DER, base64url) and `id` is `rbxs_` + the first 20 hex of its sha256. The proof's `signature` (r‖s, base64url) is over the text `rebox-proof-v1\n<nonce>\n<origin>`, and the server signs only for the addresses in `REBOX_ORIGINS`, so a proof cannot be passed along from another address.
@@ -306,15 +313,105 @@ An account is a person who signs in to one server with a token. It reads the pub
 
 | Method + path | Effect |
 | --- | --- |
-| `POST /v0/admin/users {"id", "name?"}` | admin: creates the account → `201 {id, name, status, created_at, last_seen_at, token}`. The token (`rbxu_<id>_<32 hex>`) is shown once; only its sha256 is stored. 409 if the id is taken |
-| `GET /v0/admin/users` | admin: `[{id, name, status, created_at, last_seen_at}]` |
-| `PATCH /v0/admin/users/:id {"name?", "status?"}` | admin: `status` is `active` or `revoked`; a revoked account's token is a 401 |
-| `POST /v0/admin/users/:id/token` | admin: replaces the token → `{id, token}` |
-| `POST /v0/me/claims {"layer", "claims"}` | account: the §5 body without `worker` and `run_id` → `{written, minted}`. `layer` must be `user/<its id>/<source>` (403 otherwise) and is created on first write |
+| `POST /v0/admin/users {"id", "name?", "role?"}` | owner: creates the account, as a `member` by default → `201 {id, name, avatar, role, status, created_at, last_seen_at, token}`. The token (`rbxu_<id>_<32 hex>`) is shown once; only its sha256 is stored. 409 if the id is taken |
+| `GET /v0/admin/users` | owner: `[{id, name, avatar, role, status, created_at, last_seen_at, sign_ins: [{provider, email}]}]` |
+| `PATCH /v0/admin/users/:id {"name?", "role?", "status?"}` | owner: `status` is `active` or `revoked`; revoking ends every session and token of the account for good, and making it active again needs a new sign-in. 409 when it would leave the graph without an active owner |
+| `POST /v0/admin/users/:id/token` | owner: replaces the token → `{id, token}`. For a person who signs in with a provider, only the admin token may do this (§18) |
+| `GET /v0/me`, `PATCH /v0/me {"name"}` | account: its own row, with `sign_ins` and `sessions` (how many browsers are signed in) |
+| `POST /v0/me/claims {"layer", "claims"}` | account: the §5 body without `worker` and `run_id` → `{written, minted}`. `layer` must be `user/<its id>/<source>`, or `firm/<source>` for an editor and up (403 otherwise), and is created on first write |
 | `POST /v0/me/forget {"layer", "claims": [{"subject", "predicate?", "object?", "source_ref?"}]}` | account: deletes every claim in that layer matching each item (a bare `subject` matches all of them) → `{deleted, entities}`. A `local:` entity of that layer left with no claims is deleted too |
 
 - An account mints only `local:<kind>:<local_ids><id>` ids, where `local_ids` is `u` + the first 10 hex of sha256(account id) + `-`. A private id can therefore never be the id a public source would mint, nor another account's.
 - An account may also write claims about entities it can see. In the fold its claim wins for it alone (§2 precedence), e.g. its own `description` of a public company.
 - Claims in a personal layer have no worker and no run (`worker` is null on their facts).
+- "Owner" in this table means an account with that role, or the admin token.
 - Lists: kind `list`, in a layer such as `user/<id>/lists`. `name` and `description` accept a `list` on every server, whatever its vocabulary. `includes` (list → any entity on this server, props `{note}`) and `includes_remote` (attribute, value `{"server", "server_id", "id", "kind", "name"}` for an entity on another server; `server` is its address when saved and `server_id` its permanent id from the card, absent for a server without one) hold its items; both are private predicates. `POST /v0/query {"find": "list", "where": []}` returns the caller's lists.
-- The explorer keeps lists in `user/<id>/lists` with ids `local:list:<local_ids><12 hex>`. Saving a page from the list's own server writes an `includes` edge (`source_ref` = the list id); saving one from another server writes `includes_remote` with that server's origin and id, and `source_ref` = `<server id>|<entity id>` (`<origin>|<entity id>` for a server without an id). An item is matched to a saved server by `server_id` first, then by address, including an address the browser has since followed to a new one, so a move neither loses an item nor lets it be saved twice. Its Lists page reads the lists of every server the browser holds an account token for.
+- The explorer keeps lists in `user/<id>/lists` with ids `local:list:<local_ids><12 hex>`. Saving a page from the list's own server writes an `includes` edge (`source_ref` = the list id); saving one from another server writes `includes_remote` with that server's origin and id, and `source_ref` = `<server id>|<entity id>` (`<origin>|<entity id>` for a server without an id). Nothing private is copied to another server: before writing `includes_remote` the explorer reads the entity with no token and copies the kind and name from that answer. When the server is private or the entity is not readable without a token, it refuses, and offers only lists kept on the entity's own server. Items copied from a private server before this rule are marked on the Lists page. An item is matched to a saved server by `server_id` first, then by address, including an address the browser has since followed to a new one, so a move neither loses an item nor lets it be saved twice. Its Lists page reads the lists of every server the browser holds an account token for.
+- Followed graphs (migration 0040): kind `graph`, in the layer `user/<id>/graphs`, with the private attributes `graph_address` (the server's address), `graph_id` (its permanent id, §15) and `graph_name`. `POST /v0/query {"find": "graph", "where": [], "columns": [{"predicate": "graph_address"}, …]}` returns the caller's own.
+- The explorer keeps one `graph` entity per public server in the person's account on the server that served it, with the id `local:graph:<local_ids><12 hex of sha256(server id, or address without one)>`. Each time that server is opened signed in, the browser's list and the account's are brought together: a graph only in the account is added to the browser, a public graph only in the browser is written to the account, a changed address or name is rewritten, and a graph removed in another browser is dropped unless this browser is signed in to it. Removing a graph forgets its entity. Private servers and tokens are never written there, so after a new browser or a moved explorer the person signs in once to get the list back, and then signs in again to each server that needs it.
+
+## 17. Roles, the Team space and settings (migration 0020)
+
+An account has one role on the graph. It is read on every request, so a change or a removal counts from the next one.
+
+| Role | `you.can` |
+| --- | --- |
+| visitor (no account) | nothing beyond reading a public graph |
+| `member` | `suggest`, unless writes are closed; `publish` when they are open |
+| `editor` | `suggest`, `publish`, `team` |
+| `steward` | all of the above, `review`, `vocabulary` |
+| `owner` | all of the above, `manage`, `remove` |
+| the admin token | `review`, `vocabulary`, `manage`, `remove` (it is not a person, so it writes no facts and reads no private layer) |
+
+- `suggest` / `publish`: propose, or make, a change to the public graph. `team`: read and write the Team space. `review`: §7, and creating and changing external workers. `vocabulary`: `POST /v0/admin/predicates`. `manage`: settings and accounts. `remove`: take an entity down for good.
+- `apps/api/src/auth.ts` `can()` is the only place that maps roles to abilities. A route checks with `requireCan`: 401 when nobody is signed in, 403 when the role does not allow it.
+- `apps/api/test/routes-by-role.test.ts` walks every route with every caller and searches each answer for private words. It fails when a route is missing from its list.
+
+**The Team space** is every `firm/<source>` layer. Editors, stewards and owners read all of it and write it with `POST /v0/me/claims` and `/v0/me/forget`; a layer is made on first write. Members do not see it, because on a public graph anyone may become a member.
+
+- Ids minted there look like `local:<kind>:t-<id>` (`you.team_ids`). A Team claim may refer to public and Team entities, never to one in a personal layer.
+- Claims people write to a shared layer belong to the built-in worker `people-external-000000`. Its trust is 1, so a person's correction wins over a bot's. It has no token and cannot be changed.
+- Each such write adds a row to `edit` (who, the claim, its state before and after), under the same row-level security as `claim`. A fact written this way carries `by: {id, name}`, the person who last changed it.
+- `POST /v0/admin/workers` can give a bot `public/*` and `firm/*` layers, never a personal one.
+
+| Method + path | Effect |
+| --- | --- |
+| `GET /v0/team` | editors and up: `[{id, name, avatar, role}]`, the accounts that share the Team space |
+| `GET /v0/settings` | owner: `{name, description, licence, contact, access, access_locked, writes, joining, join_domains}` |
+| `PATCH /v0/settings` | owner: any of `name`, `description`, `licence`, `contact` (null = the server's default), `access`, `writes`, `joining`, `join_domains` (§18) |
+
+- `access`: `public` or `private` (members only). A server started with `REBOX_ACCESS=private` stays private: `access_locked` is true and opening it is a 409. Otherwise the setting decides, and is public until an owner changes it.
+- `writes`: `open` (members publish directly), `reviewed` (members suggest, stewards decide; the default) or `closed` (only editors and bots write).
+- `name` and `description` fall back to `REBOX_NAME` and `REBOX_DESCRIPTION`. Other API instances see a change within two seconds.
+
+## 18. Signing in (migration 0021)
+
+A person gets in through a provider, a link, or the setup link. Whatever the way, the explorer ends up with an account token (§16) and sends it as a `Bearer` token.
+
+| Method + path | Effect |
+| --- | --- |
+| `POST /v0/auth/start {"provider", "return_to", "challenge", "invite?", "connect?"}` | begins a sign-in → `{url}` to open in the browser. `challenge` is the base64url sha256 of a verifier the page keeps. `connect: true` (account) adds the provider to the signed-in account |
+| `GET /auth/go`, `POST /auth/go`, `GET /auth/callback` | the browser's trip to the provider and back. It ends at `return_to` with `#rebox_code=…`, or `#rebox_error=cancelled\|provider_refused\|provider_unavailable` |
+| `POST /v0/auth/token {"code", "verifier"}` | → `{id, name, token}`, or `{connected}`. 403 `not_invited`, `wrong_email` or `access_ended`; 404 `invalid_invite`; 400 `invalid_code` |
+| `POST /v0/auth/invite {"code"}` | what a link offers → `{role, invited_by, for_email, account, expires_at}` |
+| `POST /v0/auth/join {"code", "name?"}` | uses a link without a provider → `{id, name, token}`: a sign-in link always, an invite only on a graph with no provider |
+| `POST /v0/auth/sign-out[?everywhere=true]` | account: ends this session, or every session and token of the account |
+| `POST /v0/setup {"token", "name"}` | makes the first owner → 201 `{id, name, token}`. 409 once there is one |
+| `GET /v0/admin/invites`, `POST /v0/admin/invites {"role?", "email?", "days?", "uses?"}` | owner: open invites; a new one (a member, 7 days, one use by default), whose `link` is shown once |
+| `POST /v0/admin/invites/:id/cancel` | owner |
+| `POST /v0/admin/users/:id/sign-in-link` | owner: a one-day, one-use link into an existing account → `{link, expires_at}` |
+
+**Who gets in.** A provider identity (issuer + subject) that has an account opens it. Otherwise, in this order: the invite in the link; an open invite for the person's verified address; a rule in `join_domains` (`[{domain, role}]`, role `member` or `editor`); `joining: "anyone"` (as a `member`, public graphs only). Anyone else is a 403 `not_invited` and no account is made. An invite used by someone who already has an account raises their role and never lowers it.
+
+- An email address never names an account, never joins two accounts, and is shown only to owners and to the person. It counts only when the provider says it is verified. A domain rule asks for more: with Google the `hd` claim (a Workspace account of that domain); with the graph's own provider the verified address; X and Cosign give neither.
+- `OIDC_TRUST_EMAIL=true` counts the address as verified for a provider that does not say (Microsoft Entra). Use it only with an issuer that holds one organisation.
+- Account ids come from the handle, else the name, with a number when taken.
+
+**Sessions.** One made through a provider ends `REBOX_SESSION_DAYS` after signing in, so someone removed at the provider loses access here too. One made with a link has no provider to go back to, so each use renews it. The account's status and role are read on every request.
+
+**Another person's account.** An owner can make a sign-in link or a new token only for an account with no provider. An account that signs in with a provider can be entered by that person alone, or recovered by the operator with the admin token.
+
+**The flow.** The secret that turns a code into a token never leaves the page that started, so a code on its own is worth nothing. A cookie ties the trip through the provider to one browser. When `return_to` is not at one of `REBOX_ORIGINS`, `/auth/go` first shows a page that names the other site, and goes on only when the person agrees there. A sign-in lasts ten minutes and a code two, each for one use. Codes travel after `#`, so no server log or `Referer` holds them.
+
+## 19. Changing the public graph by hand (migration 0022)
+
+| Method + path | Effect |
+| --- | --- |
+| `POST /v0/edits {"changes": [Change], "new?": {key: {"kind"}}, "note?", "source?"}` | with `you.can.publish`: writes the changes → `{published: true, entities: {key: id}, action}`. With `you.can.suggest` only: 202 `{published: false, suggestion}`. 409 `exists` with `entities` when a new thing is already on the graph |
+| `GET /v0/edits?by=&limit=&before=` | what people changed lately → `{events, next}` |
+| `POST /v0/edits/:id/undo {"note?"}` | takes a whole action back → `{action}` |
+| `GET /v0/entities/:id/history?limit=&before=` | everything that happened to one entity, newest first → `{events, next}` |
+| `POST /v0/entities/:id/duplicate {"of", "note?"}` | puts the pair in the review queue (§7) → `{review_id}` |
+| `GET /v0/suggestions?status=open&mine=&limit=&before=` | stewards: everyone's; anyone else: their own → `{suggestions, next}` |
+| `POST /v0/suggestions/:id/accept`, `/decline {"reason?"}` | steward. 409 once it is decided |
+| `POST /v0/suggestions/:id/withdraw` | its author |
+
+**Change**: `{"op": "set"|"remove", "subject": T, "predicate", "value?", "object?": T, "valid_from?", "valid_to?"}` where `T` is `{"id"}` or `{"new": key}`. `set` states a fact: it replaces the value of a `one` predicate and adds to a `many` one. `remove` says a fact is wrong, whoever wrote it. To correct one of many values, remove the old and set the new in one request. Identity values may come as people type them (`https://x.com/Jack`); the server normalises them.
+
+- What people write goes to the layer `public/people`, by the worker of §17, so it wins over every bot until another person changes it. `source` becomes the claim's evidence. There is one claim per fact, not per person.
+- A new thing gets the id the worker would mint for the same identity (§3), or a random one when it has none. If something of that kind already has the same website, domain or handle, the request is refused with the entity to use. A suggestion that hits this when it is accepted adds its facts to the existing entity, which keeps its name.
+- **Suggestions** need a source or a note. They are checked in full when filed (the write is run and rolled back), are visible only to their author and to stewards, and are not claims until accepted. Accepting publishes them under the author's name with `approved_by`. An account can have 100 open.
+- `current` on each change of a suggestion is what the public graph says at that moment.
+- **History** events have a `type`: `edit` (`id`, `by`, `approved_by`, `note`, `layer`, `undoes`, `undone`, `changes: [{subject, predicate, object, before, after}]`), `merge` / `split` (`from`, `into`, `by`), and `bot` (`worker`, `source`, `layer`, `facts` first written that day). Row-level security applies: Team edits show only to the Team.
+- **Undo** puts back every fact the action changed, as a new action. It is refused while a newer change to any of them stands. On the public graph a steward may undo anything, and a person who may publish their own; in the Team space anyone in the Team. Undoing the change that created a page removes the page if nothing else mentions it.
+- `you.waiting` on the card of a steward counts open suggestions and open review items.
