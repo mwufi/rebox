@@ -16,6 +16,7 @@ import { internalRoutes } from './routes/internal.js';
 import { readRoutes } from './routes/read.js';
 import { SERVER_PATH, serverRoutes } from './routes/server.js';
 import { timelineRoutes } from './routes/timeline.js';
+import { vocabularyRoutes } from './routes/vocabulary.js';
 import { wikiRoutes } from './routes/wiki.js';
 import { workerRoutes } from './routes/workers.js';
 import type { VocabCache } from './vocab.js';
@@ -85,6 +86,7 @@ export function createApp(deps: Deps) {
   app.route('/', wikiRoutes({ ...deps, log }));
   app.route('/', internalRoutes(deps));
   app.route('/', adminRoutes(deps));
+  app.route('/', vocabularyRoutes(deps));
   app.route('/', workerRoutes(deps));
 
   const dir = deps.publicDir;
