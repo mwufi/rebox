@@ -10,7 +10,8 @@ import { TimelineView } from '../src/components/Timeline';
 import { hostOf } from '../src/lib/format';
 import { eventDate, eventSources, groupByYear, isCluster, sourceCount, type SourcedEvent } from '../src/lib/timeline';
 import { EntityPage } from '../src/pages/Entity';
-import { TOKEN_KEY } from '../src/pages/Review';
+import { HOME } from '../src/lib/servers';
+import { ServerProvider } from '../src/lib/session';
 import { ODILE, PREDICATES, fact, mockFetch, ref } from './fixtures';
 
 const quill = ref('rbx:company:quillwork', 'Quillwork');
@@ -53,17 +54,17 @@ const WIKI: Wiki = {
   public: false,
 };
 
-function renderEntity(routes: Parameters<typeof mockFetch>[0]) {
+function renderEntity(routes: Parameters<typeof mockFetch>[0], role: 'user' | 'admin' = 'user') {
   clearCache();
-  const m = mockFetch({ 'GET /v0/predicates': () => PREDICATES, 'GET /v0/entities/rbx%3Aperson%3Aodile': () => ODILE, ...routes });
+  const m = mockFetch({ 'GET /v0/server': () => ({ rebox: 'v0', name: 'R', description: null, access: 'public', kinds: [], you: { role, can_read: true } }), 'GET /v0/predicates': () => PREDICATES, 'GET /v0/entities/rbx%3Aperson%3Aodile': () => ODILE, ...routes });
   render(
-    <ApiContext.Provider value={createClient({ fetch: m.fetch })}>
+    <ServerProvider serverKey={HOME} client={createClient({ fetch: m.fetch })}>
       <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }} initialEntries={['/e/rbx%3Aperson%3Aodile']}>
         <Routes>
           <Route path="/e/:id" element={<EntityPage />} />
         </Routes>
       </MemoryRouter>
-    </ApiContext.Provider>,
+    </ServerProvider>,
   );
   return m;
 }
@@ -128,14 +129,13 @@ describe('EntityPage timeline and wiki', () => {
     expect(within(panel).getByRole('link', { name: 'example.com' }).getAttribute('href')).toBe('https://example.com/post');
   });
 
-  it('shows a cached wiki with footnotes, and regenerates with the admin token', async () => {
-    sessionStorage.setItem(TOKEN_KEY, 'tok');
+  it('shows a cached wiki with footnotes, and regenerates for an admin', async () => {
     const fresh: Wiki = { ...WIKI, stale: false, content_md: 'New article.[^1]\n\n[^1]: [Wikidata Q1](https://www.wikidata.org/wiki/Q1)\n' };
     const m = renderEntity({
       'GET /v0/entities/rbx%3Aperson%3Aodile/timeline': () => TIMELINE,
       'GET /v0/entities/rbx%3Aperson%3Aodile/wiki': () => WIKI,
       'POST /v0/entities/rbx%3Aperson%3Aodile/wiki': () => fresh,
-    });
+    }, 'admin');
     const wiki = await screen.findByRole('region', { name: 'Article' });
     await waitFor(() => expect(within(wiki).getByText(/Odile Fernsby is the CEO/)).toBeTruthy());
     expect(within(wiki).getByRole('list', { name: 'Sources' }).textContent).toContain('Wikidata Q1');
@@ -145,7 +145,6 @@ describe('EntityPage timeline and wiki', () => {
     await userEvent.click(within(wiki).getByRole('button', { name: 'Update' }));
     await waitFor(() => expect(within(wiki).getByText('New article.')).toBeTruthy());
     const post = m.calls.find((c) => c.method === 'POST')!;
-    expect(post.headers.authorization).toBe('Bearer tok');
     expect(post.url).toBe('/v0/entities/rbx%3Aperson%3Aodile/wiki');
     expect(within(wiki).getByRole('button', { name: 'Write again' })).toBeTruthy();
   });

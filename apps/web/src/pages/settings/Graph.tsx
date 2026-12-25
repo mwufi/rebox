@@ -4,7 +4,7 @@ import { useApi } from '../../lib/hooks';
 import { useSession } from '../../lib/session';
 import { sentence } from '../../lib/signin';
 import { Button, Input, Labeled, Select, TextArea, toast } from '../../ui';
-import { useLoad } from './load';
+import { useLoad } from '../../lib/load';
 
 type Draft = Partial<Pick<GraphSettings, 'name' | 'description' | 'licence' | 'contact' | 'access' | 'writes'>>;
 

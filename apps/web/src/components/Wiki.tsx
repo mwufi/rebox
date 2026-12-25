@@ -1,28 +1,17 @@
-/**
- * Generated wiki article for an entity (CONTRACTS §14). Generation uses the admin token kept in
- * sessionStorage by the Review page, unless the API says wikis are public.
- */
+/** Generated wiki article for an entity (CONTRACTS §14). Editors can write one; anyone can when the API says wikis are public. */
 import { useEffect, useState } from 'react';
 import { ApiError, type Wiki } from '../api';
 import { relativeTime } from '../lib/format';
 import { primeCache, useApi, useAsync } from '../lib/hooks';
 import { Markdown } from '../lib/markdown';
-import { TOKEN_KEY } from '../pages/Review';
+import { useSession } from '../lib/session';
 import { Button } from '../ui';
-
-function readToken(): string {
-  try {
-    return sessionStorage.getItem(TOKEN_KEY) ?? '';
-  } catch {
-    return '';
-  }
-}
 
 type Missing = { missing: true; can_generate: boolean; public: boolean };
 
 function generateError(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.status === 401 || err.status === 403) return 'Generating needs the admin token.';
+    if (err.status === 401 || err.status === 403) return 'Only editors can do this.';
     if (err.status === 429) return `Rate limit reached; try again in ${err.body?.retry_after ?? 60}s.`;
     if (err.status === 503) return 'Wiki generation is turned off on this server.';
     if (err.status === 502) return 'The model call failed. Try again in a minute.';
@@ -52,16 +41,15 @@ export function WikiSection({ id, name }: { id: string; name: string }) {
 
   const data = local ?? r.data;
   const wiki = data && !('missing' in data) ? data : null;
-  const canGenerate = data ? Boolean(data.can_generate ?? ('missing' in data ? false : true)) : false;
-  const isPublic = Boolean(data?.public);
-  const token = readToken();
-  const needsToken = canGenerate && !isPublic && !token;
+  const you = useSession().card?.you;
+  const allowed = Boolean(data?.public) || you?.role === 'admin' || Boolean(you?.can?.team);
+  const canGenerate = allowed && Boolean(data && (data.can_generate ?? !('missing' in data)));
 
   const generate = async () => {
     setBusy(true);
     setError(null);
     try {
-      const w = await client.generateWiki(id, { token, force: Boolean(wiki && !wiki.stale) });
+      const w = await client.generateWiki(id, { force: Boolean(wiki && !wiki.stale) });
       primeCache(key, w);
       setLocal(w);
     } catch (err) {
@@ -71,7 +59,7 @@ export function WikiSection({ id, name }: { id: string; name: string }) {
     }
   };
 
-  const action = canGenerate && !needsToken && (
+  const action = canGenerate && (
     <Button size="sm" variant={wiki ? 'ghost' : 'default'} onClick={generate} disabled={busy} aria-busy={busy}>
       {busy ? 'Writing…' : wiki ? (wiki.stale ? 'Update' : 'Write again') : 'Write an article'}
     </Button>

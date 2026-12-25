@@ -8,7 +8,7 @@ import { ServerGate, ServerSwitcher } from '../src/components/Servers';
 import { kindPhrase } from '../src/lib/format';
 import { clearCache } from '../src/lib/hooks';
 import { kindLooks, kindStyles, lookOf } from '../src/lib/kinds';
-import { HOME, adminTokenKey, entryFor, locate, parseServerUrl, readServers, removeServer, saveServer, serverHref, urlOfKey } from '../src/lib/servers';
+import { HOME, entryFor, locate, parseServerUrl, readServers, removeServer, saveServer, serverHref, urlOfKey } from '../src/lib/servers';
 import { ServerProvider } from '../src/lib/session';
 import { HomePage } from '../src/pages/Home';
 import { AccountMenu } from '../src/components/AccountMenu';
@@ -73,22 +73,17 @@ describe('server addresses', () => {
     localStorage.setItem('rebox.servers', '{not json');
     expect(readServers()).toEqual([{ key: HOME, url: '' }]);
   });
-
-  it('keeps one admin token per server', () => {
-    expect(adminTokenKey(HOME)).toBe('rebox.adminToken');
-    expect(adminTokenKey('books.example.com')).toBe('rebox.adminToken:books.example.com');
-  });
 });
 
 describe('the client', () => {
-  it('sends the server token unless a call brings its own', async () => {
+  it('sends the sign-in with every call', async () => {
     const m = mockFetch({ 'GET /v0/server': () => BOOKS, 'GET /v0/review?status=open': () => [] });
     const client = createClient({ base: 'https://books.example.com/', token: 'rbxu_ada_x', fetch: m.fetch });
     await client.server();
-    await client.review('admin-token');
+    await client.review();
     expect(m.calls.map((c) => [c.url, c.headers.authorization])).toEqual([
       ['https://books.example.com/v0/server', 'Bearer rbxu_ada_x'],
-      ['https://books.example.com/v0/review?status=open', 'Bearer admin-token'],
+      ['https://books.example.com/v0/review?status=open', 'Bearer rbxu_ada_x'],
     ]);
     expect(client.base).toBe('https://books.example.com');
   });

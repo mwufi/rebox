@@ -35,18 +35,18 @@ describe('api client', () => {
     expect(m.calls[0]!.headers.authorization).toBeUndefined();
   });
 
-  it('sends the admin token only on admin calls', async () => {
+  it('sends the sign-in on review calls', async () => {
     const m = mockFetch({
       'GET /v0/review*': () => [],
       'POST /v0/admin/merge': () => ({ merged: {}, review_id: 3, seq: 9 }),
       'POST /v0/admin/split': () => ({ split: {}, seq: 10 }),
       'POST /v0/admin/review/3/dismiss': () => ({ id: 3 }),
     });
-    const c = createClient({ fetch: m.fetch });
-    await c.review('sekret');
-    await c.merge('sekret', { from: 'rbx:company:b', into: 'rbx:company:a', review_id: 3 });
-    await c.split('sekret', 'rbx:company:b');
-    await c.dismiss('sekret', 3);
+    const c = createClient({ token: 'sekret', fetch: m.fetch });
+    await c.review();
+    await c.merge({ from: 'rbx:company:b', into: 'rbx:company:a', review_id: 3 });
+    await c.split('rbx:company:b');
+    await c.dismiss(3);
     expect(m.calls.map((x) => `${x.method} ${x.url}`)).toEqual([
       'GET /v0/review?status=open',
       'POST /v0/admin/merge',

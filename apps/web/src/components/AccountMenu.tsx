@@ -22,6 +22,7 @@ export function AccountMenu() {
 
   const items: MenuItem[] = [
     ...(can && (you?.role === 'user' || can.manage) ? [{ label: 'Settings', icon: <Settings size={15} />, to: '/settings' }] : []),
+    ...(you?.role === 'user' && can?.suggest && !can.review ? [{ label: 'Your suggestions', icon: <Inbox size={15} />, to: '/review' }] : []),
     ...(can ? [] : [{ label: 'Review', icon: <Inbox size={15} />, to: '/review' }]),
     { label: 'Bots', icon: <Bot size={15} />, to: '/workers' },
     { label: 'API', icon: <Code size={15} />, to: '/api' },

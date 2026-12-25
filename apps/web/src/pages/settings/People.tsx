@@ -7,7 +7,7 @@ import { useApi } from '../../lib/hooks';
 import { useSession } from '../../lib/session';
 import { sentence } from '../../lib/signin';
 import { Button, Dialog, IconButton, Input, Labeled, Menu, Select, toast, type MenuItem } from '../../ui';
-import { useLoad } from './load';
+import { useLoad } from '../../lib/load';
 
 const ROLES = (Object.keys(ROLE_NAMES) as GraphRole[]).map((value) => ({ value, label: ROLE_NAMES[value] }));
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });

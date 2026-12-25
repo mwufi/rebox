@@ -1,0 +1,261 @@
+/* Changing the graph: the forms, history, and /review. */
+
+.changes {
+  display: grid;
+  gap: 12px;
+}
+
+.change-group {
+  display: grid;
+  gap: 4px;
+}
+
+.change-subject {
+  font-size: 15px;
+}
+
+.new-thing {
+  font-weight: 500;
+}
+
+.new-thing .muted {
+  margin-left: 2px;
+  font-weight: 400;
+}
+
+.change-line {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.change-values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  overflow-wrap: anywhere;
+}
+
+.change-values > * {
+  min-width: 0;
+}
+
+.change-values del {
+  color: var(--ink-3);
+}
+
+.change-values del .entity-chip {
+  opacity: 0.6;
+}
+
+.note {
+  color: var(--ink-2);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+a.note {
+  text-decoration: underline;
+  text-decoration-color: var(--ink-4);
+  text-underline-offset: 3px;
+}
+
+.edit-fact,
+.edit-form {
+  display: grid;
+  gap: 14px;
+}
+
+.labeled-name {
+  font-size: var(--t-sm);
+  font-weight: 550;
+}
+
+.edit-form .picker .field,
+.edit-form .picker {
+  width: 100%;
+}
+
+.link-btn {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: var(--t-sm);
+}
+
+.link-btn:hover {
+  text-decoration: underline;
+}
+
+.edit-dates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.field-error a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.history,
+.history ol {
+  display: grid;
+  gap: 20px;
+  justify-items: start;
+}
+
+.history ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  justify-items: stretch;
+}
+
+.history li {
+  max-width: 860px;
+  display: grid;
+  gap: 6px;
+}
+
+.history li.undone .changes {
+  opacity: 0.5;
+}
+
+.history-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-height: 28px;
+}
+
+.history-head b,
+.queue-by b {
+  font-weight: 600;
+}
+
+.history-head .btn {
+  margin-left: auto;
+}
+
+.review {
+  padding-top: 8px;
+  padding-bottom: 64px;
+}
+
+.queue {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: 860px;
+}
+
+.queue li {
+  display: flex;
+  gap: 24px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--rule-2);
+}
+
+.queue li:last-child {
+  border-bottom: 0;
+}
+
+.queue-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  justify-items: start;
+}
+
+.queue-main > .changes,
+.queue-main > .reason-text {
+  display: inline-block;
+}
+
+.reason-text::first-letter {
+  text-transform: uppercase;
+}
+
+.compare {
+  width: 100%;
+}
+
+.queue-actions {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.compare {
+  overflow-x: auto;
+}
+
+.compare table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  min-width: 420px;
+}
+
+.compare td,
+.compare th {
+  padding: 5px 16px 5px 0;
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.compare tr > :first-child {
+  width: 110px;
+  color: var(--ink-3);
+}
+
+.compare thead th {
+  padding-bottom: 8px;
+  font-size: 15px;
+}
+
+.compare .same td {
+  color: var(--ink-3);
+}
+
+.compare-actions td {
+  padding-top: 10px;
+}
+
+.taken-down {
+  display: grid;
+  gap: 8px;
+  max-width: 860px;
+  margin-top: 32px;
+}
+
+.taken-down h2 {
+  font-size: var(--t-md);
+}
+
+@media (max-width: 860px) {
+  .queue li {
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .change-line {
+    grid-template-columns: 88px minmax(0, 1fr);
+  }
+}
