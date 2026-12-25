@@ -7,7 +7,7 @@ import { z } from 'zod';
 import type { Db, Tx, View } from './db.js';
 import { isIsoDate, isoToMs } from './dates.js';
 import { forbidden, localIdPrefix, TEAM_ID_PREFIX } from './auth.js';
-import { claimStates, PEOPLE_WORKER, recordEdits, type ClaimKey } from './edits.js';
+import { claimStates, PEOPLE_WORKER, recordEdits, type ClaimKey, type EditMeta } from './edits.js';
 import { ApiError, validation, type ErrorDetail } from './errors.js';
 import { checkNormalized, isNormalizerName } from './normalize.js';
 import { isEdge, type Predicate, type Vocab, type VocabCache } from './vocab.js';
@@ -79,9 +79,18 @@ const bodySchema = z
 /**
  * Who is writing: the ingest token (any internal worker), an external worker's own token, or a
  * signed-in account writing its own user/<id>/* layers (CONTRACTS §16) or, with `team`, the Team
- * space (§17). An account names no worker and no run.
+ * space (§17). An account names no worker and no run. `people` is the server writing a person's
+ * change to the public graph (§19): the body, ids included, is built by changes.ts.
  */
-export type Actor = { kind: 'ingest' } | { kind: 'worker'; workerId: string } | AccountActor;
+export type Actor = { kind: 'ingest' } | { kind: 'worker'; workerId: string } | AccountActor | PeopleActor;
+export interface PeopleActor {
+  kind: 'people';
+  userId: string;
+  meta: EditMeta;
+  /** Runs in the same transaction, after the write; throwing undoes the write. */
+  then?: (tx: Tx, action: string | null) => Promise<void>;
+}
+const byPerson = (a: Actor): a is AccountActor | PeopleActor => a.kind === 'user' || a.kind === 'people';
 export interface AccountActor {
   kind: 'user';
   userId: string;
@@ -224,10 +233,10 @@ function parseBody(body: unknown, actor: Actor): ParsedBody {
   const layer = parseLayer(parsed.data.layer)!;
   const runId = parsed.data.run_id == null ? null : String(parsed.data.run_id);
   const worker = parsed.data.worker ?? null;
-  if (actor.kind === 'user' && (worker !== null || runId !== null)) {
+  if (byPerson(actor) && (worker !== null || runId !== null)) {
     throw validation([{ index: -1, message: 'worker and run_id are for bots; leave them out' }]);
   }
-  if (actor.kind !== 'user' && worker === null) throw validation([{ index: -1, message: 'worker: is required' }]);
+  if (!byPerson(actor) && worker === null) throw validation([{ index: -1, message: 'worker: is required' }]);
   const details: ErrorDetail[] = [];
   const claims: ClaimIn[] = [];
   parsed.data.claims.forEach((raw, index) => {
@@ -252,7 +261,7 @@ interface WorkerRow {
  * caller and write this layer; the run (if any) belongs to it; evidence where its kind needs it.
  */
 async function checkProvenance(tx: Tx, actor: Actor, body: ParsedBody): Promise<void> {
-  if (actor.kind === 'user') return;
+  if (byPerson(actor)) return;
   const [w] = await tx<WorkerRow[]>`
     select id, kind, owner, layers, status from worker where id = ${body.worker}`;
   if (!w) throw validation([{ index: -1, message: `worker ${body.worker} does not exist` }]);
@@ -462,12 +471,14 @@ function compactEvidence(e: Evidence): Evidence {
 }
 
 /** Upserts an account's claims; in a shared layer they belong to the people worker and are recorded as edits. */
-async function upsertAccountClaims(tx: Tx, layer: ParsedLayer, actor: AccountActor, rows: ClaimRow[]): Promise<number> {
+async function upsertPersonClaims(tx: Tx, layer: ParsedLayer, actor: AccountActor | PeopleActor, rows: ClaimRow[]): Promise<number> {
   if (layer.scope === 'user') return upsertClaims(tx, layer.id, null, null, rows);
   const keys = rows.map((r) => r.row as unknown as ClaimKey);
   const before = await claimStates(tx, layer.id, keys);
   const written = await upsertClaims(tx, layer.id, PEOPLE_WORKER, null, rows);
-  if (written > 0) await recordEdits(tx, layer.id, actor.userId, before, await claimStates(tx, layer.id, keys));
+  const action =
+    written > 0 ? await recordEdits(tx, layer.id, actor.userId, before, await claimStates(tx, layer.id, keys), actor.kind === 'people' ? actor.meta : {}) : null;
+  if (actor.kind === 'people') await actor.then?.(tx, action);
   return written;
 }
 
@@ -504,8 +515,8 @@ export function createWriter(db: Db, vocabCache: VocabCache): Writer {
           const minted = await mintEntities(tx, layer.id, mints);
           await checkReferences(tx, claims);
           const written =
-            actor.kind === 'user' ? await upsertAccountClaims(tx, layer, actor, rows) : await upsertClaims(tx, layer.id, parsed.worker, parsed.runId, rows);
-          if (actor.kind === 'user') await tx`update account set last_seen_at = now() where id = ${actor.userId}`;
+            byPerson(actor) ? await upsertPersonClaims(tx, layer, actor, rows) : await upsertClaims(tx, layer.id, parsed.worker, parsed.runId, rows);
+          if (byPerson(actor)) await tx`update account set last_seen_at = now() where id = ${actor.userId}`;
           else await tx`update worker set last_seen_at = now() where id = ${parsed.worker}`;
           return { written, minted, created };
         });
