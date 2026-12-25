@@ -10,6 +10,8 @@ export type Format = (typeof FORMATS)[number];
 
 export interface PredicateMeta {
   label?: string;
+  /** A link's label on the entry it points at: "Cited by". */
+  inverse?: string;
   value_type?: ValueType;
   identity?: boolean;
   normalize?: NormalizerName;

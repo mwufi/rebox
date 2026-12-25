@@ -64,7 +64,7 @@ function holding(type: FieldType, options: string[], currency = 'USD'): Predicat
 }
 
 /** A field that is already on another kind, under the same name and holding the same thing, is shared with it. */
-export function newField({ kind, label, type, options, to, currency }: { kind: string; label: string; type: FieldType; options: string[]; to: string; currency?: string }, preds: Predicate[]): Predicate {
+export function newField({ kind, label, type, options, to, currency, inverse }: { kind: string; label: string; type: FieldType; options: string[]; to: string; currency?: string; inverse?: string }, preds: Predicate[]): Predicate {
   const byId = new Map(preds.map((p) => [p.id, p]));
   const object = type === 'link' ? to : null;
   const twin = preds.find(
@@ -83,6 +83,6 @@ export function newField({ kind, label, type, options, to, currency }: { kind: s
     subject_kinds: [kind],
     object_kind: object,
     cardinality: type === 'link' || type === 'many' ? 'many' : 'one',
-    meta: { label, filterable: true, ...holding(type, options, currency) },
+    meta: { label, filterable: true, ...holding(type, options, currency), ...(type === 'link' && inverse ? { inverse } : {}) },
   };
 }
