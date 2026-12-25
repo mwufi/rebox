@@ -68,7 +68,7 @@ Run these in the `rebox` folder.
 
 | Command | What it does |
 | --- | --- |
-| `./rebox status` | version, health, last backup and disk space |
+| `./rebox status` | version, health, last backup, disk space and anything that is wrong |
 | `./rebox setup-link` | prints the setup link again, until someone has used it |
 | `./rebox sign-in-link <account id>` | a one-time sign-in link for someone who is locked out |
 | `./rebox set KEY=value` | changes a setting and restarts |
@@ -87,6 +87,25 @@ A new graph is empty and nothing writes to it by itself. To fill it from the out
 ```
 
 `docs/SOURCES.md` says what each source fetches and which ones need a key.
+
+## Alerts
+
+Rebox checks itself every five minutes: did the backups work, are the bots running, is the disk filling up. Give it a web address to tell you:
+
+```bash
+./rebox alerts https://hooks.slack.com/services/...
+```
+
+You get a test message at once, then one message when something breaks and one when it is fixed. Slack, Mattermost and Google Chat addresses work as they are. For Discord, add `/slack` to the end of the webhook address. `./rebox alerts off` stops them.
+
+A server that is down cannot send anything. For that, let an uptime service of your choice open `https://<your address>/health` every few minutes; it answers 200 while all is well.
+
+| Message | What to do |
+| --- | --- |
+| The last backup failed / No backup for … hours | `./rebox logs backup` says why. Most often the disk is full: free some space, then run `./rebox backup` |
+| The … bot keeps failing | `./rebox logs worker`. A key that ran out: `./rebox set EXA_API_KEY=...`. To go on without it, run `./rebox bots on` with the others |
+| The bots have stopped | `./rebox up` starts them again |
+| The disk is almost full | Keep fewer backups (`./rebox set BACKUP_KEEP=7`), and run `docker image prune` to delete leftovers of old builds |
 
 ## Backups
 
@@ -112,6 +131,8 @@ Onto an empty machine:
 curl -fsSL https://raw.githubusercontent.com/mwufi/rebox/main/install.sh | sh -s -- --restore rebox-20260101-033000-daily.tar
 ```
 
+A backup from before an entry was taken down brings that entry back, so take it down again after restoring.
+
 The old data is replaced only after the backup has been loaded and its counts checked, so a damaged file changes nothing. The restored server is the same server to everyone who had connected to it: their sign-ins and saved lists still work. If its address changed too, run `./rebox up --domain <new address>`.
 
 ## Upgrades
@@ -122,6 +143,15 @@ The old data is replaced only after the backup has been loaded and its counts ch
 ```
 
 An upgrade makes a backup first. If the new version does not start, or you don't like it, `./rebox rollback` returns to the version and the data from before. In a git clone, check out the version you want and then run `./rebox upgrade`.
+
+## Moving to a new address
+
+People who connected to your graph saved its address. To take them along:
+
+1. Restore a fresh backup on the new machine and run `./rebox up --domain new.example.org` there. It is the same server to everyone, because its identity is in the backup.
+2. On the old machine, run `./rebox set REBOX_MOVED_TO=https://new.example.org`, and keep it running for a few weeks. Explorers follow by themselves once the new address proves it is the same server; saved sign-ins and links keep working.
+
+A changed domain on the same machine works the same way: something has to keep answering at the old address.
 
 ## Removing it
 

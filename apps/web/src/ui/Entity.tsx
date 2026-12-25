@@ -33,10 +33,23 @@ export function Avatar({ entity, size = 24, className }: { entity: Pictured; siz
 }
 
 /** A link to an entry: picture and name, on one line. */
-export function EntityChip({ entity, size = 20, tabIndex, href }: { entity: Pictured; size?: number; tabIndex?: number; href?: string }) {
+export function EntityChip({
+  entity,
+  size = 20,
+  tabIndex,
+  href,
+  picture = 'always',
+}: {
+  entity: Pictured;
+  size?: number;
+  tabIndex?: number;
+  href?: string;
+  /** `own` leaves out the initials when the entry has no picture. */
+  picture?: 'always' | 'own';
+}) {
   return (
     <Link to={href ?? `/e/${encodeURIComponent(entity.id)}`} className="entity-chip" tabIndex={tabIndex}>
-      <Avatar entity={entity} size={size} />
+      {(picture === 'always' || avatarOf(entity)) && <Avatar entity={entity} size={size} />}
       <span>{displayName(entity)}</span>
     </Link>
   );

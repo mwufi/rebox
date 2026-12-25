@@ -162,7 +162,12 @@ empty_machine() {
 home="$work/a" port=3900 REBOX_PROJECT=rebox-e2e-a
 install
 id="$(card id)"
+has "status finds no problems on a healthy server" "$("$home/rebox" status)" "no problems found"
+docker exec "$(container db)" psql -q -U postgres rebox -c "insert into backup_run (ok, error) values (false, 'no space left on device')"
+if "$home/rebox" status >"$work/status"; then fail "status reported a broken backup as fine"; fi
+has "status says what is wrong" "$(cat "$work/status")" "The last backup failed: no space left on device"
 file="$("$home/rebox" backup)"
+has "and that it is over" "$("$home/rebox" status)" "no problems found"
 has "the backup is private" "$(ls -l "$file")" "-rw------- "
 
 # The restored server takes its settings, port included, from the backup.

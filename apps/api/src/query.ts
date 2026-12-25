@@ -322,7 +322,7 @@ function attrCondition(tx: Tx, p: Predicate, a: AttrFilter) {
 /**
  * Canonical ids of entities that have at least one visible claim the filter could match: a
  * superset of the filter's results, read straight from an index (claim_value_text_idx for
- * attributes, claim_object_idx / claim_subject_idx for edges). The per-row fold check in
+ * attributes, claim_in_idx / claim_out_idx for edges). The per-row fold check in
  * filterSource decides whether the matching claim is effective and its other side visible.
  */
 function claimCandidates(tx: Tx, cf: Exclude<CompiledFilter, { type: 'name' }>) {
@@ -334,6 +334,8 @@ function claimCandidates(tx: Tx, cf: Exclude<CompiledFilter, { type: 'name' }>) 
   const { during, dir } = cf.f;
   const [anchor, other] = dir === 'out' ? [tx`c.subject`, tx`c.object_id`] : [tx`c.object_id`, tx`c.subject`];
   const parts: Frag[] = [];
+  // Without a target, claim_edge_predicate_idx (migration 0012) finds the edges by predicate alone.
+  const samePredicate = cf.targets ? tx`c.predicate = ${cf.p.id}` : tx`c.predicate collate "C" = ${cf.p.id}`;
   if (cf.targets) parts.push(tx`and ${other} = any(${cf.targets}::text[])`);
   if (during?.to) {
     const ub = upperBound(during.to);
@@ -342,7 +344,7 @@ function claimCandidates(tx: Tx, cf: Exclude<CompiledFilter, { type: 'name' }>) 
   if (during?.from) parts.push(tx`and (c.valid_to is null or c.valid_to >= ${during.from}::timestamptz)`);
   return tx`(
     select coalesce(cn.root, ${anchor}) from claim c left join entity_merge cn on cn.member = ${anchor}
-    where c.predicate = ${cf.p.id} and c.object_id is not null ${parts.reduce((acc, p) => tx`${acc} ${p}`, tx``)})`;
+    where ${samePredicate} and c.object_id is not null ${parts.reduce((acc, p) => tx`${acc} ${p}`, tx``)})`;
 }
 
 /**

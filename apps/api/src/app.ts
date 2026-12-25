@@ -15,6 +15,7 @@ import { createLimiter } from './limits.js';
 import { accountRoutes } from './routes/accounts.js';
 import { adminRoutes } from './routes/admin.js';
 import { editRoutes } from './routes/edits.js';
+import { healthRoutes } from './routes/health.js';
 import { internalRoutes } from './routes/internal.js';
 import { inviteRoutes } from './routes/invites.js';
 import { readRoutes } from './routes/read.js';
@@ -104,6 +105,7 @@ export function createApp(given: Deps) {
     return c.json({ ok, db: ok }, ok ? 200 : 503);
   });
   app.route('/', serverRoutes(deps));
+  app.route('/', healthRoutes(deps));
   app.route('/', settingsRoutes(deps));
   app.route('/', signInRoutes({ ...deps, log }));
   app.route('/', inviteRoutes(deps));

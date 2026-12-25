@@ -38,6 +38,9 @@ Schema: `db/migrations/0001_core.sql` (+ `0004_rls_indexes.sql`, see §2a). Oper
 
 Under RLS, Postgres uses an index only when the operator is leakproof. `value #>> '{}'` and pg_trgm `%` are not. Therefore:
 - **Compare attribute values with `claim.value_text`** (a stored generated column = `value #>> '{}'`), never with `value #>> '{}'` or `value->>...`. Index: `(predicate, value_text) where object_id is null`. Use it for hard-key lookups and `attr eq` filters.
+- **Never read all of an entity's edges.** An account can have millions of followers. `claim_out_idx (subject, predicate, object_id)` and `claim_in_idx (object_id, predicate, subject)` deliver edges in order, so page through them (`foldEdgePage`, `foldEdgeGroups`) and name the predicates you want (`foldFacts` with `predicates` or `except`), so the others are not read.
+- To find every edge of a predicate, whoever has it, write `predicate collate "C" = $1`: only that form uses `claim_edge_predicate_idx`.
+- In a policy, write `(select rebox_visible())`, which Postgres evaluates once, not `rebox_visible()`, which it evaluates per row.
 - **Name search uses `search_name`** (entity_id, layer_id, name; trigram-indexed; no RLS because it only holds names from `public/*` layers, maintained by trigger). Search = trigram match on `search_name` for public names, unioned with an RLS-filtered scan of `claim where predicate = 'name' and layer_id not like 'public/%'` for the viewer's private names. Exclude merged entities via `entity.merged_into is null`.
 
 ## 3. Entity ids (deterministic minting)
@@ -111,9 +114,10 @@ Entity view:
   "facts":    [Fact],   // outgoing: this entity is the subject (after the fold)
   "incoming": [Fact],   // edges where this entity is the object
   "facts_counts":    {"worked_at": 3},      // total folded edges per edge predicate (outgoing)
-  "incoming_counts": {"based_in": 2277} }   // same, incoming
+  "incoming_counts": {"based_in": 2277},   // same, incoming
+  "counts_capped": [] }                     // predicates whose total stopped at 10,000: there are more
 ```
-`facts`/`incoming` hold every attribute plus at most 12 edges per edge predicate, ordered by (predicate, other id); `GET /v0/entities/:id/edges` uses the same order, so a client continues where the view stops.
+`facts`/`incoming` hold every attribute plus at most 12 edges per edge predicate, ordered by predicate and then the other entity's id; `GET /v0/entities/:id/edges` uses the same order, so a client continues where the view stops. An edge whose other side was merged is listed at the first of the ids it was written with, and shows the un-merged entity.
 Fact:
 ```json
 { "predicate": "worked_at", "value": {"title": "CTO"}, "object": EntityRef | null,
@@ -226,6 +230,7 @@ Every decision writes `resolution_log`. Batch-local cache so one batch resolves 
 | `REBOX_MOVED_TO` | api | set at an address the server has left: the address it lives at now, shown as `moved_to` on the card so explorers follow it (§15) |
 | `REBOX_SETUP_TOKEN` | api | 32 or more characters; makes the first owner (§18) |
 | `REBOX_SESSION_DAYS` | api | `30` (how long a browser stays signed in, §18) |
+| `REBOX_ALERT_URL`, `REBOX_BACKUP_MAX_AGE_HOURS` | api | unset (§51) |
 | `REBOX_TRUST_PROXY`, `REBOX_RATE_LIMITS` | api | `false`, on in production (§52) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `COSIGN_CLIENT_ID` | api (optional) | offer sign-in with that provider (§18, docs/SIGN_IN.md) |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`, `OIDC_TRUST_EMAIL` | api (optional) | offer sign-in with the graph's own OpenID Connect provider (§18) |
@@ -432,7 +437,6 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 - The reason an owner gives is kept with the opaque id. Do not write the person's name in it.
 - What it does not reach: files in the raw store (`RAW_STORE`), backups, copies on other servers, and the text of other entries' facts, such as a milestone that names the person. Someone known only by name, with no handle or site, can be collected again under a new id.
 
-
 ## 50. Starter templates (migration 0051)
 
 A server set up with `./rebox up` has no vocabulary until its owner picks a template. `GET /v0/server` then carries `needs_template: true`.
@@ -447,6 +451,18 @@ A server set up with `./rebox up` has no vocabulary until its owner picks a temp
 - The first template also sets `access` and `writes`. A later one leaves them alone.
 - Table `template` lists the templates in use. An upgrade runs their SQL again, so new predicates arrive without a migration.
 - Sample entries live in `public/sample`, written by `sample-connector-000000` with trust 0.1. Removing the sample deletes them, except an entry that anyone has written about in another layer, private ones included: that one stays with its sample facts and counts as `kept`.
+
+## 51. Health and alerts (migration 0052)
+
+`GET /health` answers 200 while the API reaches its database and 503 otherwise, without a token. Point an outside monitor at it: a server that is down cannot say so itself.
+
+| Method + path | Effect |
+| --- | --- |
+| `GET /v0/admin/health` | owner: `{ok, version, problems: [{id, message}], last_backup: {at, file, bytes}, disk: {free, total}, alerts}` |
+| `POST /v0/admin/health/test` | owner: sends a test message to `REBOX_ALERT_URL`; 409 when it is not set or does not answer |
+
+- Problems: the last backup failed, or none for `REBOX_BACKUP_MAX_AGE_HOURS` (unset = nobody makes backups here); a bot of `REBOX_SOURCES` whose newest job used up its retries; bots that have picked up nothing for 6 hours; less than 2 GB of free disk.
+- The API checks every 5 minutes and writes each new problem to its log. With `REBOX_ALERT_URL` it also posts `{"text"}` there, once when a problem starts and once when it is over. Table `problem` holds what was told, so restarts and a second API instance do not repeat it. A message that did not arrive is tried again at the next check.
 
 ## 52. Request limits
 

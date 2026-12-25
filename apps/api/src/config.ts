@@ -1,5 +1,15 @@
 import { providersFromEnv, type ProviderConfig } from './signin/providers.js';
 
+/** What the health check expects of this server (CONTRACTS §51). */
+export interface WatchConfig {
+  /** Null = nobody makes backups here, so a missing one is not a problem. */
+  backupMaxAgeHours: number | null;
+  /** Problems are posted here as {"text"}. */
+  alertUrl: string | null;
+  /** The bots this server runs. */
+  sources: string[];
+}
+
 /** Request limits (CONTRACTS §52). `trustProxy`: callers arrive through a proxy that sets X-Forwarded-For. */
 export interface LimitConfig {
   trustProxy: boolean;
@@ -24,6 +34,7 @@ export interface Config {
   /** Lets the first person in as the owner, while the graph has none (CONTRACTS §18). */
   setupToken: string | null;
   sessionDays: number;
+  watch?: WatchConfig;
   /** Null = no limits. */
   limits?: LimitConfig | null;
 }
@@ -83,6 +94,19 @@ function sessionDays(value: string | undefined): number {
   return days;
 }
 
+function watch(env: NodeJS.ProcessEnv): WatchConfig {
+  const hours = Number(env.REBOX_BACKUP_MAX_AGE_HOURS?.trim() || 0);
+  if (!Number.isFinite(hours) || hours < 0) throw new Error(`invalid REBOX_BACKUP_MAX_AGE_HOURS: ${env.REBOX_BACKUP_MAX_AGE_HOURS}`);
+  const alertUrl = env.REBOX_ALERT_URL?.trim() || null;
+  // The address is a secret, so the message does not repeat it.
+  if (alertUrl && !/^https?:\/\//.test(alertUrl)) throw new Error('invalid REBOX_ALERT_URL: it must start with https://');
+  return {
+    backupMaxAgeHours: hours || null,
+    alertUrl,
+    sources: (env.REBOX_SOURCES ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+  };
+}
+
 /** Reads CONTRACTS §9 env vars. Unset tokens disable that principal; REBOX_ENV defaults to prod. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const databaseUrl = env.DATABASE_URL;
@@ -104,6 +128,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     providers: providersFromEnv(env),
     setupToken: setupToken(env.REBOX_SETUP_TOKEN),
     sessionDays: sessionDays(env.REBOX_SESSION_DAYS),
+    watch: watch(env),
     limits: env.REBOX_ENV === 'dev' || env.REBOX_RATE_LIMITS === 'off' ? null : { trustProxy: env.REBOX_TRUST_PROXY === 'true' },
   };
   if (config.env === 'prod') refuseDevSecrets(config);
