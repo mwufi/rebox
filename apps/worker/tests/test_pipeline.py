@@ -1,7 +1,10 @@
 """End to end: example connector -> raw store -> resolver -> fake writer -> Postgres (app role)."""
 
 import json
+import os
 import shutil
+import signal
+import time
 
 import pytest
 
@@ -328,6 +331,35 @@ def test_cli_run_marks_unknown_source_failed(env, owner, db):
     assert cli.main(["run", "--once"]) == 0
     row = owner.execute("select status, last_error from job").fetchone()
     assert row["status"] == "failed" and "unknown connector" in row["last_error"]
+
+
+def test_stopping_the_worker_gives_its_job_back(env, owner, deps, monkeypatch):
+    jobs.enqueue(deps.db, "sync", "example")
+
+    retries = []
+
+    def interrupted(_connector, deps):
+        try:
+            os.kill(os.getpid(), signal.SIGTERM)
+            time.sleep(30)
+        finally:
+            retries.append(deps.client.max_retries)
+
+    before = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGINT)}
+    try:
+        with monkeypatch.context() as m:
+            m.setattr(cli, "run_sync", interrupted)
+            started = time.monotonic()
+            assert cli.main(["run"]) == 0
+        assert time.monotonic() - started < 10  # what Docker allows before it kills the container
+    finally:
+        for s, handler in before.items():
+            signal.signal(s, handler)
+    assert retries == [0]  # closing the run does not wait for an API that restarts as well
+    row = owner.execute("select status, attempts, locked_at from job").fetchone()
+    assert row == {"status": "queued", "attempts": 0, "locked_at": None}
+    assert cli.work_once(deps)
+    assert owner.execute("select status from job").fetchone()["status"] == "done"
 
 
 def test_job_without_source_fails_instead_of_sticking(deps, owner):
