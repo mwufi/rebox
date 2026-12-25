@@ -152,6 +152,9 @@ export function adminRoutes(deps: Deps) {
       if (review) {
         await tx`update review_item set status = 'merged', resolved_by = ${actorId(c.get('principal'))}, resolved_at = now() where id = ${reviewId}::bigint`;
       }
+      await tx`
+        update review_item set status = 'merged', resolved_by = ${actorId(c.get('principal'))}, resolved_at = now()
+        where status = 'open' and kind = 'possible_duplicate' and entity_ids @> ${[from, into]}::text[] and entity_ids <@ ${[from, into]}::text[]`;
       const seq = await emitChange(tx, 'merge', from, into);
       return { merged: { from, into }, review_id: review ? Number(review.id) : null, seq };
     });
