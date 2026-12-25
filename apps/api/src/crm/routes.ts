@@ -28,6 +28,7 @@ import {
   updateSpace,
 } from './settings.js';
 import { TEMPLATES } from './templates.js';
+import { checkRoom } from './room.js';
 import { entityIdParam, idParam, logEvents, parse } from './util.js';
 
 const removeBody = z.object({ ids: z.array(entityIdParam).min(1).max(500) }).strict();
@@ -41,7 +42,13 @@ export function crmRoutes({ db, vocab, writer }: Deps) {
       throw badRequest('body must be JSON');
     });
   const identity = identityOf(db);
-  const open = (c: Ctx) => openSpace(db, identity, c.get('principal'), c.req.param('space')!);
+  /** Whether this request can make the space bigger. */
+  const adds = (c: Ctx) => ['POST', 'PATCH', 'PUT'].includes(c.req.method) && !/\/(remove|preview|finish|undo)$/.test(c.req.path);
+  async function open(c: Ctx): Promise<Space> {
+    const s = await openSpace(db, identity, c.get('principal'), c.req.param('space')!);
+    if (adds(c)) await db.withView(s.view, (tx) => checkRoom(tx, s));
+    return s;
+  }
   const id = (c: Ctx) => parse(idParam, c.req.param('id'));
   const entity = (c: Ctx) => parse(entityIdParam, c.req.param('id'));
 
@@ -65,6 +72,7 @@ export function crmRoutes({ db, vocab, writer }: Deps) {
             space: s.id,
             can_manage: s.canManage,
             ...(await loadSettings(tx, s)),
+            has_tasks: (await tx`select 1 from crm_task where layer_id = ${s.layer} limit 1`).length > 0,
             people,
             former_people: await formerPeople(tx, s, people),
             templates: TEMPLATES.filter((t) => t.kinds.every((k) => kinds.has(k))).map(({ id, name, description }) => ({ id, name, description })),

@@ -17,9 +17,9 @@ import type { Vocab } from '../vocab.js';
 import type { Writer } from '../writer.js';
 import type { Space } from './access.js';
 import { addRecords, findByKeys, findByName, localId, makeEntries, normalizeKey, removeEntries, type Fact, type Key } from './entries.js';
-import { createField, getPipeline, loadFields, peopleIndex, spacePeople, type Pipeline } from './settings.js';
+import { createField, getPipeline, loadFields, loadSettings, peopleIndex, spacePeople, type Pipeline } from './settings.js';
 import { ensureSpace, entityIdParam, idParam, label, logEvents, newId, oneLine, parse } from './util.js';
-import { FIELD_TYPES, parseDate, parseNumber, parseValue, saveValues, type Field, type ValueChange } from './values.js';
+import { FIELD_TYPES, inOtherCurrency, parseDate, parseNumber, parseValue, saveValues, type Field, type ValueChange } from './values.js';
 
 export const MAX_ROWS = 500;
 
@@ -99,6 +99,7 @@ interface Context {
   spec: Spec;
   pipeline: Pipeline | null;
   fields: Field[];
+  currency: string;
   people: Map<string, string>;
 }
 
@@ -187,8 +188,9 @@ function readRow(cx: Context, row: readonly string[]): ParsedRow {
       }
       case 'value': {
         const n = parseNumber(raw);
-        if (n !== null) out.value = n;
-        else out.problems.push(`Value: ${JSON.stringify(raw.slice(0, 60))} is not a number`);
+        if (n === null) out.problems.push(`Value: ${JSON.stringify(raw.slice(0, 60))} is not a number`);
+        else if (inOtherCurrency(raw, cx.currency)) out.problems.push(`Value: ${JSON.stringify(raw)} is not in ${cx.currency}`);
+        else out.value = n;
         break;
       }
       case 'link': {
@@ -271,9 +273,9 @@ function rowKey(cx: Context, r: ParsedRow, importId: string, row: number): strin
 
 async function context(tx: Tx, s: Space, vocab: Vocab, sp: Spec): Promise<Context> {
   const pipeline = sp.pipeline_id ? await getPipeline(tx, s, sp.pipeline_id) : null;
-  const fields = await loadFields(tx, s);
+  const { fields, currency } = await loadSettings(tx, s);
   checkSpec(vocab, sp, pipeline, fields);
-  return { s, vocab, spec: sp, pipeline, fields, people: peopleIndex(await spacePeople(tx, s)) };
+  return { s, vocab, spec: sp, pipeline, fields, currency, people: peopleIndex(await spacePeople(tx, s)) };
 }
 
 export interface PreviewRow {
@@ -294,7 +296,7 @@ export async function preview(tx: Tx, s: Space, vocab: Vocab, body: unknown): Pr
     for (const v of r.values) {
       const m = sp.mapping[v.target]!;
       const f = m.to === 'field' ? cx.fields.find((x) => x.id === m.field)! : m.to === 'new_field' ? { id: '', kind: sp.kind, pipeline_id: null, options: [], position: 0, name: m.name, type: m.type } : null;
-      const read = parseValue(f!, v.raw, { people: cx.people, dateOrder: sp.options.date_order, addOption: () => 'new' });
+      const read = parseValue(f!, v.raw, { people: cx.people, dateOrder: sp.options.date_order, currency: cx.currency, addOption: () => 'new' });
       if (!read.ok) r.problems.push(read.error);
     }
   });
@@ -424,7 +426,7 @@ export async function importRows(db: Db, writer: Writer, s: Space, vocab: Vocab,
       id,
     );
     await logEvents(tx, s, [...added].map((entity) => ({ entity, verb: 'imported', data: { import: id } })));
-    if (!cx.pipeline) await importOwners(tx, cx, items.map(({ r }, i) => ({ id: made[i]!.id, owner: r.owner })));
+    if (!cx.pipeline) await importOwners(tx, cx, id, items.map(({ r }, i) => ({ id: made[i]!.id, owner: r.owner })));
     const cards = cx.pipeline ? await importCards(tx, cx, id, items.map(({ row, r }, i) => ({ row, entity: made[i]!.id, r }))) : new Map<number, string>();
     await importValues(tx, cx, id, items.map(({ row, r }, i) => ({ row, entity: made[i]!.id, card: cards.get(row) ?? null, r })), problems);
     await importNotes(tx, s, id, items.flatMap(({ row, r }, i) => (r.note ? [{ row, entity: made[i]!.id, body: r.note }] : [])));
@@ -467,45 +469,94 @@ async function addRecordsQuietly(tx: Tx, s: Space, records: { id: string; kind: 
   await addRecords(tx, s, records.filter((_, i) => created[i]));
 }
 
-async function importOwners(tx: Tx, cx: Context, rows: { id: string; owner: string | null }[]) {
-  const set = rows.filter((r) => r.owner);
-  if (set.length === 0) return;
+/** Notes what an import changed on something that was there before it. Sending a batch twice keeps the first `before`. */
+async function logChanges(tx: Tx, s: Space, importId: string, changes: { subject: string; before: unknown; after: unknown }[]) {
   await tx`
-    update crm_record r set owner = x.owner from jsonb_to_recordset(${tx.json(set as never)}::jsonb) as x(id text, owner text)
-    where r.layer_id = ${cx.s.layer} and r.entity_id = x.id ${cx.spec.options.overwrite ? tx`` : tx`and r.owner is null`}`;
+    insert into crm_import_change (layer_id, import_id, subject, before, after)
+    select ${s.layer}, ${importId}, x.subject, x.before, x.after
+    from jsonb_to_recordset(${tx.json(changes as never)}::jsonb) as x(subject text, before jsonb, after jsonb)
+    on conflict (import_id, subject) do update set after = excluded.after`;
+}
+
+/** What a cell leaves behind: the file's when overwriting, else only where there was nothing. */
+const fill = <T>(cx: Context, was: T | null, cell: T | null) => (cx.spec.options.overwrite ? (cell ?? was) : (was ?? cell));
+
+async function importOwners(tx: Tx, cx: Context, importId: string, rows: { id: string; owner: string | null }[]) {
+  const { s } = cx;
+  const had = await tx<{ entity_id: string; owner: string | null }[]>`
+    select entity_id, owner from crm_record where layer_id = ${s.layer} and entity_id = any(${rows.map((r) => r.id)}::text[])`;
+  const now = new Map(had.map((r) => [r.entity_id, r.owner]));
+  for (const r of rows) now.set(r.id, fill(cx, now.get(r.id) ?? null, r.owner));
+  const changes = had.filter((r) => now.get(r.entity_id) !== r.owner).map((r) => ({ subject: r.entity_id, before: { owner: r.owner }, after: { owner: now.get(r.entity_id) } }));
+  if (changes.length === 0) return;
+  await tx`
+    update crm_record r set owner = x.after->>'owner' from jsonb_to_recordset(${tx.json(changes as never)}::jsonb) as x(subject text, after jsonb)
+    where r.layer_id = ${s.layer} and r.entity_id = x.subject`;
+  await logChanges(tx, s, importId, changes);
+}
+
+interface CardState {
+  stage_id: string | null;
+  value: number | null;
+  owner: string | null;
 }
 
 /** One card per entry and pipeline: an entry already on the pipeline keeps its card. Returns row → card. */
 async function importCards(tx: Tx, cx: Context, importId: string, rows: { row: number; entity: string; r: ParsedRow }[]): Promise<Map<number, string>> {
   const { s, pipeline } = cx;
-  const existing = await tx<{ id: string; entity_id: string }[]>`
-    select distinct on (entity_id) id, entity_id from crm_card
+  const existing = await tx<{ id: string; entity_id: string; stage_id: string; stage_since: Date; value: string | null; owner: string | null }[]>`
+    select distinct on (entity_id) id, entity_id, stage_id, stage_since, value, owner from crm_card
     where layer_id = ${s.layer} and pipeline_id = ${pipeline!.id} and entity_id = any(${rows.map((r) => r.entity)}::text[]) order by entity_id, created_at desc`;
-  const cardOf = new Map(existing.map((c) => [c.entity_id, c.id]));
   const [edge] = await tx<{ hi: number }[]>`select coalesce(max(position), 0) as hi from crm_card where pipeline_id = ${pipeline!.id}`;
-  const fresh: Record<string, unknown>[] = [];
+  const before = new Map(existing.map((c) => [c.id, { stage_id: c.stage_id, value: c.value === null ? null : Number(c.value), owner: c.owner }]));
+  const cardOf = new Map(existing.map((c) => [c.entity_id, { id: c.id, entity_id: c.entity_id, ...(before.get(c.id)! as CardState) }]));
   const out = new Map<number, string>();
   for (const { row, entity, r } of rows) {
-    let card = cardOf.get(entity);
-    if (!card) {
-      card = newId();
-      cardOf.set(entity, card);
-      fresh.push({ id: card, entity_id: entity, stage_id: r.stage ?? pipeline!.stages[0]!.id, value: r.value, owner: r.owner, position: edge!.hi + fresh.length + 1 });
-    } else if (cx.spec.options.overwrite) {
-      await tx`
-        update crm_card set stage_id = coalesce(${r.stage}, stage_id), value = coalesce(${r.value}, value), owner = coalesce(${r.owner}, owner),
-          stage_since = case when ${r.stage}::text is null or ${r.stage} = stage_id then stage_since else now() end
-        where id = ${card}`;
-    }
-    out.set(row, card);
+    const card = cardOf.get(entity) ?? { id: newId(), entity_id: entity, stage_id: null, value: null, owner: null };
+    cardOf.set(entity, { ...card, stage_id: fill(cx, card.stage_id, r.stage), value: fill(cx, card.value, r.value), owner: fill(cx, card.owner, r.owner) });
+    out.set(row, card.id);
   }
+  const fresh = [...cardOf.values()].filter((c) => !before.has(c.id)).map((c, i) => ({ ...c, stage_id: c.stage_id ?? pipeline!.stages[0]!.id, position: edge!.hi + i + 1 }));
   if (fresh.length) {
     await tx`
       insert into crm_card (id, layer_id, pipeline_id, stage_id, entity_id, value, owner, position, import_id, created_by)
       select x.id, ${s.layer}, ${pipeline!.id}, x.stage_id, x.entity_id, x.value, x.owner, x.position, ${importId}, ${s.account}
       from jsonb_to_recordset(${tx.json(fresh as never)}::jsonb) as x(id text, stage_id text, entity_id text, value numeric, owner text, position double precision)`;
   }
+  const changes = existing.flatMap((c) => {
+    const [was, { stage_id, value, owner }] = [before.get(c.id)!, cardOf.get(c.entity_id)!];
+    if (was.stage_id === stage_id && was.value === value && was.owner === owner) return [];
+    return [{ subject: c.id, before: { ...was, stage_since: c.stage_since }, after: { stage_id, value, owner } }];
+  });
+  if (changes.length) {
+    await tx`
+      update crm_card c set stage_id = x.after->>'stage_id', value = (x.after->>'value')::numeric, owner = x.after->>'owner',
+        stage_since = case when c.stage_id = x.after->>'stage_id' then c.stage_since else now() end
+      from jsonb_to_recordset(${tx.json(changes as never)}::jsonb) as x(subject text, after jsonb)
+      where c.layer_id = ${s.layer} and c.id = x.subject`;
+    await logChanges(tx, s, importId, changes);
+  }
   return out;
+}
+
+/** Puts back what the import changed on cards and entries, except what someone has changed since. */
+async function putBack(tx: Tx, s: Space, importId: string) {
+  await tx`
+    update crm_card c set
+      stage_id = case when moved then x.before->>'stage_id' else c.stage_id end,
+      stage_since = case when moved then (x.before->>'stage_since')::timestamptz else c.stage_since end,
+      value = case when c.value is not distinct from (x.after->>'value')::numeric then (x.before->>'value')::numeric else c.value end,
+      owner = case when c.owner is not distinct from x.after->>'owner' then x.before->>'owner' else c.owner end
+    from (
+      select i.*, i.before->>'stage_id' <> i.after->>'stage_id' and k.stage_id = i.after->>'stage_id'
+        and exists (select 1 from crm_stage st where st.id = i.before->>'stage_id') as moved
+      from crm_import_change i join crm_card k on k.id = i.subject
+      where i.layer_id = ${s.layer} and i.import_id = ${importId}
+    ) x where c.layer_id = ${s.layer} and c.id = x.subject`;
+  await tx`
+    update crm_record r set owner = x.before->>'owner' from crm_import_change x
+    where x.layer_id = ${s.layer} and x.import_id = ${importId} and r.layer_id = ${s.layer} and r.entity_id = x.subject and r.owner is not distinct from x.after->>'owner'`;
+  await tx`delete from crm_import_change where layer_id = ${s.layer} and import_id = ${importId}`;
 }
 
 async function importValues(
@@ -538,7 +589,7 @@ async function importValues(
         problems.push({ row, message: `${field.name}: has too many different options` });
         continue;
       }
-      const read = parseValue(field, v.raw, { people: cx.people, dateOrder: sp.options.date_order, addOption });
+      const read = parseValue(field, v.raw, { people: cx.people, dateOrder: sp.options.date_order, currency: cx.currency, addOption });
       if (!read.ok) problems.push({ row, message: read.error });
       else if (read.value !== null) {
         const subject = field.pipeline_id ? card! : entity;
@@ -589,6 +640,7 @@ export async function undoImport(tx: Tx, s: Space, id: string): Promise<ImportIn
   const imp = await loadImport(tx, s, id, true);
   if (imp.created_by !== s.account && !s.canManage) throw forbidden('only the person who ran an import, or a steward, may undo it');
   if (imp.status === 'undone') throw conflict('this import is already undone');
+  await putBack(tx, s, id);
   await tx`delete from crm_note where layer_id = ${s.layer} and import_id = ${id}`;
   await tx`delete from crm_value where layer_id = ${s.layer} and import_id = ${id} and prev is null`;
   await tx`update crm_value set value = prev, prev = null, import_id = null where layer_id = ${s.layer} and import_id = ${id}`;

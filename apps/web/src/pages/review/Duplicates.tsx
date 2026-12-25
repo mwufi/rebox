@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { isRedirect, type EntityView, type Fact, type ReviewItem } from '../../api';
+import { mergedToast } from '../../components/merged';
 import { KEY_ATTRS, edgeTotal, labelOf } from '../../lib/facts';
 import { displayName, relativeTime, valueText } from '../../lib/format';
 import { clearCache, useApi, usePredicates } from '../../lib/hooks';
@@ -43,19 +44,7 @@ function Pair({ item, onGone }: { item: ReviewItem; onGone: (item: ReviewItem) =
         await client.merge({ from: c.id, into, review_id: first ? item.id : null });
         first = false;
       }
-      toast('Merged', {
-        action: {
-          label: 'Undo',
-          onClick: () =>
-            void Promise.all(others.map((c) => client.split(c.id))).then(
-              () => {
-                clearCache();
-                toast('Separate again');
-              },
-              (err: unknown) => toast(sentence(err), { tone: 'error' }),
-            ),
-        },
-      });
+      mergedToast(client, others.map((c) => c.id));
     });
   const dismiss = () =>
     act(async () => {

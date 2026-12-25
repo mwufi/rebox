@@ -2,10 +2,10 @@
 import { useState, type FormEvent } from 'react';
 import type { EntityRef } from '../api';
 import { displayName } from '../lib/format';
-import { Avatar, Button, Dialog, Input, Labeled, Select, TextArea, toast } from '../ui';
+import { Avatar, Button, ButtonLink, Dialog, Input, Labeled, Select, TextArea, toast } from '../ui';
 import { FindEntry, readNew } from './FindEntry';
 import { parseMoney } from './format';
-import { attempt, personName, useCrm, useMe } from './space';
+import { attempt, personName, spacePath, useCrm, useLoaded, useMe } from './space';
 import { DuePicker } from './Tasks';
 
 export function AddCard({ pipeline: id, stage: startStage, entity: given, onClose, onAdded }: {
@@ -28,10 +28,19 @@ export function AddCard({ pipeline: id, stage: startStage, entity: given, onClos
   const [remind, setRemind] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const chosen = entity !== null || text !== '';
+  const known = useLoaded(entity && `${space}:entry:${entity.id}`, (signal) => crm.entry(entity!.id, signal)).data;
+  /** Its card here already: a second one is for another round, not a mistake. */
+  const there = known?.cards.find((c) => c.pipeline_id === id);
   const amount = value.trim() ? parseMoney(value) : undefined;
 
   const add = async () => {
-    const target = entity ? entity.id : (await crm.addEntry({ kind: pipeline.kind, ...readNew(text, pipeline.kind) })).id;
+    let target = entity?.id;
+    if (!target) {
+      const entry = await crm.addEntry({ kind: pipeline.kind, ...readNew(text, pipeline.kind) });
+      const card = entry.created ? undefined : (await crm.entry(entry.id)).cards.find((c) => c.pipeline_id === id);
+      if (card) return setEntity(card.entity);
+      target = entry.id;
+    }
     const card = await crm.addCard(id, { entity: target, stage, owner, ...(amount ? { value: amount } : {}) });
     if (note.trim()) await crm.addNote({ body: note, entries: [target] });
     if (remind) await crm.addTask({ title: `Follow up with ${displayName(card.entity)}`, due_on: remind, entries: [target] });
@@ -75,6 +84,16 @@ export function AddCard({ pipeline: id, stage: startStage, entity: given, onClos
         )}
         {chosen && (
           <>
+            {there && (
+              <div className="crm-row">
+                <span>
+                  Already on {pipeline.name}, in {pipeline.stages.find((s) => s.id === there.stage_id)?.name}
+                </span>
+                <ButtonLink size="sm" to={spacePath(space, `/p/${id}?card=${there.id}`)} onClick={onClose}>
+                  Open its card
+                </ButtonLink>
+              </div>
+            )}
             <div className="crm-form-row">
               <Labeled label="Stage">{(fid) => <Select id={fid} label="Stage" value={stage} onChange={setStage} options={pipeline.stages.map((s) => ({ value: s.id, label: s.name }))} />}</Labeled>
               {space === 'team' && (
@@ -94,7 +113,7 @@ export function AddCard({ pipeline: id, stage: startStage, entity: given, onClos
                 Cancel
               </Button>
               <Button type="submit" variant="primary" disabled={busy || amount === null}>
-                Add
+                {there ? 'Add another' : 'Add'}
               </Button>
             </div>
           </>

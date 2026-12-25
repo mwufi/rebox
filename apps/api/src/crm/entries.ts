@@ -344,6 +344,9 @@ export async function removeEntries(tx: Tx, s: Pick<Space, 'layer'>, ids: readon
   await tx`
     delete from crm_value where layer_id = ${s.layer} and (subject = any(${list}::text[])
       or subject in (select id from crm_card where layer_id = ${s.layer} and entity_id = any(${list}::text[])))`;
+  await tx`
+    delete from crm_import_change where layer_id = ${s.layer} and (subject = any(${list}::text[])
+      or subject in (select id from crm_card where layer_id = ${s.layer} and entity_id = any(${list}::text[])))`;
   await tx`delete from crm_card where layer_id = ${s.layer} and entity_id = any(${list}::text[])`;
   await tx`delete from crm_tie where layer_id = ${s.layer} and entity_id = any(${list}::text[])`;
   await tx`delete from crm_event where layer_id = ${s.layer} and entity_id = any(${list}::text[])`;
@@ -426,6 +429,9 @@ async function followMerges(tx: Tx, s: Space): Promise<number> {
         and not exists (select 1 from crm_value o where o.field_id = v.field_id and o.subject = ${into})`;
     await tx`delete from crm_value where layer_id = ${s.layer} and subject = ${from}`;
     await tx`update crm_card set entity_id = ${into} where layer_id = ${s.layer} and entity_id = ${from}`;
+    await tx`
+      update crm_import_change x set subject = ${into} where x.layer_id = ${s.layer} and x.subject = ${from}
+        and not exists (select 1 from crm_import_change o where o.import_id = x.import_id and o.subject = ${into})`;
     await tx`update crm_event set entity_id = ${into} where layer_id = ${s.layer} and entity_id = ${from}`;
     await tx`
       update crm_tie t set entity_id = ${into} where t.layer_id = ${s.layer} and t.entity_id = ${from}

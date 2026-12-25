@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import type { EntityRef } from '../api';
 import { displayName, relativeTime } from '../lib/format';
 import { useApi, useAsync } from '../lib/hooks';
+import { OWN_KINDS } from '../lib/kinds';
 import { useStats } from '../lib/stats';
 import { Avatar } from '../ui';
 import { Skel, entityPath } from './bits';
@@ -32,7 +33,7 @@ function useRecent(lastSeq: number | undefined) {
     return top
       .flatMap(([id, at], i) => {
         const entity = refs.length === top.length ? refs[i] : byId.get(id);
-        if (!entity || entity.kind === 'list' || seen.has(entity.id)) return [];
+        if (!entity || OWN_KINDS.has(entity.kind) || seen.has(entity.id)) return [];
         seen.add(entity.id);
         return [{ entity, at }];
       })

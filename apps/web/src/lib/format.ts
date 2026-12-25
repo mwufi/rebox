@@ -84,6 +84,12 @@ const SOURCE_NAMES: Record<string, string> = {
 /** A source as a person would name it. */
 export const sourceName = (source: string) => SOURCE_NAMES[source] ?? (source.charAt(0).toUpperCase() + source.slice(1)).replace(/[_-]/g, ' ');
 
+/** The bot behind an id such as `yc-connector-000001`, as a person would name it. */
+export function botName(id: string): string {
+  const [, source, kind] = /^(.+)-([a-z]+)-\d+$/.exec(id) ?? [];
+  return !source ? sourceName(id) : kind === 'external' ? sourceName(source) : `${sourceName(source)} ${kind}`;
+}
+
 export const scopeOf = (layer: string) => layer.split('/')[0] ?? 'public';
 
 export function isUrlLike(s: string): boolean {

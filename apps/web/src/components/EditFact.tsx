@@ -130,6 +130,7 @@ function FactForm({ entity, predicate, fact, onDone }: { entity: EditFactProps['
   const structured = !edge && details.length > 0;
   const dated = edge || structured;
   const once = POINT_IN_TIME.has(predicate.id);
+  const [showDates, setShowDates] = useState(once || !!fact?.valid_from || !!fact?.valid_to);
   const subject = { id: entity.id };
   const old = fact && { op: 'remove' as const, subject, predicate: predicate.id, ...(fact.object ? { object: { id: fact.object.id } } : { value: fact.value }) };
 
@@ -197,7 +198,12 @@ function FactForm({ entity, predicate, fact, onDone }: { entity: EditFactProps['
               {(id) => <Input id={id} maxLength={500} value={props[k]} onChange={(e) => setProps({ ...props, [k]: e.target.value })} />}
             </Labeled>
           ))}
-          {dated && (
+          {dated && !showDates && (
+            <button type="button" className="link-btn" onClick={() => setShowDates(true)}>
+              Add dates
+            </button>
+          )}
+          {dated && showDates && (
             <div className="edit-dates">
               <Labeled label={once ? 'When' : 'From'}>{(id) => <Input id={id} placeholder="2023" value={from} onChange={(e) => setFrom(e.target.value)} />}</Labeled>
               {!once && <Labeled label="Until">{(id) => <Input id={id} placeholder="now" value={to} onChange={(e) => setTo(e.target.value)} />}</Labeled>}

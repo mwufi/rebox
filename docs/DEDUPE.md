@@ -19,13 +19,22 @@ entity counts with everything already merged into it). Three phases, in order:
 
 | phase | finds | decision |
 | --- | --- | --- |
-| **1. shared key** | entities of the same kind sharing a value of `wikidata`, `domain`, `github`, `x_handle`, `x_id` or `hn_user` (groups that share members are unioned) | **merge**, unless two members have *conflicting strong keys* → **review** |
+| **1. shared key** | entities of the same kind sharing a value of `wikidata`, `domain`, `github`, `x_handle`, `x_id`, `linkedin` or `hn_user` (groups that share members are unioned) | **merge**, unless two members have *conflicting strong keys* or are only *chained* → **review** |
 | **2. name-only companies** | companies with no `wikidata/domain/github/x_handle/x_id/hn_user/website/url` claim at all, by folded name | **mention-only** ones (every claim in a parser layer): one keyed company with that name and it is a *safe target* → **merge** into it; one but not safe → **review** (`name_only_unsafe_target`); several → **review** (no merge); none → **merge** the mention-only ones into the one with most claims, if the name is distinctive (two words or 6+ characters), else leave them alone. **Structured** ones (any claim from another layer): one safe keyed match → **review** the pair (`name_only_structured`), else leave alone |
-| **3. name + neighbor** | same kind, same folded name, and an edge (either direction) to the same entity | always **review**, reason `name+neighbor` |
+| **3. name + neighbor** | same kind, the same or (people) a similar name, and an edge (either direction) to the same entity or (people) the same website | always **review**, reason `name+neighbor` |
 
 **Conflicting strong keys** (phase 1): two members with different values of `wikidata` or `x_id`
 (any kind), or of `github` or `x_handle` (people). Several `domain`s or X handles on one company are
 normal and do not block a merge. Two "Figma" entities with different QIDs are reviewed, not merged.
+
+**Chains** (phase 1): A shares a domain with B, and B a login with C. C is merged into A only if it
+also has a name in common with the others; one record that mixes up two people would otherwise join
+them for good. The rest of the group, and any group of more than 25, goes to review (stat
+`chain_review`) and stays apart until somebody decides.
+
+**Values that identify nobody** (phase 1) do not count (stat `skipped_shared_value`): those of
+CONTRACTS §4, a value more than 5 entities carry unless they share a name too, and an X handle that
+two different X accounts have had.
 
 **Target** of a merge: the member with a `wikidata` claim, else the one with most claims, tie → the
 oldest `created_at`. Phase 2 merges name-only companies into the keyed one; without one, into the
@@ -71,6 +80,12 @@ punctuation, a leading `the `, legal suffixes such as `inc`, `llc`, `ltd`, `corp
 name-only company is matched by its main names: the one most of its name claims use, plus any other
 used by at least a third of them (a stray second name such as "Glass" on "Ramp" does not chain two
 companies together). Folded names shorter than two characters are ignored.
+
+**Score** (phase 3): two John Smiths at a company of 1,000 are probably two people, two Ottilie Quarns
+one. `evidence.score` (0 to 1) weighs what a pair shares against coincidence: how many entities
+have the name, and how many are next to the thing they share. Below 0.4 nobody is asked; a neighbor
+of more than 5,000 entities says nothing. Similar names ("Jon Smith" / "Jonathan Smith", "Bob" /
+"Robert", an initial) count half, and only next to something with at most 50 entities.
 
 **Never automatic:**
 - people are never merged by name (phase 2 is companies only);
@@ -118,6 +133,8 @@ in a run of kind `enrich`, with stats:
 | stat | meaning |
 | --- | --- |
 | `groups` | phase-1 groups (after union) |
+| `skipped_shared_value` | phase-1 values that identify nobody |
+| `chain_review` | phase-1 groups of which a part went to review |
 | `auto_merged` | entities merged away in phase 1 |
 | `skipped_conflict` | phase-1 groups reviewed instead of merged (conflict, split or dismissal) |
 | `name_only_merged` / `name_only_groups` | phase 2 merges / decisions |
@@ -155,3 +172,9 @@ a frontier row keyed by its user id (depth 0, `discovered_by` carried over), and
 (`X_TOTAL_BUDGET_USD`, `X_MAX_USER_READS_PER_RUN`) and stops cleanly at the budget; rows it could
 not afford stay `new` for the next run. `X_SPIDER_PHASES=lookup` runs only the lookups (no seed or
 following calls); the default phases are `lookup,following,posts,expansion`.
+
+## Size
+
+On 1 million people with 1.2 million jobs and 10 million follows, a dry run of all three phases takes
+about 40 s and 90 MB, and with 20,000 duplicates planted 80 s and 170 MB. Phase 3 reads the edges in order through a server-side cursor; it used to load
+every person (2.7 GB).

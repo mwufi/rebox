@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { GraphRole } from '../src/auth.js';
 import { normalizeKey } from '../src/crm/entries.js';
-import { parseDate, parseNumber } from '../src/crm/values.js';
+import { inOtherCurrency, parseDate, parseNumber } from '../src/crm/values.js';
 import { ADMIN, nameClaim, ref, setupApp, uid } from './helpers.js';
 
 const t = setupApp({ env: 'prod' });
@@ -43,6 +43,13 @@ describe('reading cells', () => {
       ['.5', 0.5], ['', null], ['n/a', null], ['1.2.3', null], ['12 people', null],
     ];
     for (const [raw, n] of cases) expect([raw, parseNumber(raw)]).toEqual([raw, n]);
+  });
+  it('amounts in another currency', () => {
+    const cases: [string, string, boolean][] = [
+      ['$3M', 'USD', false], ['3M', 'USD', false], ['3bn', 'USD', false], ['US$3M', 'USD', false], ['usd 40k', 'USD', false], ['40k USD', 'USD', false], ['€3M', 'EUR', false], ['¥300', 'JPY', false], ['Rs 500', 'INR', false], ['$3M', 'CAD', false],
+      ['€3M', 'USD', true], ['(€300)', 'USD', true], ['3M EUR', 'USD', true], ['EUR 3M', 'USD', true], ['CA$3M', 'USD', true], ['$3M', 'EUR', true], ['£5', 'EUR', true],
+    ];
+    for (const [raw, currency, other] of cases) expect([raw, currency, inOtherCurrency(raw, currency)]).toEqual([raw, currency, other]);
   });
   it('dates', () => {
     expect(parseDate('2026-01-31T10:00:00Z')).toBe('2026-01-31');
@@ -135,6 +142,61 @@ describe('importing companies onto a pipeline', () => {
     expect(await undo(imp.id)).toMatchObject({ kept: 1 });
     expect((await panel(had)).values[field.id]).toBe('old');
     expect(await panel(fresh)).toMatchObject({ in_space: true, values: {} });
+  });
+});
+
+describe('importing onto cards that exist', () => {
+  it('fills what is empty, or uses the file, and undo puts it back', async () => {
+    const pipe = await ok(t.post(`${T}/pipelines`, { name: `Fill ${tag}`, kind: 'company' }, lead));
+    const [todo, doing] = pipe.stages;
+    const add = async (name: string, card: object) => {
+      const { id } = await ok(t.post(`${T}/entries`, { kind: 'company', name, keys: { domain: `${name}${tag}.com` } }, lead));
+      return ok(t.post(`${T}/pipelines/${pipe.id}/cards`, { entity: id, ...card }, lead));
+    };
+    const cards = [await add('blank', { owner: null }), await add('full', { value: 5 })];
+    const look = async () => {
+      const { cards: now } = await ok(t.get(`${T}/pipelines/${pipe.id}/cards`, lead));
+      return cards.map((c) => now.find((x: any) => x.id === c.id)).map((c: any) => [c.stage_id, c.value, c.owner, c.stage_since]);
+    };
+    const was = await look();
+    const editorId = `editor_${tag}`;
+    const spec = { kind: 'company', pipeline_id: pipe.id, mapping: [{ to: 'fact', predicate: 'domain' }, { to: 'stage' }, { to: 'value' }, { to: 'owner' }] };
+    const rows = [[`blank${tag}.com`, '', '', ''], [`blank${tag}.com`, 'in progress', '$2M', editorId], [`full${tag}.com`, 'in progress', '9', editorId]];
+
+    const gentle = await start(spec);
+    await send(gentle.id, rows);
+    expect(await look()).toEqual([[todo.id, 2_000_000, editorId, was[0]![3]], was[1]]);
+    await undo(gentle.id);
+    expect(await look()).toEqual(was);
+
+    const bold = await start({ ...spec, options: { overwrite: true } });
+    await send(bold.id, rows);
+    await send(bold.id, rows);
+    expect((await look()).map((c) => c.slice(0, 3))).toEqual([[doing.id, 2_000_000, editorId], [doing.id, 9, editorId]]);
+    await ok(t.patch(`${T}/cards`, { ids: [cards[1].id], patch: { value: 7 } }, lead));
+    await undo(bold.id);
+    expect(await look()).toEqual([was[0], [todo.id, 7, leadId, was[1]![3]]]);
+  });
+
+  it('leaves out amounts in another currency and says so', async () => {
+    const pipe = await ok(t.post(`${T}/pipelines`, { name: `Euro ${tag}`, kind: 'company' }, lead));
+    const spec = { kind: 'company', pipeline_id: pipe.id, mapping: [{ to: 'name' }, { to: 'value' }, { to: 'new_field', name: `Raised ${tag}`, type: 'currency' }] };
+    const rows = [[`Euro ${tag}`, '€3M', '2M EUR'], [`Dollar ${tag}`, '$3M', '2M']];
+    const wrong = ['Value: "€3M" is not in USD', `Raised ${tag}: "2M EUR" is not in USD`];
+    expect((await ok(t.post(`${T}/imports/preview`, { ...spec, rows }, lead))).rows.map((r: any) => r.problems)).toEqual([wrong, []]);
+    const imp = await start(spec);
+    expect((await send(imp.id, rows)).problems.map((p: any) => p.message)).toEqual(wrong);
+    expect((await ok(t.get(`${T}/pipelines/${pipe.id}/cards`, lead))).cards.map((c: any) => c.value).sort()).toEqual([3_000_000, null]);
+    await undo(imp.id);
+  });
+
+  it('puts an owner it gave an entry back', async () => {
+    const { id } = await ok(t.post(`${T}/entries`, { kind: 'company', name: 'Owned', keys: { domain: `owned${tag}.com` }, owner: leadId }, lead));
+    const imp = await start({ kind: 'company', mapping: [{ to: 'fact', predicate: 'domain' }, { to: 'owner' }], options: { overwrite: true } });
+    await send(imp.id, [[`owned${tag}.com`, `editor_${tag}`]]);
+    expect((await panel(id)).owner).toBe(`editor_${tag}`);
+    await undo(imp.id);
+    expect((await panel(id)).owner).toBe(leadId);
   });
 });
 

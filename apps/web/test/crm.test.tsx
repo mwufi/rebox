@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -33,6 +33,7 @@ const settings = (space: 'team' | 'me', more: Partial<Settings> = {}): Settings 
     id: 'deals', name: 'Deals', kind: 'company', position: 1, cards: 2,
     stages: [{ id: 's1', name: 'Sourced', color: 'slate', type: 'open' }, { id: 's2', name: 'Met', color: 'blue', type: 'open' }],
   }],
+  has_tasks: false,
   templates: [{ id: 'deal-flow', name: 'Deal flow', description: 'Companies you may invest in.' }],
   ...more,
 });
@@ -109,16 +110,38 @@ describe('who sees which space', () => {
     open('/');
     const nav = screen.getByRole('navigation');
     expect(await within(nav).findByRole('link', { name: /Deals/ })).toBeTruthy();
-    expect(within(nav).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['Team', 'Only me']);
-    expect(within(nav).getByRole('link', { name: 'Start a pipeline' }).getAttribute('href')).toBe('/crm/me');
+    expect(within(nav).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['Team']);
+    expect(within(nav).queryByRole('link', { name: /Start/ })).toBeNull();
+  });
+
+  it('the sidebar shows a space once it is used, and until then one way to start', async () => {
+    const none = { fields: [], pipelines: [] };
+    const links = async (team: Partial<Settings>, me: Partial<Settings> = {}) => {
+      open('/', { 'GET /v0/crm/team': () => settings('team', { ...none, ...team }), 'GET /v0/crm/me': () => ({ ...EMPTY, ...me }) });
+      await settle();
+      const found = screen.queryAllByRole('link').map((l) => `${l.textContent} ${l.getAttribute('href')}`);
+      cleanup();
+      clearCache();
+      return found;
+    };
+    expect(await links({})).toEqual(['Start a pipeline /crm/team']);
+    // Only a steward starts one for the team.
+    expect(await links({ can_manage: false })).toEqual(['Start a pipeline /crm/me']);
+    expect(await links({ can_manage: false }, { has_tasks: true })).toEqual(['Start a pipeline /crm/me', 'Tasks /crm/me/tasks', 'Fields and data /crm/me/settings']);
+    expect(await links({}, { has_tasks: true })).toContain('Start a team pipeline /crm/team');
   });
 
   it('a member has only their own, and nothing is asked about the team', async () => {
     const t = open('/crm/team/p/deals', {}, 'member');
     expect(await screen.findByText('This is for the team')).toBeTruthy();
-    await screen.findByRole('group', { name: 'Only me' });
+    expect((await screen.findByRole('link', { name: 'Start a pipeline' })).getAttribute('href')).toBe('/crm/me');
     expect(screen.queryByRole('group', { name: 'Team' })).toBeNull();
     expect(t.calls.filter((c) => c.url.includes('/crm/team'))).toEqual([]);
+  });
+
+  it('a team filter in a link tells an outsider what it is', async () => {
+    open('/t/company?w=crm~team~tracked~is', { 'POST /v0/query': () => ({ results: [], next: null }) }, 'member');
+    expect(await screen.findByRole('button', { name: 'Team only' })).toBeTruthy();
   });
 
   it('a visitor has neither, on any page', async () => {
@@ -140,6 +163,17 @@ describe('the board', () => {
     expect(within(stage('Met')).getAllByText('$12M')).toHaveLength(2);
   });
 
+  it('shows one owner’s cards, also of someone who has left', async () => {
+    const team = () => settings('team', { former_people: [{ id: 'cy', name: 'Cy Moreau', avatar: null }] });
+    const t = open('/crm/team/p/deals', { 'GET /v0/crm/team': team });
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Whose cards' }));
+    const names = (await screen.findAllByRole('option')).map((o) => o.textContent);
+    expect(names).toEqual(['Everyone’s', 'Mine', 'Ben Lindqvist', 'Cy Moreau']);
+    await userEvent.click(screen.getByRole('option', { name: 'Cy Moreau' }));
+    await waitFor(() => expect(url()).toBe('/crm/team/p/deals?owner=cy'));
+    await waitFor(() => expect(t.calls.some((c) => c.url.includes('/pipelines/deals/cards?owner=cy'))).toBe(true));
+  });
+
   it('moves a dropped card at once, and puts it back when the server refuses', async () => {
     const t = open('/crm/team/p/deals', {
       'PATCH /v0/crm/team/cards': () => new Response(JSON.stringify({ error: 'gone', message: 'That stage is gone' }), { status: 409 }),
@@ -153,6 +187,27 @@ describe('the board', () => {
     expect(t.sent('PATCH', '/cards')).toEqual([{ ids: ['c1'], patch: { stage: 's2', before: null } }]);
     expect((await screen.findAllByText('That stage is gone')).length).toBeGreaterThan(0);
     await waitFor(() => expect(within(stage('Sourced')).getByRole('button', { name: /Quillwork/ })).toBeTruthy());
+  });
+
+  it('says when something is on the pipeline already, however it was found', async () => {
+    const user = userEvent.setup();
+    const t = open('/crm/team/p/deals', {
+      'GET /v0/search?q=Quill&*': () => [QUILL],
+      'GET /v0/search*': () => [],
+      'POST /v0/crm/team/entries': () => ({ id: QUILL.id, created: false, added: false }),
+      'GET /v0/crm/team/entries/*': () => panel({ cards: [card('c1', QUILL, 's2', null)] }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Add to Sourced' }));
+    await user.type(screen.getByRole('combobox', { name: 'Find or add a company' }), 'Quill{Enter}');
+    expect(await screen.findByText('Already on Deals, in Met')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add another' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+    await user.type(screen.getByRole('combobox', { name: 'Find or add a company' }), 'quillwork.example{Enter}');
+    await user.click(await screen.findByRole('button', { name: 'Add' }));
+    await user.click(await screen.findByRole('link', { name: 'Open its card' }));
+    expect(url()).toBe('/crm/team/p/deals?card=c1');
+    expect(t.sent('POST', '/pipelines/deals/cards')).toEqual([]);
   });
 
   it('adds something new by its web address, with a value, a note and nothing left behind', async () => {

@@ -1,4 +1,4 @@
-import { House, Inbox, List, Plus, Search } from 'lucide-react';
+import { House, Inbox, List, Plus, Search, Users } from 'lucide-react';
 import { Link, NavLink, useSearchParams } from 'react-router-dom';
 import { AccountMenu } from '../components/AccountMenu';
 import { KindGlyph } from '../components/bits';
@@ -9,7 +9,7 @@ import { kindLabel } from '../lib/format';
 import { hostLabel, serverHref } from '../lib/servers';
 import { useSession } from '../lib/session';
 import { useKindCounts } from '../lib/stats';
-import { useViews, viewHref } from '../lib/views';
+import { findView, useViews, viewHref } from '../lib/views';
 import { IconButton, Popover, Tooltip } from '../ui';
 
 /** Every graph this browser knows, as tiles. */
@@ -93,17 +93,18 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
 
 /** Tables saved under a name. */
 function Views() {
-  const { server } = useSession();
-  const views = useViews(server.key);
+  const { views } = useViews();
   const [params] = useSearchParams();
+  const open = findView(views, params.get('view'));
   if (views.length === 0) return null;
   return (
     <div className="side-group">
       <div className="side-heading">Views</div>
       {views.map((v) => (
-        <Link key={v.id} to={viewHref(v)} className={`side-item${params.get('view') === v.id ? ' active' : ''}`} aria-current={params.get('view') === v.id ? 'page' : undefined}>
+        <Link key={v.id} to={viewHref(v)} className={`side-item${v === open ? ' active' : ''}`} aria-current={v === open ? 'page' : undefined}>
           <KindGlyph kind={v.kind} />
           <span className="side-label">{v.name}</span>
+          {v.shared && <Users size={13} className="side-hint" aria-label="Shared with the team" />}
         </Link>
       ))}
     </div>

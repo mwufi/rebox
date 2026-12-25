@@ -145,7 +145,7 @@ describe('fact provenance on the entity page', () => {
     expect(src.getAttribute('href')).toBe('https://x.com/odile/status/9');
     expect(src.getAttribute('target')).toBe('_blank');
     expect(src.getAttribute('rel')).toContain('noopener');
-    expect(within(worked).getByRole('link', { name: PARSER }).getAttribute('href')).toBe(`/workers/${PARSER}`);
+    expect(within(worked).getByRole('link', { name: 'Xbio parser' }).getAttribute('href')).toBe(`/workers/${PARSER}`);
     // A fact without a worker or a link still names its source.
     expect(within(screen.getByRole('region', { name: 'Founded' })).queryByText('Added by')).toBeNull();
   });

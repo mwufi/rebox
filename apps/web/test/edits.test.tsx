@@ -1,10 +1,11 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { createClient, type HistoryEvent, type ServerCard } from '../src/api';
 import { EditFact, NewEntry, readDate } from '../src/components/EditFact';
+import { ReportDuplicate } from '../src/components/EntryActions';
 import { History } from '../src/components/History';
 import { clearCache } from '../src/lib/hooks';
 import { HOME } from '../src/lib/servers';
@@ -17,6 +18,7 @@ import { ODILE, PREDICATES, QUILLWORK, fact, mockFetch, ref } from './fixtures';
 
 const quill = ref(QUILLWORK.id, 'Quillwork');
 const PUBLISHER: ServerCard['you'] = { role: 'user', id: 'ada', name: 'Ada', can_read: true, can: { publish: true, suggest: true } };
+const STEWARD: ServerCard['you'] = { role: 'user', id: 'bo', name: 'Bo', can_read: true, can: { publish: true, suggest: true, review: true } };
 const MEMBER: ServerCard['you'] = { role: 'user', id: 'cy', name: 'Cy', can_read: true, can: { suggest: true } };
 
 function show(you: ServerCard['you'], ui: ReactNode, routes: Parameters<typeof mockFetch>[0] = {}, path = '/') {
@@ -91,6 +93,14 @@ describe('EditFact', () => {
     });
   });
 
+  it('asks for dates only when somebody has some to give', async () => {
+    show(PUBLISHER, <EditFact entity={ref(ODILE.id, ODILE.name)} predicate="worked_at" />);
+    expect(await screen.findByLabelText('Worked at')).toBeTruthy();
+    expect(screen.queryByLabelText('From')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Add dates' }));
+    expect(screen.getByLabelText('From')).toBeTruthy();
+  });
+
   it('removes after asking', async () => {
     const { posts } = show(PUBLISHER, <EditFact entity={quill} fact={batch} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Remove' }));
@@ -150,6 +160,47 @@ describe('History', () => {
     await waitFor(() => expect(onChange).toHaveBeenCalled());
     expect(m.calls.some((c) => c.url === '/v0/edits/a1/undo')).toBe(true);
   });
+
+  it('lets a steward take back a merge that still stands', async () => {
+    const merge = (from: string, undone: boolean): HistoryEvent => ({ type: 'merge', at: '2026-12-01T10:00:00.000Z', by: { id: 'bo', name: 'Bo' }, from: ref(from, 'Quill Works'), into: quill, undone });
+    const routes = { [`GET ${page}`]: () => ({ events: [merge('rbx:company:q2', false), merge('rbx:company:q3', true)], next: null }), 'POST /v0/admin/split': () => ({}) };
+    const m = show(STEWARD, <History id={quill.id} />, routes);
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(m.posts()).toEqual([{ id: 'rbx:company:q2' }]));
+  });
+});
+
+describe('ReportDuplicate', () => {
+  const other = ref('rbx:company:q2', 'Quill Works');
+  const routes = {
+    'GET /v0/entities?*': () => [other],
+    'GET /v0/search?*': () => [{ ...other, score: 1 }],
+    [`POST /v0/entities/rbx%3Acompany%3Aquillwork/duplicate`]: () => ({ review_id: 1 }),
+    'POST /v0/admin/merge': () => ({}),
+  };
+  const pick = async () => {
+    await userEvent.type(await screen.findByRole('combobox', { name: 'The same as' }), 'Quill');
+    await userEvent.click(within(await screen.findByRole('listbox')).getByText('Quill Works'));
+  };
+
+  it('goes to the stewards when a member reports it', async () => {
+    const m = show(MEMBER, <ReportDuplicate entity={quill} onClose={() => {}} />, routes);
+    await pick();
+    expect(screen.queryByText('Keep')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Send to the stewards' }));
+    expect(await screen.findByText('Sent to the stewards')).toBeTruthy();
+    expect(m.posts()).toEqual([{ of: other.id }]);
+  });
+
+  it('merges at once for a steward, into the entry they keep', async () => {
+    const m = show(STEWARD, <ReportDuplicate entity={quill} onClose={() => {}} />, routes);
+    await pick();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Keep' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'The other entry' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    expect(await screen.findByText('Merged')).toBeTruthy();
+    expect(m.posts()).toEqual([{ from: quill.id, into: other.id }]);
+  });
 });
 
 describe('on the pages', () => {
@@ -162,7 +213,7 @@ describe('on the pages', () => {
         <Route path="/e/:id/history" element={<HistoryPage />} />
         <Route path="/t/:kind" element={<TablePage />} />
       </Routes>,
-      { [`GET ${at}`]: () => QUILLWORK, [`GET ${at}/timeline`]: () => ({ events: [] }), [`GET ${at}/wiki`]: () => new Response('{"error":"not_found"}', { status: 404 }), ...routes },
+      { [`GET ${at}`]: () => QUILLWORK, [`GET ${at}/timeline`]: () => ({ events: [] }), [`GET ${at}/wiki?missing=null`]: () => ({ content_md: null, can_generate: false, public: false }), ...routes },
       path,
     );
 
@@ -192,6 +243,19 @@ describe('on the pages', () => {
     expect(await screen.findByText('Visible to')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.getByRole('link', { name: 'History' }).getAttribute('href')).toBe('/e/rbx%3Acompany%3Aquillwork/history');
+  });
+
+  it('tells a visitor whom to write to about a removal, when the graph says so', async () => {
+    const card = (contact: string | null) => ({ 'GET /v0/server': () => ({ rebox: 'v0', name: 'North Beam', description: null, access: 'public', kinds: [], contact, you: { role: 'anonymous', can_read: true, can: {} } }) });
+    open(MEMBER, '/e/rbx%3Acompany%3Aquillwork', card('hello@north.example'));
+    await userEvent.click(await screen.findByRole('button', { name: /^More/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Ask to remove' }));
+    expect((await screen.findByRole('link', { name: 'hello@north.example' })).getAttribute('href')).toMatch(/^mailto:hello@north\.example\?subject=Remove%20Quillwork&body=/);
+    cleanup();
+    open(MEMBER, '/e/rbx%3Acompany%3Aquillwork', card(null));
+    await userEvent.click(await screen.findByRole('button', { name: /^More/ }));
+    expect(await screen.findByRole('menuitem', { name: 'Copy link' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Ask to remove' })).toBeNull();
   });
 
   it('saves the ticked rows a list does not hold yet', async () => {

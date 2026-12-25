@@ -101,6 +101,8 @@ describe('wiki generation', () => {
     const before = await a.call('GET', path(co));
     expect(before.status).toBe(404);
     expect(before.body).toMatchObject({ error: 'not_found', can_generate: true, public: false });
+    const quiet = await a.call('GET', `${path(co)}?missing=null`);
+    expect([quiet.status, quiet.body]).toEqual([200, { content_md: null, can_generate: true, public: false }]);
     expect((await a.call('GET', path('rbx:company:s10wk-nope'))).status).toBe(404);
 
     const gen = await a.call('POST', path(co), admin);

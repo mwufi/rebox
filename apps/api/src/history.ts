@@ -41,6 +41,8 @@ export interface MergeEvent {
   by: Author;
   from: EntityRef;
   into: EntityRef;
+  /** A merge that was split again since. POST /v0/admin/split takes back one that was not. */
+  undone: boolean;
 }
 export interface BotEvent {
   type: 'bot';
@@ -111,15 +113,17 @@ async function editEvents(tx: Tx, page: Page, filter: { entities?: readonly stri
 }
 
 async function mergeEvents(tx: Tx, page: Page, ids: readonly string[]): Promise<{ t: string; event: MergeEvent }[]> {
-  const rows = await tx<{ t: string; op: 'merge' | 'split'; from_id: string; into_id: string; actor: string }[]>`
-    select ${at(tx, 'm.at')}::text as t, m.op, m.from_id, m.into_id, m.actor from merge_log m
+  const rows = await tx<{ t: string; op: 'merge' | 'split'; from_id: string; into_id: string; actor: string; undone: boolean }[]>`
+    select ${at(tx, 'm.at')}::text as t, m.op, m.from_id, m.into_id, m.actor,
+           exists (select 1 from merge_log later where later.from_id = m.from_id and later.id > m.id) as undone
+    from merge_log m
     where (m.from_id = any(${[...ids]}) or m.into_id = any(${[...ids]}))
       and (${page.before}::bigint is null or ${at(tx, 'm.at')} < ${page.before}::bigint)
     order by m.at desc limit ${page.limit}`;
   const [refs, who] = await Promise.all([entityRefs(tx, rows.flatMap((r) => [r.from_id, r.into_id])), names(tx, rows.map((r) => r.actor))]);
   return rows.flatMap((r) => {
     const [from, into] = [refs.get(r.from_id), refs.get(r.into_id)];
-    return from && into ? [{ t: r.t, event: { type: r.op, at: isoOf(r.t), by: who(r.actor), from, into } }] : [];
+    return from && into ? [{ t: r.t, event: { type: r.op, at: isoOf(r.t), by: who(r.actor), from, into, undone: r.undone } }] : [];
   });
 }
 

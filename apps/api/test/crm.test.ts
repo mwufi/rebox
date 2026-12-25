@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { GraphRole } from '../src/auth.js';
+import { MEMBER_LIMITS } from '../src/writer.js';
 import { ADMIN, nameClaim, ref, setupApp, uid } from './helpers.js';
 
 const t = setupApp({ env: 'prod' });
@@ -81,6 +82,41 @@ describe('names', () => {
     expect((await t.patch(`${T}/fields/${f.id}`, { name: '\n\u0007' }, ana.auth)).status).toBe(400);
     await ok(t.del(`${T}/pipelines/${p.id}`, ana.auth));
     await ok(t.del(`${T}/fields/${f.id}`, ana.auth));
+  });
+});
+
+describe("a member's own space", () => {
+  it('has room for so much; an editor is not counted', async () => {
+    const was = MEMBER_LIMITS.crmBytes;
+    const me = '/v0/crm/me';
+    const eve = await account('Eve', 'member');
+    const { id } = await ok(t.post(`${me}/entries`, company(`Room ${tag}`), eve.auth), 201);
+    const note = await ok(t.post(`${me}/notes`, { body: Array.from({ length: 4000 }, () => Math.random().toString(36)).join(' ').slice(0, 45_000), entries: [id] }, eve.auth), 201);
+    const add = (who = eve) =>
+      Promise.all([
+        t.post(`${me}/notes`, { body: 'hi', entries: [id] }, who.auth),
+        t.patch(`${me}/notes/${note.id}`, { body: 'hi' }, who.auth),
+        t.post(`${me}/tasks`, { title: 'hi' }, who.auth),
+        t.post(`${me}/fields`, { kind: 'company', name: 'Hi', type: 'text' }, who.auth),
+        t.post(`${me}/pipelines`, { name: 'Hi', kind: 'company' }, who.auth),
+        t.post(`${me}/templates`, { template: 'deal-flow' }, who.auth),
+        t.post(`${me}/entries`, company('Hi'), who.auth),
+        t.post(`${me}/imports`, { kind: 'company', mapping: [{ to: 'name' }] }, who.auth),
+      ]);
+    try {
+      MEMBER_LIMITS.crmBytes = 20_000;
+      expect((await add()).map((r) => r.status)).toEqual(Array(8).fill(409));
+      expect((await t.get(me, eve.auth)).status).toBe(200);
+      await ok(t.del(`${me}/notes/${note.id}`, eve.auth));
+      await ok(t.post(`${me}/tasks`, { title: 'hi' }, eve.auth), 201);
+      MEMBER_LIMITS.crmBytes = 0;
+      expect((await t.post(`${me}/tasks`, { title: 'hi' }, eve.auth)).body.message).toMatch(/^your own space is full/);
+      await ok(t.post(`${me}/tasks`, { title: 'hi' }, ben.auth), 201);
+      await ok(t.post(`${T}/tasks`, { title: 'hi' }, ben.auth), 201);
+      await ok(t.post(`${me}/entries/remove`, { ids: [id] }, eve.auth));
+    } finally {
+      MEMBER_LIMITS.crmBytes = was;
+    }
   });
 });
 

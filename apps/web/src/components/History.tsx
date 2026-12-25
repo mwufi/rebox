@@ -1,8 +1,8 @@
 /** Everything that happened to one entry, newest first (CONTRACTS §19), with a way to take a change back. */
 import { useCallback, useEffect, useState } from 'react';
-import type { EditEvent, HistoryEvent } from '../api';
+import type { HistoryEvent } from '../api';
 import { relativeTime, sourceName } from '../lib/format';
-import { clearCache, useApi } from '../lib/hooks';
+import { clearCache, useAgain, useApi } from '../lib/hooks';
 import { useSession } from '../lib/session';
 import { sentence } from '../lib/signin';
 import { Button, toast } from '../ui';
@@ -41,15 +41,20 @@ export function History({ id, onChange }: { id: string; onChange?: () => void })
     return () => ctl.abort();
   }, [read]);
 
-  const mayUndo = (e: EditEvent) =>
-    !e.undone && (e.layer === PEOPLE ? you?.role === 'user' && (you.can?.review || (you.can?.publish && e.by.id === you.id)) : e.layer.startsWith('firm/') && you?.can?.team);
-  const undo = async (e: EditEvent) => {
+  useAgain(() => void read(null));
+
+  const mayUndo = (e: HistoryEvent) => {
+    if (e.type === 'merge') return !e.undone && you?.can?.review;
+    if (e.type !== 'edit' || e.undone) return false;
+    return e.layer === PEOPLE ? you?.role === 'user' && (you.can?.review || (you.can?.publish && e.by.id === you.id)) : e.layer.startsWith('firm/') && you?.can?.team;
+  };
+  const undo = async (e: HistoryEvent) => {
     setBusy(true);
     try {
-      await client.undo(e.id);
+      if (e.type === 'edit') await client.undo(e.id);
+      else if (e.type === 'merge') await client.split(e.from.id);
       clearCache();
       onChange?.();
-      await read(null);
       toast('Undone');
     } catch (err) {
       toast(sentence(err), { tone: 'error' });
@@ -70,7 +75,7 @@ export function History({ id, onChange }: { id: string; onChange?: () => void })
     <div className="history">
       <ol>
         {events.map((e, i) => (
-          <li key={i} className={e.type === 'edit' && e.undone ? 'undone' : undefined}>
+          <li key={i} className={e.type !== 'bot' && e.type !== 'split' && e.undone ? 'undone' : undefined}>
             <div className="history-head">
               <span>
                 {e.type === 'bot' ? (
@@ -93,8 +98,8 @@ export function History({ id, onChange }: { id: string; onChange?: () => void })
               <time dateTime={e.at} title={new Date(e.at).toLocaleString('en-US')} className="muted">
                 {relativeTime(e.at)}
               </time>
-              {e.type === 'edit' && e.undone && <span className="muted">undone</span>}
-              {e.type === 'edit' && mayUndo(e) && (
+              {(e.type === 'edit' || e.type === 'merge') && e.undone && <span className="muted">undone</span>}
+              {mayUndo(e) && (
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => void undo(e)}>
                   Undo
                 </Button>

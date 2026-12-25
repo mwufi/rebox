@@ -86,6 +86,11 @@ a.note {
   font-size: var(--t-sm);
 }
 
+.text-link {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
 .link-btn:hover {
   text-decoration: underline;
 }

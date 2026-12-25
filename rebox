@@ -6,6 +6,7 @@ set -euo pipefail
 # The home folder holds rebox.env and backups/. After install.sh it is the folder with the
 # `rebox` link and `current` points at the code; in a git clone both are the clone.
 home="${REBOX_HOME:-$(cd "$(dirname "$0")" && pwd)}"
+case "$home" in /*) ;; *) home="$PWD/$home" ;; esac
 self="$0"
 while [ -L "$self" ]; do
   target="$(readlink "$self")"
@@ -99,6 +100,11 @@ set_url() {
 need_env() { [ -f "$env_file" ] || die "no server here yet; start one with: ./rebox up"; }
 
 # ── docker ──────────────────────────────────────────────────────────────────────────────────
+
+make_home() {
+  mkdir -p "$backups"
+  chmod 700 "$backups"
+}
 
 check_docker() {
   command -v docker >/dev/null || die "Docker is not installed: https://docs.docker.com/engine/install/"
@@ -243,6 +249,7 @@ cmd_up() {
   case "$template" in *[!a-z]*) die "--template takes a name such as people, books or blank" ;; esac
   [ -z "$sample" ] || [ -n "$template" ] || die "--sample goes with --template"
   check_docker
+  make_home
   if [ ! -f "$env_file" ]; then
     # New passwords cannot open an old database, so do not make them if one is there.
     if docker volume inspect "${REBOX_PROJECT:-rebox}_pgdata" >/dev/null 2>&1; then
@@ -257,8 +264,6 @@ cmd_up() {
   [ -z "$members" ] || put REBOX_ACCESS private
   [ -z "$tls" ] || put REBOX_TLS_LINE "tls internal"
   set_url
-  mkdir -p "$backups"
-  chmod 700 "$backups"
   say "Rebox $(version) in $home"
   images
   step "Starting"
@@ -440,6 +445,7 @@ cmd_restore() {
   say "Backup of $(printf '%s\n' "$about" | sed -n 's/^created_at=//p'):"
   printf '%s\n' "$about" | grep -E '^(entries|facts|accounts)=' | sed 's/^/  /; s/=/ /'
 
+  make_home
   if [ ! -f "$env_file" ]; then
     if docker volume inspect "${REBOX_PROJECT:-rebox}_pgdata" >/dev/null 2>&1; then
       die "this machine already has a Rebox database but $env_file is missing"
@@ -449,8 +455,6 @@ cmd_restore() {
     [ -z "${REBOX_PROJECT:-}" ] || put REBOX_PROJECT "$REBOX_PROJECT"
     set_url
   fi
-  mkdir -p "$backups"
-  chmod 700 "$backups"
   compose config -q || die "rebox.env is not usable"
   images
   compose up -d --no-build --wait db >/dev/null 2>&1 || die "the database did not start; ./rebox logs db"

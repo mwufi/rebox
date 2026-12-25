@@ -45,6 +45,8 @@ export function SetupPage() {
   if (!card?.setup) return <Notice title={`${card?.name ?? 'This graph'} is already set up`}>Ask its owner for an invite.</Notice>;
   if (!token) return <Notice title="This setup link is incomplete">Copy the whole link from the installation, including the part after the # sign.</Notice>;
 
+  // A graph that starts members-only is not asked about, so it stays that way.
+  const asksAccess = card.access === 'public';
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -52,9 +54,11 @@ export function SetupPage() {
     try {
       const owner = await client.setup({ token, name: name.trim() });
       const called = (graph ?? card.name).trim();
-      await createClient({ base: server.url, token: owner.token })
-        .saveSettings({ ...(called && called !== card.name ? { name: called } : {}), access })
-        .catch(() => {});
+      const settings = { ...(called && called !== card.name ? { name: called } : {}), ...(asksAccess ? { access } : {}) };
+      if (Object.keys(settings).length)
+        await createClient({ base: server.url, token: owner.token })
+          .saveSettings(settings)
+          .catch(() => {});
       enter(server, owner, card.needs_template ? '/start' : '/settings/people');
     } catch (err) {
       setError(sentence(err));
@@ -68,7 +72,7 @@ export function SetupPage() {
       <form onSubmit={submit}>
         <Labeled label="Name of the graph">{(id) => <Input id={id} required maxLength={100} value={graph ?? card.name} onChange={(e) => setGraph(e.target.value)} />}</Labeled>
         <Labeled label="Your name">{(id) => <Input id={id} required maxLength={200} autoComplete="name" autoFocus value={name} onChange={(e) => setName(e.target.value)} />}</Labeled>
-        {card.access === 'public' && (
+        {asksAccess && (
           <Labeled label="Who can read it">
             {(id) => (
               <Select

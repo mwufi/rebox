@@ -166,7 +166,7 @@ Columns and sorting (all optional), so one request fills a page of a table:
 | Method + path | Effect |
 | --- | --- |
 | `GET /v0/review?status=open` | `[review_item + candidate EntityRefs]` |
-| `POST /v0/admin/merge {"from","into","review_id?"}` | sets `entity.merged_into`, logs `merge_log`, resolves review item, emits `change` op `merge` |
+| `POST /v0/admin/merge {"from","into","review_id?"}` | sets `entity.merged_into`, logs `merge_log`, resolves the review item and any open duplicate report of the same two, emits `change` op `merge` |
 | `POST /v0/admin/split {"id"}` | clears `merged_into`, logs, emits `split` |
 | `POST /v0/admin/review/:id/dismiss` | marks dismissed |
 | `POST /v0/admin/predicates {"predicates": [{id, subject_kinds, object_kind, cardinality, meta}]}` | adds or replaces up to 200 predicates → `{"created", "updated"}`. A kind exists once a predicate names it. An attribute cannot become an edge or the reverse (409) |
@@ -296,7 +296,7 @@ Spiders record what they have discovered but not yet indexed in `frontier (sourc
 | `GET /v0/workers/:id` | worker + recent runs + `throughput` (claims per hour, last 48 h) + claims by predicate + 20 recent facts |
 | `GET /v0/stats/timeseries?metric=entities\|claims&by=kind\|worker\|layer&bucket=hour\|day&since=` | `{"buckets": [{"t", "key", "n"}]}` (entities = first claim per subject; kind from the id prefix). Buckets are UTC |
 | `GET /v0/entities/:id/timeline` | `{"events": [{"at", "kind", "title", "predicate", "other": EntityRef\|null, "fact": Fact}]}` newest first: dated facts (`valid_from`/`valid_to` of edges and `milestone`s), incoming dated edges, and "first seen in Rebox". Events also carry `key`, `dir`, `precision`, `headline`. `milestone` events are clustered: same entity and milestone `kind`, dated within 45 days of the cluster's earliest, titles similar (token Jaccard ≥ 0.3, or the same normalized money amount) → one event (`at` = earliest, `key` = `milestone-cluster\|<earliest member key>`, title from the most trusted source, then one with an amount, then the longest ≤ 120 chars). Every milestone event carries `sources: [{url, title, layer}]` and `support` = distinct source urls |
-| `GET /v0/entities/:id/wiki` | `{content_md, model, generated_at, input_seq, stale: bool}` or 404 |
+| `GET /v0/entities/:id/wiki` | `{content_md, model, generated_at, input_seq, stale: bool}` or 404; with `?missing=null`, an entity without an article answers 200 and `content_md: null` |
 | `POST /v0/entities/:id/wiki` | generates (or regenerates if stale) from the entity's public facts + 1-hop neighbors; admin token required unless `WIKI_PUBLIC=true`; returns the wiki |
 
 **Stored counts.** `/v0/stats`, the worker endpoints and the timeseries read three tables that triggers keep in step with every write, never the claims or the change feed: `claim_count` (claims that exist now, by layer, worker and predicate), `entity_count` (un-merged entities that exist now, by home layer and kind) and `activity_hour` (claim writes and first-seen entities per UTC hour, layer, worker and kind; history, so a later delete does not change it). A worker's `claims_total` is the number of claims it holds now, `claims_24h` its writes in the current hour and the 23 before it. Viewers see the counts of the layers they can see (row security); a worker's count is the sum over `slot`.
@@ -338,7 +338,7 @@ An account is a person who signs in to one server with a token. It reads the pub
 | `POST /v0/me/forget {"layer", "claims": [{"subject", "predicate?", "object?", "source_ref?"}]}` | account: deletes every claim in that layer matching each item (a bare `subject` matches all of them) → `{deleted, entities}`. A `local:` entity of that layer left with no claims is deleted too |
 
 - An account mints only `local:<kind>:<local_ids><id>` ids, where `local_ids` is `u` + the first 10 hex of sha256(account id) + `-`. A private id can therefore never be the id a public source would mint, nor another account's: an account id whose 10 hex are taken is refused (migration 0024).
-- A member may keep 20 layers and 50,000 claims of their own; past that a write is a 409. Editors and up have no limit.
+- A member may keep 20 layers and 50,000 claims of their own, and 50 MB in their own CRM space (§21); past that a write is a 409, and removing things still works. Editors and up have no limit.
 - An account may also write claims about entities it can see. In the fold its claim wins for it alone (§2 precedence), e.g. its own `description` of a public company.
 - Claims in a personal layer have no worker and no run (`worker` is null on their facts).
 - "Owner" in this table means an account with that role, or the admin token.
@@ -346,6 +346,7 @@ An account is a person who signs in to one server with a token. It reads the pub
 - The explorer keeps lists in `user/<id>/lists` with ids `local:list:<local_ids><12 hex>`. Saving a page from the list's own server writes an `includes` edge (`source_ref` = the list id); saving one from another server writes `includes_remote` with that server's origin and id, and `source_ref` = `<server id>|<entity id>` (`<origin>|<entity id>` for a server without an id). Nothing private is copied to another server: before writing `includes_remote` the explorer reads the entity with no token and copies the kind and name from that answer. When the server is private or the entity is not readable without a token, it refuses, and offers only lists kept on the entity's own server. Items copied from a private server before this rule are marked on the Lists page. An item is matched to a saved server by `server_id` first, then by address, including an address the browser has since followed to a new one, so a move neither loses an item nor lets it be saved twice. Its Lists page reads the lists of every server the browser holds an account token for.
 - Followed graphs (migration 0040): kind `graph`, in the layer `user/<id>/graphs`, with the private attributes `graph_address` (the server's address), `graph_id` (its permanent id, §15) and `graph_name`. `POST /v0/query {"find": "graph", "where": [], "columns": [{"predicate": "graph_address"}, …]}` returns the caller's own.
 - The explorer keeps one `graph` entity per public server in the person's account on the server that served it, with the id `local:graph:<local_ids><12 hex of sha256(server id, or address without one)>`. Each time that server is opened signed in, the browser's list and the account's are brought together: a graph only in the account is added to the browser, a public graph only in the browser is written to the account, a changed address or name is rewritten, and a graph removed in another browser is dropped unless this browser is signed in to it. Removing a graph forgets its entity. Private servers and tokens are never written there, so after a new browser or a moved explorer the person signs in once to get the list back, and then signs in again to each server that needs it.
+- Saved tables (migration 0070): kind `view`, with the private attributes `view_name`, `view_kind` (the kind the table shows) and `view_params` (its address after `?`), in the layer `user/<id>/views`, or in `firm/views` (§17) for one the Team shares. `POST /v0/query {"find": "view", "where": [], "columns": [{"predicate": "view_name"}, …]}` returns those the caller may read. The explorer keeps a visitor's saved tables in the browser and moves them into the account at the first visit signed in.
 
 ## 17. Roles, the Team space and settings (migration 0020)
 
@@ -432,7 +433,7 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 - A new thing gets the id the worker would mint for the same identity (§3), or a random one when it has none. If something of that kind already has the same website, domain or handle, the request is refused with the entity to use. A suggestion that hits this when it is accepted adds its facts to the existing entity, which keeps its name.
 - **Suggestions** need a source or a note. They are checked in full when filed (the write is run and rolled back), are visible only to their author and to stewards, and are not claims until accepted. Accepting publishes them under the author's name with `approved_by`. An account can have 100 open, and 100 open duplicate reports.
 - `current` on each change of a suggestion is what the public graph says at that moment.
-- **History** events have a `type`: `edit` (`id`, `by`, `approved_by`, `note`, `layer`, `undoes`, `undone`, `changes: [{subject, predicate, object, before, after}]`), `merge` / `split` (`from`, `into`, `by`), and `bot` (`worker`, `source`, `layer`, `facts` first written that day). Row-level security applies: Team edits show only to the Team.
+- **History** events have a `type`: `edit` (`id`, `by`, `approved_by`, `note`, `layer`, `undoes`, `undone`, `changes: [{subject, predicate, object, before, after}]`), `merge` / `split` (`from`, `into`, `by`, `undone`; `/v0/admin/split` takes back a merge that is not undone), and `bot` (`worker`, `source`, `layer`, `facts` first written that day). Row-level security applies: Team edits show only to the Team.
 - **Undo** puts back every fact the action changed, as a new action. It is refused while a newer change to any of them stands. On the public graph a steward may undo anything, and a person who may publish their own; in the Team space anyone in the Team. Undoing the change that created a page removes the page if nothing else mentions it.
 - `you.waiting` on the card of a steward counts open suggestions, review items and removal requests.
 
@@ -451,7 +452,7 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 - The reason an owner gives is kept with the opaque id. Do not write the person's name in it.
 - What it does not reach: files in the raw store (`RAW_STORE`), backups, copies on other servers, and the text of other entries' facts, such as a milestone that names the person. Someone known only by name, with no handle or site, can be collected again under a new id.
 
-## 21. The CRM (migration 0030)
+## 21. The CRM (migrations 0030 to 0032)
 
 Private working notes on top of the graph: owners, custom fields, pipelines, notes, tasks and who knows whom, about any entity, public or private. Code: `apps/api/src/crm/`.
 
@@ -469,7 +470,7 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 
 | Method + path | Effect |
 | --- | --- |
-| `GET /` | `{space, can_manage, currency, fields, pipelines, people, former_people, templates}` |
+| `GET /` | `{space, can_manage, currency, fields, pipelines, has_tasks, people, former_people, templates}` |
 | `PATCH / {"currency"}` | three-letter code, for display |
 | `POST /templates {"template"}` | adds a template's fields and pipelines; ones already there by name are left alone |
 | `POST /fields {"kind" or "pipeline_id", "name", "type", "options?"}`, `PATCH /fields/:id {"name?", "options?", "position?"}`, `DELETE /fields/:id` | a field on every entry of a kind, or on every card of a pipeline. Types: `text`, `number`, `currency`, `date`, `checkbox`, `select`, `multi_select`, `member`, `entry`, `url`. The type cannot change |
@@ -497,8 +498,9 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 4. `POST /imports/:id/finish`. `POST /imports/:id/undo` takes back what it added and puts back values it replaced; an entry someone has worked on since stays, and `kept` counts those.
 
 - `mapping` has one item per column, or null to leave it out: `{to: name}`, `first_name`, `last_name`, `{to: fact, predicate}`, `{to: field, field}`, `{to: new_field, name, type}`, `owner`, `stage`, `value`, `note`, `{to: link, predicate, by: "name" or an identity predicate}`, `{to: link_prop, predicate, prop}`.
-- `options`: `overwrite` (default false: only empty values are filled), `match_names` (default false: an exact, unique name is a suggestion, not a match), `date_order` (`mdy` or `dmy`).
+- `options`: `overwrite` (default false: only what is empty is filled, on an entry and on its card), `match_names` (default false: an exact, unique name is a suggestion, not a match), `date_order` (`mdy` or `dmy`).
 - The names of entries, fields, options, pipelines and stages are one line: a line break or control character in one becomes a space.
+- An amount that names another currency than the space's (`€3M`, `3M EUR`) is left out and listed under `problems`: nothing converts it.
 - A CSV cell that a spreadsheet would run as a formula is exported with a leading `'`, which an import takes off again.
 
 **In `POST /v0/query`** (§6), so team knowledge and facts combine in one question. `space` is `team` unless given.

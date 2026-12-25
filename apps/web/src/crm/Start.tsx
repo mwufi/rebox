@@ -34,7 +34,18 @@ export function StartPage() {
     if (name.trim()) void use(() => crm.addPipeline({ name, kind }));
   };
 
-  if (!can_manage) return <EmptyState title="No pipelines yet">A steward of this graph sets up the team’s pipelines. You can already keep notes and tasks on any entry.</EmptyState>;
+  const own = space === 'team' && (
+    <ButtonLink variant="ghost" to={spacePath('me', '/start')}>
+      Start one only you see
+    </ButtonLink>
+  );
+  if (!can_manage) {
+    return (
+      <EmptyState title="No pipelines yet" action={own}>
+        A steward of this graph sets up the team’s pipelines. You can already keep notes and tasks on any entry.
+      </EmptyState>
+    );
+  }
   return (
     <div className="crm-start">
       <h1>{pipelines.length ? 'New pipeline' : 'What do you want to keep track of?'}</h1>
@@ -62,6 +73,7 @@ export function StartPage() {
       <ButtonLink variant="ghost" to={spacePath(space, '/import')}>
         Bring a spreadsheet instead
       </ButtonLink>
+      {own}
     </div>
   );
 }

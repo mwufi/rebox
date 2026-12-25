@@ -88,16 +88,16 @@ it('adds what a search did not find, under the name typed', async () => {
   expect((within(dialog).getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(false);
 });
 
-it('shows a blank search what changed lately, without lists', async () => {
+it('shows a blank search what changed lately, and nothing people keep for themselves', async () => {
   const at = '2026-12-25T00:00:00Z';
   open(VISITOR, {
     path: '/search',
     routes: {
-      'GET /v0/stats': () => ({ ...EMPTY, entities: { book: 1 }, last_seq: 2 }),
-      'GET /v0/changes*': () => ({ changes: [{ seq: 1, subject: 'rbx:book:b1', at }, { seq: 2, subject: 'local:list:u1-a', at }], next: 2 }),
-      'GET /v0/entities*': () => [{ ...ref('local:list:u1-a', 'To read'), kind: 'list' }, ref('rbx:book:b1', 'Gaudy Night')],
+      'GET /v0/stats': () => ({ ...EMPTY, entities: { book: 1 }, last_seq: 3 }),
+      'GET /v0/changes*': () => ({ changes: [{ seq: 1, subject: 'rbx:book:b1', at }, { seq: 2, subject: 'local:list:u1-a', at }, { seq: 3, subject: 'local:view:t-a', at }], next: 2 }),
+      'GET /v0/entities*': () => [{ ...ref('local:list:u1-a', 'To read'), kind: 'list' }, { ...ref('local:view:t-a', null), kind: 'view' }, ref('rbx:book:b1', 'Gaudy Night')],
     },
   });
   expect(await screen.findByRole('link', { name: /Gaudy Night/ })).toBeTruthy();
-  expect(screen.queryByText('To read')).toBeNull();
+  expect(within(screen.getByRole('main')).getAllByRole('link')).toHaveLength(1);
 });

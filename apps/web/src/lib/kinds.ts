@@ -3,6 +3,8 @@
  * (author, book, ...) each borrow the look of a built-in kind that server does not use.
  */
 export const BUILT_IN = ['person', 'company', 'launch', 'event', 'place'] as const;
+/** Kinds people keep for themselves: every graph has them, and none of them is an entry. */
+export const OWN_KINDS: ReadonlySet<string> = new Set(['list', 'graph', 'view']);
 export type Look = (typeof BUILT_IN)[number] | 'other';
 
 const isBuiltIn = (k: string): k is (typeof BUILT_IN)[number] => (BUILT_IN as readonly string[]).includes(k);
@@ -13,7 +15,7 @@ export function kindLooks(kinds: readonly string[]): Map<string, Look> {
   let next = 0;
   for (const k of kinds) {
     if (isBuiltIn(k)) looks.set(k, k);
-    else if (k !== 'list' && /^[a-z]+$/.test(k)) looks.set(k, free[next++] ?? 'other');
+    else if (!OWN_KINDS.has(k) && /^[a-z]+$/.test(k)) looks.set(k, free[next++] ?? 'other');
   }
   return looks;
 }

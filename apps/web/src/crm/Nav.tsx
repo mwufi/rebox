@@ -1,50 +1,62 @@
-/** Each space's pipelines and tasks, in the sidebar. */
+/** In the sidebar: the pipelines and tasks of each space in use, or one way to start. */
 import { CircleCheck, Kanban, Plus, Settings } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
-import type { SpaceId } from './client';
-import { ready, SPACE_NAME, spacePath, useSpace, useSpaces } from './space';
+import { ready, SPACE_NAME, spacePath, useSpace, useSpaces, type ReadySpace } from './space';
 
-function SpaceNav({ id }: { id: SpaceId }) {
-  const space = useSpace(id);
-  if (!ready(space)) return null;
-  const empty = space.pipelines.length === 0 && space.fields.length === 0;
+const inUse = (s: ReadySpace) => s.pipelines.length > 0 || s.fields.length > 0 || s.has_tasks;
+
+function StartLink({ space, label = 'Start a pipeline' }: { space: ReadySpace; label?: string }) {
+  return (
+    <NavLink to={spacePath(space.id)} end className="side-item">
+      <Plus size={16} aria-hidden />
+      {label}
+    </NavLink>
+  );
+}
+
+function SpaceNav({ space }: { space: ReadySpace }) {
+  const { id } = space;
   return (
     <div className="side-group" role="group" aria-label={SPACE_NAME[id]}>
       <div className="side-heading">{SPACE_NAME[id]}</div>
-      {empty ? (
-        <NavLink to={spacePath(id)} end className="side-item">
-          <Plus size={16} aria-hidden />
-          Start a pipeline
+      {space.pipelines.map((p) => (
+        <NavLink key={p.id} to={spacePath(id, `/p/${p.id}`)} className="side-item">
+          <Kanban size={16} aria-hidden />
+          <span className="side-label">{p.name}</span>
+          <span className="side-hint">{p.cards ? p.cards.toLocaleString('en-US') : ''}</span>
         </NavLink>
-      ) : (
-        space.pipelines.map((p) => (
-          <NavLink key={p.id} to={spacePath(id, `/p/${p.id}`)} className="side-item">
-            <Kanban size={16} aria-hidden />
-            <span className="side-label">{p.name}</span>
-            <span className="side-hint">{p.cards ? p.cards.toLocaleString('en-US') : ''}</span>
-          </NavLink>
-        ))
-      )}
+      ))}
+      {space.pipelines.length === 0 && space.can_manage && <StartLink space={space} />}
       <NavLink to={spacePath(id, '/tasks')} className="side-item">
         <CircleCheck size={16} aria-hidden />
         Tasks
       </NavLink>
-      {!empty && (
-        <NavLink to={spacePath(id, '/settings')} className="side-item">
-          <Settings size={16} aria-hidden />
-          Fields and data
-        </NavLink>
-      )}
+      <NavLink to={spacePath(id, '/settings')} className="side-item">
+        <Settings size={16} aria-hidden />
+        Fields and data
+      </NavLink>
     </div>
   );
 }
 
 export function CrmNav() {
+  const allowed = useSpaces();
+  const spaces = [useSpace('team', allowed.includes('team')), useSpace('me', allowed.includes('me'))].filter((s) => allowed.includes(s.id));
+  // Wait for both, so that "Start a pipeline" does not flash by.
+  if (spaces.some((s) => !ready(s) && !s.error)) return null;
+  const here = spaces.filter(ready);
+  const used = here.filter(inUse);
+  const start = here.find((s) => s.can_manage && !inUse(s) && (s.id === 'team' || used.length === 0));
   return (
     <>
-      {useSpaces().map((id) => (
-        <SpaceNav key={id} id={id} />
+      {used.map((s) => (
+        <SpaceNav key={s.id} space={s} />
       ))}
+      {start && (
+        <div className="side-group">
+          <StartLink space={start} label={used.length ? 'Start a team pipeline' : undefined} />
+        </div>
+      )}
     </>
   );
 }
