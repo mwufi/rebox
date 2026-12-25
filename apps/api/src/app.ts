@@ -12,6 +12,7 @@ import { callerAddress } from './address.js';
 import { actorOf, createAudit, type Audit } from './audit.js';
 import { authenticate, isMember, unauthorized, type Principal } from './auth.js';
 import type { Config } from './config.js';
+import { connectRoutes } from './connect/routes.js';
 import { crmRoutes } from './crm/routes.js';
 import type { Db } from './db.js';
 import { ApiError, badRequest, notFound } from './errors.js';
@@ -157,6 +158,7 @@ export function createApp(given: Deps) {
   app.route('/', accountRoutes(deps));
   app.route('/', workerRoutes(deps));
   app.route('/', crmRoutes(deps));
+  app.route('/', connectRoutes(deps));
 
   const dir = deps.publicDir;
   if (dir && existsSync(dir) && statSync(dir).isDirectory()) {

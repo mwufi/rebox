@@ -2,9 +2,11 @@
 import { useNavigate, useParams } from 'react-router-dom';
 import { SignIn } from '../components/SignIn';
 import { useTitle } from '../lib/hooks';
+import { useLoad } from '../lib/load';
 import { useSession } from '../lib/session';
 import { EmptyState, PageHeader, Tabs, type Tab } from '../ui';
 import { AccountSettings } from './settings/Account';
+import { CalendarSettings } from './settings/Calendar';
 import { FieldSettings } from './settings/Fields';
 import { GraphSettingsForm } from './settings/Graph';
 import { PeopleSettings } from './settings/People';
@@ -16,10 +18,15 @@ export function SettingsPage() {
   const { tab } = useParams();
   const navigate = useNavigate();
   const { card, loading } = useSession();
+  // An older server has none, and then there is no tab.
+  const held = useLoad((c, signal) => c.connections({ signal }));
   if (loading) return <PageHeader title="Settings" />;
   const you = card?.you;
   const tabs: Tab[] = [
     ...(you?.role === 'user' ? [{ id: 'you', label: 'You', content: <AccountSettings /> }] : []),
+    ...(held.data && you?.role === 'user' && (you.can?.team || held.data.connections.length)
+      ? [{ id: 'calendar', label: 'Calendar', content: <CalendarSettings connections={held.data.connections} canShare={!!you.can?.team} reload={held.reload} /> }]
+      : []),
     ...(you?.can?.manage
       ? [
           { id: 'graph', label: 'Graph', content: <><GraphSettingsForm /><SampleEntries /></> },

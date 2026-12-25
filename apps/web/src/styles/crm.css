@@ -438,6 +438,34 @@ li:hover > .crm-reveal,
   overflow-wrap: anywhere;
 }
 
+.crm-meeting {
+  display: flex;
+  gap: 10px;
+  padding: 5px 0;
+}
+
+.crm-meeting time {
+  flex: none;
+  min-width: 68px;
+  color: var(--ink-2);
+}
+
+.crm-meeting .grow {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.crm-meeting .grow > .muted {
+  display: block;
+  font-size: var(--t-sm);
+}
+
+.crm-meeting .private-mark {
+  margin-left: 6px;
+  vertical-align: -2px;
+}
+
 .crm-tie {
   display: grid;
   justify-items: start;

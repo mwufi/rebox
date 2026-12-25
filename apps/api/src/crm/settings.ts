@@ -86,7 +86,8 @@ export async function formerPeople(tx: Tx, s: Space, current: readonly Person[])
       union select owner from crm_card where layer_id = ${s.layer} and owner is not null
       union select author from crm_note where layer_id = ${s.layer}
       union select assignee from crm_task where layer_id = ${s.layer} and assignee is not null
-      union select account_id from crm_tie where layer_id = ${s.layer})
+      union select account_id from crm_tie where layer_id = ${s.layer}
+      union select account_id from crm_meeting where layer_id = ${s.layer})
     order by a.id`;
 }
 

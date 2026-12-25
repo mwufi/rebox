@@ -5,10 +5,10 @@ import { Link } from 'react-router-dom';
 import type { EntityRef } from '../api';
 import { Button, EntityChip, Menu, OptionTag, SpaceIcon, Tabs, type MenuItem } from '../ui';
 import { AddCard } from './AddCard';
-import type { Card, EntryPanel, Field, Settings, SpaceId, Tie } from './client';
+import type { Card, EntryPanel, Field, Meeting, Settings, SpaceId, Tie } from './client';
 import { ageText, dayOf, dayText } from './format';
 import { Notes } from './Notes';
-import { attempt, fieldsOf, ready, SPACE_NAME, spacePath, SpaceProvider, useCrm, useLoaded, useMe, useSpace, useSpaces } from './space';
+import { attempt, fieldsOf, ready, SPACE_NAME, spacePath, SpaceProvider, useCrm, useLoaded, useMe, usePeople, useSpace, useSpaces } from './space';
 import { AddTask, TaskRow } from './Tasks';
 import { EditEntries, EditText, FieldEditor, PersonLabel, PersonPicker } from './values';
 
@@ -158,6 +158,46 @@ function EntryCards({ cards }: { cards: Card[] }) {
   );
 }
 
+/** A row for each meeting, the next one first. The server sends the last ten. */
+function Meetings({ meetings }: { meetings: Meeting[] }) {
+  const { nameOf } = usePeople();
+  const [all, setAll] = useState(false);
+  const shown = all ? meetings : meetings.slice(0, 5);
+  return (
+    <section className="crm-section" aria-label="Meetings">
+      <h3>Meetings</h3>
+      <ul className="crm-list">
+        {shown.map((m) => {
+          const title = m.title ?? m.own_title;
+          const who = m.who.map(nameOf).join(', ');
+          const ahead = Date.parse(m.at) > Date.now() ? 'Coming up' : null;
+          return (
+            <li key={m.key} className="crm-meeting">
+              <time dateTime={m.at} title={new Date(m.at).toLocaleString()}>
+                {dayText(dayOf(m.at))}
+              </time>
+              <span className="grow">
+                {title ?? who}
+                {!m.title && m.own_title && (
+                  <span className="private-mark" data-space="me" role="img" aria-label="Only you see this title" title="Only you see this title">
+                    <SpaceIcon space="me" size={13} />
+                  </span>
+                )}
+                <span className="muted">{[title && who, ahead].filter(Boolean).join(' · ')}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {shown.length < meetings.length && (
+        <Button size="sm" variant="ghost" onClick={() => setAll(true)}>
+          Show more
+        </Button>
+      )}
+    </section>
+  );
+}
+
 export function EntrySections({ entity, panel }: { entity: EntityRef; panel: EntryPanel }) {
   const { space } = useCrm();
   return (
@@ -171,6 +211,7 @@ export function EntrySections({ entity, panel }: { entity: EntityRef; panel: Ent
         </ul>
         <AddTask entries={[entity.id]} />
       </section>
+      {panel.meetings && panel.meetings.length > 0 && <Meetings meetings={panel.meetings} />}
       <Notes entity={entity.id} notes={panel.notes} />
       {space === 'team' && entity.kind === 'person' && <KnownBy entity={entity.id} ties={panel.known_by} />}
     </>

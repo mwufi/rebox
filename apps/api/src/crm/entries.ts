@@ -300,19 +300,23 @@ interface RecordRow {
 /** Everything the space keeps about one entry. */
 export async function entryPanel(tx: Tx, s: Space, rawId: string) {
   const { id } = await visibleEntity(tx, rawId);
-  const [[record], values, linked, cards, notes, tasks, ties, contacts] = await Promise.all([
+  const [[record], values, linked, cards, notes, tasks, meetings, ties, contacts] = await Promise.all([
     tx<RecordRow[]>`select entity_id, owner, last_touch_at, last_touch_by, added_by, added_at from crm_record where layer_id = ${s.layer} and entity_id = ${id}`,
     loadValues(tx, s, [id]),
     loadLinked(tx, s, id),
     loadCards(tx, s, { entity: id }),
     loadNotes(tx, s, { entity: id, limit: 20 }),
     loadTasks(tx, s, { entity: id, limit: 50 }),
+    loadMeetings(tx, s, id),
     tx<{ account_id: string; strength: number; context: string | null }[]>`
       select account_id, strength, context from crm_tie where layer_id = ${s.layer} and entity_id = ${id}`,
     tx<{ account_id: string; n: number; last_at: Date }[]>`
-      select n.author as account_id, count(*)::int as n, max(n.happened_at) as last_at
-      from crm_note_entry x join crm_note n on n.id = x.note_id
-      where x.layer_id = ${s.layer} and x.entity_id = ${id} and n.type <> 'note' and n.happened_at <= now() group by 1`,
+      select account_id, count(*)::int as n, max(at) as last_at from (
+        select n.author as account_id, n.happened_at as at from crm_note_entry x join crm_note n on n.id = x.note_id
+        where x.layer_id = ${s.layer} and x.entity_id = ${id} and n.type <> 'note' and n.happened_at <= now()
+        union all
+        select account_id, starts_at from crm_meeting where layer_id = ${s.layer} and entity_id = ${id} and starts_at <= now()) t
+      group by 1`,
   ]);
   const known = new Map<string, { account: string; strength: number | null; context: string | null; touches: number; last_at: string | null }>();
   const of = (account: string) => {
@@ -334,8 +338,29 @@ export async function entryPanel(tx: Tx, s: Space, rawId: string) {
     cards,
     notes,
     tasks,
+    meetings,
     known_by: [...known.values()].sort((a, b) => (b.strength ?? 0) - (a.strength ?? 0) || b.touches - a.touches || a.account.localeCompare(b.account)),
   };
+}
+
+export interface Meeting {
+  key: string;
+  at: string;
+  ends_at: string;
+  /** Null when whoever was there keeps it to themselves. */
+  title: string | null;
+  /** The accounts that were there. */
+  who: string[];
+}
+
+/** From the calendars people connected (CONTRACTS §24): the next one, and the last ten. */
+async function loadMeetings(tx: Tx, s: Space, id: string): Promise<Meeting[]> {
+  const rows = await tx<{ key: string; at: Date; ends_at: Date; title: string | null; who: string[] }[]>`
+    with m as (
+      select key, min(starts_at) as at, max(ends_at) as ends_at, max(title) as title, array_agg(distinct account_id order by account_id) as who
+      from crm_meeting where layer_id = ${s.layer} and entity_id = ${id} group by key)
+    (select * from m where at > now() order by at limit 1) union all (select * from m where at <= now() order by at desc limit 10)`;
+  return rows.map((m) => ({ ...m, at: m.at.toISOString(), ends_at: m.ends_at.toISOString() }));
 }
 
 const MAX_LINKED = 200;
@@ -427,6 +452,7 @@ export async function removeEntries(tx: Tx, s: Pick<Space, 'layer'>, ids: readon
   await tx`delete from crm_card where layer_id = ${s.layer} and entity_id = any(${list}::text[])`;
   await tx`delete from crm_tie where layer_id = ${s.layer} and entity_id = any(${list}::text[])`;
   await tx`delete from crm_event where layer_id = ${s.layer} and entity_id = any(${list}::text[])`;
+  await tx`delete from crm_meeting where layer_id = ${s.layer} and entity_id = any(${list}::text[])`;
   const notes = await tx<{ id: string }[]>`delete from crm_note_entry where layer_id = ${s.layer} and entity_id = any(${list}::text[]) returning note_id as id`;
   const tasks = await tx<{ id: string }[]>`delete from crm_task_entry where layer_id = ${s.layer} and entity_id = any(${list}::text[]) returning task_id as id`;
   await tx`delete from crm_note n where n.id = any(${notes.map((n) => n.id)}::text[]) and not exists (select 1 from crm_note_entry x where x.note_id = n.id)`;
@@ -507,6 +533,7 @@ async function followMerges(tx: Tx, s: Space): Promise<number> {
       union select entity_id from crm_card where layer_id = ${s.layer}
       union select entity_id from crm_note_entry where layer_id = ${s.layer}
       union select entity_id from crm_task_entry where layer_id = ${s.layer}
+      union select entity_id from crm_meeting where layer_id = ${s.layer}
       union select entity_id from crm_link where layer_id = ${s.layer})`;
   if (merged.length === 0) return 0;
   const canon = await canonicalIds(tx, merged.map((m) => m.id));
@@ -540,6 +567,10 @@ async function followMerges(tx: Tx, s: Space): Promise<number> {
           and not exists (select 1 from ${tx(table)} o where o.${tx(owner)} = x.${tx(owner)} and o.entity_id = ${into})`;
       await tx`delete from ${tx(table)} where layer_id = ${s.layer} and entity_id = ${from}`;
     }
+    await tx`
+      update crm_meeting m set entity_id = ${into} where m.layer_id = ${s.layer} and m.entity_id = ${from}
+        and not exists (select 1 from crm_meeting o where o.connection_id = m.connection_id and o.key = m.key and o.entity_id = ${into})`;
+    await tx`delete from crm_meeting where layer_id = ${s.layer} and entity_id = ${from}`;
     await swapInValues(tx, s, [from], into);
   }
   return merged.length;
