@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { ADMIN, setupApp } from './helpers.js';
 
@@ -11,6 +11,10 @@ const until429 = async (send: () => Promise<{ status: number }>, max = 400) => {
 };
 
 describe('limits', () => {
+  // The buckets refill with time, so the clock stands still: a slow machine would let the next request through.
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'] }));
+  afterEach(() => void vi.useRealTimers());
+
   it('a visitor who searches without pause is told when to come back, and others are not', async () => {
     const search = (ip: string) => t.get('/v0/search?q=ada', from(ip));
     expect(await until429(() => search('198.51.100.7'))).toBeGreaterThanOrEqual(120);
