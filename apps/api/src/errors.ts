@@ -10,12 +10,13 @@ export class ApiError extends Error {
     readonly code: string,
     message: string,
     readonly details?: ErrorDetail[],
+    readonly data?: Record<string, unknown>,
   ) {
     super(message);
   }
 
   body(): Record<string, unknown> {
-    return this.details ? { error: this.code, details: this.details } : { error: this.code, message: this.message };
+    return this.details ? { error: this.code, details: this.details } : { error: this.code, message: this.message, ...this.data };
   }
 }
 
