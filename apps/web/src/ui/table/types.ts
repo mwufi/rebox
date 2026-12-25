@@ -5,10 +5,10 @@ import type { MenuItem } from '../Menu';
 
 /**
  * What a cell holds, and so how it reads and which editor it gets:
- * text, url: string · number, currency: number · date, relative-date: ISO string · checkbox: boolean ·
+ * text, url, email, phone: string · number, currency, percent, rating (1 to 5): number · date, relative-date: ISO string · checkbox: boolean ·
  * select: option id · multi-select: option ids · member: member id · record: Records.
  */
-export type CellType = 'text' | 'url' | 'number' | 'currency' | 'date' | 'relative-date' | 'checkbox' | 'select' | 'multi-select' | 'member' | 'record';
+export type CellType = 'text' | 'url' | 'email' | 'phone' | 'number' | 'currency' | 'percent' | 'rating' | 'date' | 'relative-date' | 'checkbox' | 'select' | 'multi-select' | 'member' | 'record';
 
 export interface Member {
   id: string;
@@ -39,6 +39,8 @@ export interface DataColumn {
   /** Finds records to link; `single` keeps one. */
   search?: (text: string) => Promise<EntityRef[]>;
   single?: boolean;
+  /** Makes a record of a name that `search` did not find. */
+  create?: (text: string) => Promise<EntityRef | undefined>;
   /** Draws the cell instead of its type. */
   render?: (row: DataRow) => ReactNode;
   /** Extra items at the end of the header's menu. */

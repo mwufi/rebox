@@ -4,11 +4,14 @@ import type { Board, Card, Field, Pipeline } from '../src/crm/client';
 import { moveCard } from '../src/crm/Board';
 import { batches, parseCsv } from '../src/crm/csv';
 import { readNew } from '../src/crm/FindEntry';
-import { ageText, dayText, isOverdue, moneyText, parseMoney, today } from '../src/crm/format';
+import { ageText, dayText, isOverdue, moneyText, parseAmount, today } from '../src/crm/format';
 import { choicesFor, dateOrder, fittingKind, fittingPipeline, guessMapping, guessType } from '../src/crm/mapping';
+import { FIRST_FIELD_TYPES, type FieldType } from '../src/crm/client';
+import { FIELD_TYPES } from '../src/crm/Settings';
 import { decodeRow, encodeRow, paramsToState, stateToQuery } from '../src/lib/queryState';
 import { PREDICATES, PRED_INDEX, ref } from './fixtures';
 
+const ALL_TYPES = FIELD_TYPES.map((t) => t.value);
 const column = (name: string, ...cells: string[]) => ({ name, cells });
 const DEALS: Pipeline = {
   id: 'deals', name: 'Deals', kind: 'company', position: 1, cards: 0,
@@ -95,13 +98,19 @@ describe('guessing what columns are', () => {
     expect(guess('person', ['Name', 'Company'], null, hide('worked_at'))).toEqual([{ to: 'name' }, null]);
   });
 
-  it('picks the kind of a new field', () => {
-    expect(guessType(column('n', '12', '1,400'))).toBe('number');
-    expect(guessType(column('n', '$1.2M', '$300k'))).toBe('currency');
-    expect(guessType(column('n', '2026-01-04', '3/4/2026'))).toBe('date');
-    expect(guessType(column('n', 'yes', 'No'))).toBe('checkbox');
-    expect(guessType(column('n', ...Array(9).fill('Friend')))).toBe('select');
-    expect(guessType(column('n', 'one thing', 'another'))).toBe('text');
+  it('picks the kind of a new field, of those the server has', () => {
+    const type = (cells: string[], known: readonly FieldType[] = ALL_TYPES) => guessType(column('n', ...cells), known);
+    expect(type(['12', '1,400'])).toBe('number');
+    expect(type(['$1.2M', '$300k'])).toBe('currency');
+    expect(type(['12%', '7.5 %'])).toBe('percent');
+    expect(type(['2026-01-04', '3/4/2026'])).toBe('date');
+    expect(type(['yes', 'No'])).toBe('checkbox');
+    expect(type(Array(9).fill('Friend'))).toBe('select');
+    expect(type(['one thing', 'another'])).toBe('text');
+    expect(type(['ann@acme.example', 'bo@bolt.example'])).toBe('email');
+    expect(type(['+1 415 555 0100', '(415) 555-0100'])).toBe('phone');
+    expect(type(['2019-2020', '2021-2024'])).not.toBe('phone');
+    expect([type(['12%'], FIRST_FIELD_TYPES), type(['ann@acme.example', 'bo@bolt.example'], FIRST_FIELD_TYPES)]).toEqual(['number', 'text']);
   });
 
   it('asks about 3/4 only when nothing in the file settles it', () => {
@@ -121,8 +130,8 @@ describe('typing and reading values', () => {
   });
 
   it('reads and writes money', () => {
-    expect(['$1.2M', '250k', '1,500', '2bn', '0.1', 'EUR 40'].map(parseMoney)).toEqual([1_200_000, 250_000, 1500, 2_000_000_000, 0.1, 40]);
-    expect(['lots', '', '1.2.3'].map(parseMoney)).toEqual([null, null, null]);
+    expect(['$1.2M', '250k', '1,500', '2bn', '0.1', 'EUR 40', '12.5%'].map(parseAmount)).toEqual([1_200_000, 250_000, 1500, 2_000_000_000, 0.1, 40, 12.5]);
+    expect(['lots', '', '1.2.3'].map(parseAmount)).toEqual([null, null, null]);
     expect(moneyText(1_250_000, 'USD', true)).toBe('$1.3M');
     expect(moneyText(1500.5, 'EUR')).toBe('€1,500.50');
   });

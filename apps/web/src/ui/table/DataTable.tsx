@@ -13,15 +13,16 @@ import { Checkbox } from '../Field';
 import { Menu, type MenuItem } from '../Menu';
 import { Popover } from '../Popover';
 import { toast } from '../Toast';
-import { CellView, InlineEditor, ListEditor, cellPhrase, cellText, opensUnder } from './cells';
-import type { DataColumn, DataRow, TableSort } from './types';
+import { CellView, InlineEditor, ListEditor, cellPhrase, cellText, isNumeric, opensUnder } from './cells';
+import type { CellType, DataColumn, DataRow, TableSort } from './types';
 
 const ROW = 36;
 const HEAD = 36;
 const OVERSCAN = 10;
 const MIN_WIDTH = 72;
 const NAME_WIDTH = 260;
-const NUMERIC = new Set(['number', 'currency']);
+/** Numbers line up on the right; stars do not. */
+const toRight = (type: CellType) => isNumeric(type) && type !== 'rating';
 
 export interface DataTableProps {
   /** Names the table for screen readers. */
@@ -330,7 +331,7 @@ function Grid({
       </>
     );
     return (
-      <div key={colId} role="columnheader" aria-colindex={index + 2} aria-sort={sorted ? (sorted === 'asc' ? 'ascending' : 'descending') : undefined} className={`th${column ? '' : ' first'}`} data-num={column && NUMERIC.has(column.type) ? '' : undefined}>
+      <div key={colId} role="columnheader" aria-colindex={index + 2} aria-sort={sorted ? (sorted === 'asc' ? 'ascending' : 'descending') : undefined} className={`th${column ? '' : ' first'}`} data-num={column && toRight(column.type) ? '' : undefined}>
         {!column && onSelectedChange && (
           <Checkbox
             checked={selected?.size ? (selected.size >= rows.length ? true : 'some') : false}
@@ -406,7 +407,7 @@ function Grid({
                       aria-colindex={i + 2}
                       id={`${id}-${r}-${i + 1}`}
                       className="td"
-                      data-num={NUMERIC.has(column.type) ? '' : undefined}
+                      data-num={toRight(column.type) ? '' : undefined}
                       data-active={isActive || isEditing ? '' : undefined}
                       onClick={(e) => {
                         if ((e.target as HTMLElement).closest('a,button')) return;
@@ -459,7 +460,7 @@ function Grid({
           <div role="row" className="tr foot">
             <div className="td first" />
             {columns.map((c) => (
-              <div key={c.id} className="td" data-num={NUMERIC.has(c.type) ? '' : undefined}>
+              <div key={c.id} className="td" data-num={toRight(c.type) ? '' : undefined}>
                 {c.footer}
               </div>
             ))}
@@ -496,7 +497,7 @@ function RowList({ label, rows, columns, nameLabel = 'Name', sort, onSortChange,
   const Arrow = sort?.order === 'desc' ? ArrowDown : ArrowUp;
   const orders: MenuItem[] = [{ id: 'name', label: nameLabel, type: 'text' } satisfies DataColumn, ...columns.filter((c) => c.sortable !== false)].map((c) => {
     const on = sort?.id === c.id;
-    const order = on ? (sort.order === 'asc' ? 'desc' : 'asc') : NUMERIC.has(c.type) ? 'desc' : 'asc';
+    const order = on ? (sort.order === 'asc' ? 'desc' : 'asc') : isNumeric(c.type) ? 'desc' : 'asc';
     return { label: c.label, checked: on, onSelect: () => onSortChange?.({ id: c.id, order }) };
   });
   return (

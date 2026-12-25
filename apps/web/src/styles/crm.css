@@ -873,3 +873,26 @@ li:hover > .crm-reveal,
     padding: 8px 0;
   }
 }
+
+.crm-entries {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  min-height: 28px;
+  padding-left: 8px;
+}
+
+.crm-entries > .entity-chip {
+  min-height: 28px;
+}
+
+.crm-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.crm-entries > .crm-value {
+  margin-left: -8px;
+}
