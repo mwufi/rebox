@@ -1,5 +1,6 @@
 /** Grouping of an entity view's facts for the entity page. Pure; tested in test/facts.test.ts. */
 import type { EntityView, Fact, Predicate } from '../api';
+import { kindLabel } from './format';
 
 /** Attributes shown in the header strip, in this order (when present). */
 export const KEY_ATTRS = ['description', 'headline', 'website', 'domain', 'yc_batch', 'founded_year'] as const;
@@ -47,12 +48,21 @@ const INCOMING_LABELS: Record<string, string> = {
   launched: 'Launched by',
   based_in: 'Based here',
   attended: 'Attendees',
+  acquired: 'Acquired by',
+  follows: 'Followers',
   knows: 'Known by',
   emailed: 'Emailed by',
 };
 
-export const incomingLabel = (predicate: string, preds?: PredicateIndex) =>
-  INCOMING_LABELS[predicate] ?? `${labelOf(predicate, preds)} (incoming)`;
+/** Without a label of its own the other side is named by who is on it: "wrote" on a book reads "Authors". */
+export function incomingLabel(predicate: string, preds?: PredicateIndex): string {
+  const known = INCOMING_LABELS[predicate];
+  if (known) return known;
+  const p = preds?.get(predicate);
+  const from = p?.subject_kinds ?? [];
+  const s = from.length === 1 && from[0] !== p?.object_kind ? kindLabel(from[0]!) : `${labelOf(predicate, preds)} by`;
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
 
 /** Edge facts sort current first (no end date), then by most recent start, then by name. */
 export function compareEdges(a: Fact, b: Fact, side: 'object' | 'subject'): number {

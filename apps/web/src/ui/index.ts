@@ -8,3 +8,6 @@ export { Popover, type PopoverProps } from './Popover';
 export { Tabs, type Tab } from './Tabs';
 export { Toaster, toast, type ToastOptions } from './Toast';
 export { Tooltip, TooltipProvider } from './Tooltip';
+export { DataTable, type DataTableProps } from './table/DataTable';
+export { MemberChip, cellPhrase, cellText } from './table/cells';
+export type { CellType, DataColumn, DataRow, Member, Records, TableSort } from './table/types';
