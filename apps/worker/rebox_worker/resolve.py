@@ -5,6 +5,9 @@ For every entity described by an ``EntityRef`` the resolver decides, in order (C
   1. **Hard keys.** A normalized identity value (``domain``, ``github``, ``wikidata``, ...)
      equals an existing identity claim -> that entity (following ``merged_into``).
      Several distinct entities -> open an ``ambiguous_match`` review item, use the oldest.
+     Values that identify nobody are left out (``keys.why_shared``, or carried by more than
+     ``keys.MAX_HOLDERS`` entities), and so is a match that a stronger key contradicts: another
+     Wikidata item, or the same X handle on another X account (handles get passed on).
   2. **Scoped fuzzy.** The ref's ``context`` entities resolved, and a same-kind entity with
      an equal normalized name has an edge to one of them -> match (confidence 0.8).
   3. **Company name** (``company`` refs with no identity key only; persons never). Un-merged
@@ -41,7 +44,7 @@ Usage::
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -51,6 +54,7 @@ from psycopg.types.json import Jsonb
 
 from .db import Db
 from .ids import NAME_KEY, mint_id
+from .keys import MAX_HOLDERS, why_shared
 from .models import (
     ClaimInput,
     ClaimWrite,
@@ -75,19 +79,32 @@ log = logging.getLogger(__name__)
 # `value #>> '{}'` is not leakproof; `claim.value_text` (a stored generated column, migration
 # 0004) compared with text `=` is. So each (predicate, value) pair is a true index lookup on
 # claim_value_text_idx ((predicate, value_text) where object_id is null), as rebox_app too
-# (CONTRACTS §2a). The per-predicate lateral keeps one index probe per predicate with
-# `value_text = any(values)`, so the plan does not depend on the unnest row estimate.
-HARD_KEY_SQL = """
-select k.p as predicate, c.value_text as value, c.subject
-  from (select p, array_agg(v) as vs
-          from unnest(%s::text[], %s::text[]) as u(p, v)
-         group by p) as k
+# (CONTRACTS §2a). The limit keeps one lateral probe per pair whatever the planner estimates, and
+# stops a junk value that a million entities carry from being read whole.
+MAX_KEY_CLAIMS = 500
+HARD_KEY_SQL = f"""
+select k.p as predicate, k.v as value, c.subject, max(c.updated_at) as seen
+  from unnest(%s::text[], %s::text[]) as k(p, v)
   cross join lateral (
-        select distinct c.value_text, c.subject
+        select c.subject, c.updated_at
           from claim c
-         where c.predicate = k.p and c.value_text = any (k.vs)
+         where c.predicate = k.p and c.value_text = k.v
            and c.object_id is null and not c.retract
+         limit {MAX_KEY_CLAIMS}
   ) as c
+ group by k.p, k.v, c.subject
+"""
+
+# The stronger keys that can contradict a match, for entities found by pass 1 (and what was merged
+# into them).
+STRONG_FACTS = ("wikidata", "x_id")
+STRONG_FACTS_SQL = """
+select f.root, c.predicate, c.value_text as value
+  from (select id as root, id as member from unnest(%(ids)s::text[]) as id
+        union all
+        select m.root, m.member from entity_merge m where m.root = any(%(ids)s::text[])) as f
+  join claim c on c.subject = f.member and c.predicate = any(%(preds)s::text[])
+              and c.object_id is null and not c.retract and c.value_text is not null
 """
 
 # Pass 3 candidates: companies with a public name that is word-similar (pg_trgm ``%>``, GIN
@@ -222,6 +239,11 @@ class _Batch:
     conn: psycopg.Connection
     # Identity pair -> canonical candidates in the DB (prefetched for the whole batch).
     db_hits: dict[Pair, list[Candidate]] = field(default_factory=dict)
+    seen: dict[tuple[str, str, str], datetime] = field(
+        default_factory=dict
+    )  # (pred, value, id) -> last claim
+    # (id, predicate) -> values of its strong keys, in the DB and in this batch.
+    strong: dict[tuple[str, str], set[str]] = field(default_factory=dict)
     # Batch-local cache: decisions already made in this batch.
     by_pair: dict[tuple[str, str, str], Resolved] = field(default_factory=dict)  # (kind, pred, value)
     by_name: dict[tuple[str, str, tuple[str, ...]], Resolved] = field(default_factory=dict)
@@ -448,11 +470,12 @@ class Resolver:
         if cached is not None:
             return cached  # decided (and logged) earlier in this batch
 
+        ignored: dict[Pair, dict[str, Any]] = {}
         d = (
-            self._hard_keys(batch, r)
+            self._hard_keys(batch, r, ignored)
             or self._scoped_fuzzy(batch, r, context_ids)
             or self._company_name(batch, r)
-            or self._mint(batch, r, record)
+            or self._mint(batch, r, record, ignored)
         )
         batch.res.logs.append(
             LogRow(
@@ -467,7 +490,7 @@ class Resolver:
                 decision=d.decision,
                 entity_id=d.resolved.id,
                 confidence=d.confidence,
-                evidence=d.evidence,
+                evidence=[*d.evidence, *ignored.values()],
             )
         )
         if d.review is not None:
@@ -502,28 +525,64 @@ class Resolver:
                 ids.add(c.id)
                 continue
             cr = self._normalize(c)
-            d = self._cached(batch, cr, ()) or self._hard_keys(batch, cr)
+            d = self._cached(batch, cr, ()) or self._hard_keys(batch, cr, {})
             if isinstance(d, Resolved):
                 ids.add(d.id)
             elif d is not None:
                 ids.add(d.resolved.id)
         return tuple(sorted(ids))
 
-    def _hard_keys(self, batch: _Batch, r: _Ref) -> _Decision | None:
-        """Pass 1: identity values that already belong to an entity (in the DB or this batch)."""
+    def _hard_keys(self, batch: _Batch, r: _Ref, ignored: dict[Pair, dict[str, Any]]) -> _Decision | None:
+        """Pass 1: identity values that already belong to an entity (in the DB or this batch).
+        ``ignored`` gets the values that found somebody else, with the reason."""
         found: dict[str, Candidate] = {}
+        by_handle: dict[str, datetime | None] = {}  # who has the ref's X handle -> since when
         evidence: list[dict[str, Any]] = []
         for pred, value in r.pairs:
             hits = [c for c in batch.db_hits.get((pred, value), []) if c.kind == r.kind]
             local = batch.by_pair.get((r.kind, pred, value))
             if local is not None and local.id not in {c.id for c in hits}:
                 hits.append(batch.known[local.id])
+            if len(hits) > MAX_HOLDERS:
+                why = f"{len(hits)} entities have it"
+                ignored[(pred, value)] = {"pass": "ignored", "predicate": pred, "value": value, "why": why}
+                continue
             for cand in hits:
+                clash = self._contradicted(batch, r, pred, cand.id)
+                if clash is not None:
+                    ignored[(pred, value)] = {
+                        "pass": "ignored",
+                        "predicate": pred,
+                        "value": value,
+                        "entity": cand.id,
+                        "why": f"different {clash}",
+                    }
+                    continue
                 found.setdefault(cand.id, cand)
+                if pred == "x_handle":
+                    by_handle[cand.id] = batch.seen.get((pred, value, cand.id))
                 evidence.append({"pass": "hard_key", "predicate": pred, "value": value, "entity": cand.id})
         if not found:
             return None
+        if len(found) > 1 and found.keys() == by_handle.keys() == {e["entity"] for e in evidence}:
+            accounts = [batch.strong.get((i, "x_id"), set()) for i in found]
+            if all(accounts) and len(set().union(*accounts)) == sum(map(len, accounts)):
+                # The handle passed from one X account to another: it means whoever had it last.
+                last = max(found, key=lambda i: (by_handle[i] is None, by_handle[i] or datetime.min, i))
+                found = {last: found[last]}
         return self._pick(batch, r, list(found.values()), evidence, confidence=1.0, how="identity key")
+
+    @staticmethod
+    def _contradicted(batch: _Batch, r: _Ref, matched_by: str, entity_id: str) -> str | None:
+        """The stronger key on which the ref and an entity that shares ``matched_by`` differ."""
+        for strong in STRONG_FACTS:
+            if matched_by == strong or (strong == "x_id" and matched_by != "x_handle"):
+                continue  # one company may run several X accounts, but one account has one handle
+            mine = {v for p, v in r.pairs if p == strong}
+            theirs = batch.strong.get((entity_id, strong))
+            if mine and theirs and not mine & theirs:
+                return strong
+        return None
 
     def _scoped_fuzzy(self, batch: _Batch, r: _Ref, context_ids: tuple[str, ...]) -> _Decision | None:
         """Pass 2: same kind + same normalized name + an edge (either direction) to a context entity."""
@@ -630,18 +689,20 @@ class Resolver:
             Resolved(best.id, minted=best.created_at is None), "matched", NAME_ONLY_CONFIDENCE, evidence
         )
 
-    def _mint(self, batch: _Batch, r: _Ref, record: str) -> _Decision:
+    def _mint(self, batch: _Batch, r: _Ref, record: str, ignored: Mapping[Pair, Any]) -> _Decision:
         """Pass 4: a deterministic id (CONTRACTS §3).
 
         A company eligible for pass 3 whose name may converge (``_Ref.mints_by_name``) is keyed
         by its folded name, so every record that names it converges on one id. Other
         identity-less entities (persons, short company names, placeholders) are keyed by
         ``{record}#{kind}:{normalized name}``: stable across replays, and distinct for two
-        unnamed-key entities in the same record.
+        unnamed-key entities in the same record. A key that pass 1 ignored may be what somebody
+        else's id was minted from, so it is not used here either.
         """
         identity: dict[str, list[str]] = {}
         for p, v in r.pairs:
-            identity.setdefault(p, []).append(v)
+            if (p, v) not in ignored:
+                identity.setdefault(p, []).append(v)
         if r.mints_by_name:
             identity[NAME_KEY] = [r.folded]
         ref_key = f"{record}#{r.kind}:{r.name_key}"
@@ -656,10 +717,10 @@ class Resolver:
                 1.0,
                 [{"pass": "mint", "existing": True, "minted_id": entity_id}],
             )
-        if r.pairs:
-            evidence: dict[str, Any] = {"pass": "mint", "basis": "identity"}
-        elif r.mints_by_name:
-            evidence = {"pass": "mint", "basis": "name", "name": r.folded}
+        if r.mints_by_name:
+            evidence: dict[str, Any] = {"pass": "mint", "basis": "name", "name": r.folded}
+        elif identity:
+            evidence = {"pass": "mint", "basis": "identity"}
         else:
             evidence = {"pass": "mint", "basis": "source_ref", "ref": ref_key}
         return _Decision(Resolved(entity_id, minted=True), "minted", 1.0, [evidence])
@@ -710,6 +771,8 @@ class Resolver:
     def _remember(self, batch: _Batch, r: _Ref, context_ids: tuple[str, ...], resolved: Resolved) -> None:
         for p, v in r.pairs:
             batch.by_pair.setdefault((r.kind, p, v), resolved)
+            if p in STRONG_FACTS:
+                batch.strong.setdefault((resolved.id, p), set()).add(v)
         if not r.pairs and r.name_key:
             batch.by_name.setdefault((r.kind, r.name_key, context_ids), resolved)
 
@@ -726,9 +789,15 @@ class Resolver:
                 continue
             for item in raw if isinstance(raw, list) else [raw]:
                 try:
-                    pairs.add((pred_id, pred.normalizer(item)))
+                    value = pred.normalizer(item)
                 except ValueError as e:
                     dropped.append({"predicate": pred_id, "value": item, "error": str(e)})
+                    continue
+                why = why_shared(ref.kind, pred_id, value, ref.name)
+                if why is None:
+                    pairs.add((pred_id, value))
+                else:
+                    dropped.append({"predicate": pred_id, "value": value, "error": why})
         return _Ref(
             kind=ref.kind,
             pairs=tuple(sorted(pairs)),
@@ -773,6 +842,13 @@ class Resolver:
             hits = batch.db_hits.setdefault((row["predicate"], row["value"]), [])
             if cand not in hits:
                 hits.append(cand)
+            key = (row["predicate"], row["value"], cand.id)
+            batch.seen[key] = max(row["seen"], batch.seen.get(key, row["seen"]))
+        if rows:
+            ids = sorted({c.id for c in canon.values()})
+            facts = batch.conn.execute(STRONG_FACTS_SQL, {"ids": ids, "preds": list(STRONG_FACTS)}).fetchall()
+            for f in facts:
+                batch.strong.setdefault((f["root"], f["predicate"]), set()).add(f["value"])
 
     def _prefetch_names(self, batch: _Batch, folded: set[str]) -> None:
         """Pass 3 lookup for the whole batch: folded company name -> ``NameCandidate``s.

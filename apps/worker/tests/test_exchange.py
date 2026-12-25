@@ -610,7 +610,15 @@ def test_shared_and_weak_hints_never_merge_distinct_entities(tmp_path, tgt_db, t
                         source_ref=f"gh:carol:{p}",
                     )
                     for p, v in (("name", "Carol"), ("github", "carol"), ("website", "https://a16z.com"))
-                ]
+                ],
+                [
+                    ClaimInput(
+                        subject=EntityRef(kind="company", identity={"github": "acme"}, name="Acme"),
+                        predicate="website",
+                        value="https://acme.dev",
+                        source_ref="gh:acme:website",
+                    )
+                ],
             ],
         )
         c.close()
@@ -647,14 +655,17 @@ def test_shared_and_weak_hints_never_merge_distinct_entities(tmp_path, tgt_db, t
         mint_id("person", {"x_id": "10"}, "x", "x"),
         mint_id("person", {"x_id": "11"}, "x", "x"),
     }
-    # A website (unique in the bundle) matches Carol only when asked to.
+    # A website (unique in the bundle) matches a company only when asked to, and Carol never.
     c = _ref("rbx:person:cccc", "C", x_handle="c", website="https://a16z.com")
-    _write_bundle(path, [{**claims[0], "subject": c, "value": "C", "source_ref": "s:C:name"}], [worker])
+    d = _ref("rbx:company:dddd", "D", x_handle="d", website="https://acme.dev")
+    both = [{**claims[0], "subject": r, "value": r["name"], "source_ref": f"s:{r['name']}"} for r in (c, d)]
+    _write_bundle(path, both, [worker])
     report = import_bundle(path, tgt_db, None, ImportOptions(dry_run=True))
-    assert [o.category for o in report.outcomes.values()] == ["minted"]
+    assert [o.category for o in report.outcomes.values()] == ["minted", "minted"]
     report = import_bundle(path, tgt_db, None, ImportOptions(dry_run=True, match_website=True))
     assert [(o.category, o.how) for o in report.outcomes.values()] == [
-        ("matched_other_id", "website=https://a16z.com")
+        ("minted", "new (x_handle)"),
+        ("matched_other_id", "website=https://acme.dev"),
     ]
 
 

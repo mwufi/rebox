@@ -414,7 +414,7 @@ def build_parser() -> argparse.ArgumentParser:
     im.add_argument("file")
     im.add_argument("--dry-run", action="store_true", help="read only: report matches, new claims, conflicts")
     im.add_argument("--layers", help="comma-separated subset of the bundle's layers")
-    im.add_argument("--match-website", action="store_true", help="also match entities by website (weak key)")
+    im.add_argument("--match-website", action="store_true", help="also match companies by website (weak key)")
     im.add_argument(
         "--batch", type=int, default=exchange.BATCH_CLAIMS, help="bundle claims per resolver batch"
     )

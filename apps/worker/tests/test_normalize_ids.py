@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from rebox_worker.ids import IDENTITY_KEY_ORDER, mint_id, strongest_key
+from rebox_worker.keys import why_shared
 from rebox_worker.normalize import NORMALIZERS, get_normalizer, normalize_name
 
 # CONTRACTS §4: the cases both services run (apps/api/test/normalize.test.ts loads the same file).
@@ -103,3 +104,15 @@ def test_strongest_key_order():
     assert IDENTITY_KEY_ORDER[0] == "wikidata" and IDENTITY_KEY_ORDER[-1] == "email"
     assert strongest_key({"email": "a@b.c", "github": "x"}) == ("github", "x")
     assert strongest_key({"name": "x"}) is None
+
+
+SHARED_KEYS = json.loads(
+    (Path(__file__).resolve().parents[3] / "contracts" / "shared-keys.json").read_text()
+)["cases"]
+
+
+@pytest.mark.parametrize(
+    "c", SHARED_KEYS, ids=lambda c: f"{c['kind']}-{c['predicate']}-{c['value']}-{c['name']}"
+)
+def test_values_that_do_not_count(c):
+    assert bool(why_shared(c["kind"], c["predicate"], c["value"], c["name"])) == c["shared"]

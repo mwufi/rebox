@@ -13,6 +13,7 @@ import type { Db, Tx } from '../db.js';
 import { canonicalIds, entityRefs, type EntityRef } from '../entities.js';
 import { badRequest, notFound } from '../errors.js';
 import { foldFacts } from '../fold.js';
+import { isShared, MAX_HOLDERS } from '../keys.js';
 import { isNormalizerName, normalizers } from '../normalize.js';
 import type { Vocab } from '../vocab.js';
 import type { Writer } from '../writer.js';
@@ -36,45 +37,37 @@ const rank = (p: string) => (KEY_ORDER.includes(p) ? KEY_ORDER.indexOf(p) : KEY_
 export function normalizeKey(vocab: Vocab, kind: string, predicate: string, raw: string): Key | null {
   const p = vocab.predicates.get(predicate);
   if (!p?.meta.identity || !p.subject_kinds.includes(kind) || !isNormalizerName(p.meta.normalize)) return null;
-  const input = predicate === 'linkedin' ? linkedinUrl(raw) : raw;
-  const value = input === null ? null : normalizers[p.meta.normalize](input);
+  const value = normalizers[p.meta.normalize](raw);
   if (value === null || value.length > 1000 || (p.meta.normalize !== 'exact' && /\s/.test(value))) return null;
   return { predicate, value };
 }
 
-/** Country subdomains, tracking parameters and letter case do not make a different profile. */
-function linkedinUrl(raw: string): string | null {
-  const m = /linkedin\.com\/((?:in|company|school|pub)\/[^/?#\s]+)/i.exec(raw);
-  if (!m) return null;
-  let path = m[1]!;
-  try {
-    path = decodeURIComponent(path);
-  } catch {
-    // Not percent-encoded after all.
-  }
-  return `https://linkedin.com/${path.toLowerCase()}`;
-}
-
 export interface Wanted {
   kind: string;
+  name: string | null;
   keys: Key[];
 }
 
+/** The keys that say who this is; `info@acme.com` or `linktr.ee` is kept as a fact only. */
+const telling = (w: Wanted) => w.keys.filter((k) => !isShared(w.kind, k.predicate, k.value, w.name));
+
 /** For each wanted entry, the un-merged entities its keys find, the strongest key's first. */
 export async function findByKeys(tx: Tx, wanted: readonly Wanted[]): Promise<string[][]> {
-  const rows = wanted.flatMap((w, i) => w.keys.map((k) => ({ i, kind: w.kind, predicate: k.predicate, value: k.value, rank: rank(k.predicate) })));
+  const rows = wanted.flatMap((w, i) => telling(w).map((k) => ({ i, kind: w.kind, predicate: k.predicate, value: k.value, rank: rank(k.predicate) })));
   if (rows.length === 0) return wanted.map(() => []);
-  const hits = await tx<{ i: number; rank: number; id: string }[]>`
-    select distinct x.i, x.rank, e.id
+  const hits = await tx<{ i: number; rank: number; key: string; id: string }[]>`
+    select distinct x.i, x.rank, x.predicate || ' ' || x.value as key, e.id
     from jsonb_to_recordset(${tx.json(rows as never)}::jsonb) as x(i int, kind text, predicate text, value text, rank int)
     join claim c on c.predicate = x.predicate and c.value_text = x.value and c.object_id is null and not c.retract
     join entity e on e.id = c.subject and e.kind = x.kind
     order by x.i, x.rank, e.id`;
   const canon = await canonicalIds(tx, hits.map((h) => h.id));
+  const holders = new Map<string, Set<string>>();
+  for (const h of hits) holders.set(`${h.i} ${h.key}`, (holders.get(`${h.i} ${h.key}`) ?? new Set()).add(canon.get(h.id) ?? h.id));
   const out: string[][] = wanted.map(() => []);
   for (const h of hits) {
     const id = canon.get(h.id) ?? h.id;
-    if (!out[h.i]!.includes(id)) out[h.i]!.push(id);
+    if (holders.get(`${h.i} ${h.key}`)!.size <= MAX_HOLDERS && !out[h.i]!.includes(id)) out[h.i]!.push(id);
   }
   return out;
 }
@@ -102,8 +95,9 @@ export async function findByName(tx: Tx, wanted: readonly { kind: string; name: 
 }
 
 /** The same key always gives the same id, so two people adding a company at once make one entry. */
-export function localId(s: Space, kind: string, keys: readonly Key[], fallback: string): string {
-  const key = [...keys].sort((a, b) => rank(a.predicate) - rank(b.predicate))[0];
+export function localId(s: Space, entry: Wanted, fallback: string): string {
+  const { kind } = entry;
+  const key = telling(entry).sort((a, b) => rank(a.predicate) - rank(b.predicate))[0];
   const seed = key ? `${kind}|${key.predicate}|${key.value}` : fallback;
   return `local:${kind}:${s.idPrefix}${createHash('sha256').update(seed).digest('hex').slice(0, 20)}`;
 }
@@ -142,7 +136,7 @@ export async function makeEntries(db: Db, writer: Writer, s: Space, inputs: read
     const found = await findByKeys(tx, inputs);
     const made = inputs.map((input, i): MadeEntry => {
       const id = input.entity ?? found[i]![0];
-      return id ? { id, created: false } : { id: localId(s, input.kind, input.keys, input.seed ?? newId()), created: true };
+      return id ? { id, created: false } : { id: localId(s, input, input.seed ?? newId()), created: true };
     });
     const statements = inputs.flatMap((input, i) => [
       ...(made[i]!.created ? [{ i, predicate: 'name', value: (input.name ?? nameFromKey(input.keys)) as unknown, many: false }] : []),

@@ -240,7 +240,7 @@ def test_sample_csv_report(graph, tmp_path, owner):
     wrong = [(r["name"], r["company"], r["expect"], r["status"]) for r in rows if r["status"] != r["expect"]]
     assert wrong == []
     assert {r["list_owner"] for r in rows} == {"deal team", "events"}  # unknown columns pass through
-    assert rows[15]["linkedin"] == "https://www.linkedin.com/in/ada-quill-0"  # echoed, not matched
+    assert rows[15]["linkedin"] == "https://www.linkedin.com/in/ada-quill-0"  # passed through as typed
 
     ditto = rows[0]
     assert ditto["entity_id"] == "rbx:company:ditto" and ditto["rebox_name"] == "Ditto"

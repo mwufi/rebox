@@ -235,7 +235,7 @@ async function withoutRemoved(tx: Tx, { s, spec: sp, vocab }: Context, rows: rea
   // What a person keeps for themselves is their own; the Team's space follows the graph's removals.
   if (s.id !== 'team') return [...rows];
   const links = rows.flatMap((r) => r.links);
-  const gone = await removedIdentities(tx, vocab, [...rows.map((r) => ({ kind: sp.kind, keys: r.keys })), ...links]);
+  const gone = await removedIdentities(tx, vocab, [...rows.map((r) => ({ kind: sp.kind, name: r.name, keys: r.keys })), ...links]);
   const goneLinks = new Set(links.filter((_, i) => gone[rows.length + i]));
   return rows.map((r, i) =>
     gone[i] ? { ...r, name: null, keys: [], problems: ['This was removed from the graph on request'] } : { ...r, links: r.links.filter((l) => !goneLinks.has(l)) },
@@ -249,7 +249,7 @@ interface Resolved {
 }
 
 async function resolveRows(tx: Tx, sp: Spec, rows: readonly ParsedRow[]): Promise<Resolved[]> {
-  const byKey = await findByKeys(tx, rows.map((r) => ({ kind: sp.kind, keys: r.keys })));
+  const byKey = await findByKeys(tx, rows.map((r) => ({ kind: sp.kind, name: r.name, keys: r.keys })));
   const byName = await findByName(tx, rows.map((r) => ({ kind: sp.kind, name: r.name ?? '' })));
   return rows.map((r, i) => {
     const [first, ...rest] = byKey[i]!;
@@ -266,7 +266,7 @@ const usable = (r: ParsedRow) => r.name !== null || r.keys.length > 0;
 /** Rows of one file that mean the same new entry share this. */
 function rowKey(cx: Context, r: ParsedRow, importId: string, row: number): string {
   const seed = r.name && cx.spec.options.match_names ? `${cx.spec.kind}|name|${r.name.toLowerCase()}` : `import|${importId}|${row}`;
-  return localId(cx.s, cx.spec.kind, r.keys, seed);
+  return localId(cx.s, { kind: cx.spec.kind, name: r.name, keys: r.keys }, seed);
 }
 
 async function context(tx: Tx, s: Space, vocab: Vocab, sp: Spec): Promise<Context> {
