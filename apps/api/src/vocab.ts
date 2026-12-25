@@ -30,6 +30,9 @@ export interface Vocab {
 
 export const isEdge = (p: Predicate): boolean => p.object_kind !== null;
 
+/** A list (CONTRACTS §16) can be named and described whatever vocabulary the server defines. */
+const LIST_PREDICATES = ['name', 'description'];
+
 const TTL_MS = 30_000;
 
 export interface VocabCache {
@@ -49,6 +52,7 @@ export function createVocabCache(db: Db): VocabCache {
     const kinds = new Set<string>();
     for (const r of rows) {
       const p: Predicate = { ...r, meta: r.meta ?? {} };
+      if (LIST_PREDICATES.includes(p.id) && !p.subject_kinds.includes('list')) p.subject_kinds = [...p.subject_kinds, 'list'];
       predicates.set(p.id, p);
       p.subject_kinds.forEach((k) => kinds.add(k));
       if (p.object_kind) kinds.add(p.object_kind);

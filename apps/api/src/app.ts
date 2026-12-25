@@ -11,6 +11,7 @@ import { authenticate, unauthorized, type Principal } from './auth.js';
 import type { Config } from './config.js';
 import type { Db } from './db.js';
 import { ApiError, notFound } from './errors.js';
+import { accountRoutes } from './routes/accounts.js';
 import { adminRoutes } from './routes/admin.js';
 import { internalRoutes } from './routes/internal.js';
 import { readRoutes } from './routes/read.js';
@@ -87,6 +88,7 @@ export function createApp(deps: Deps) {
   app.route('/', internalRoutes(deps));
   app.route('/', adminRoutes(deps));
   app.route('/', vocabularyRoutes(deps));
+  app.route('/', accountRoutes(deps));
   app.route('/', workerRoutes(deps));
 
   const dir = deps.publicDir;
