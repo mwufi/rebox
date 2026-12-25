@@ -3,13 +3,12 @@
  * sessionStorage by the Review page, unless the API says wikis are public.
  */
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { ApiError, type Wiki } from '../api';
 import { relativeTime } from '../lib/format';
 import { primeCache, useApi, useAsync } from '../lib/hooks';
 import { Markdown } from '../lib/markdown';
 import { TOKEN_KEY } from '../pages/Review';
-import { Skel } from './bits';
+import { Button } from '../ui';
 
 function readToken(): string {
   try {
@@ -72,60 +71,34 @@ export function WikiSection({ id, name }: { id: string; name: string }) {
     }
   };
 
-  const action = canGenerate && (
-    <button type="button" className={`btn sm${wiki ? ' ghost' : ' primary'}`} onClick={generate} disabled={busy || needsToken} aria-busy={busy}>
-      {busy ? 'Writing…' : wiki ? (wiki.stale ? 'Update' : 'Regenerate') : 'Generate'}
-    </button>
+  const action = canGenerate && !needsToken && (
+    <Button size="sm" variant={wiki ? 'ghost' : 'default'} onClick={generate} disabled={busy} aria-busy={busy}>
+      {busy ? 'Writing…' : wiki ? (wiki.stale ? 'Update' : 'Write again') : 'Write an article'}
+    </Button>
   );
+  // Nothing to read and nothing the reader could do about it.
+  if (!wiki && !action && !error) return null;
 
   return (
-    <section className="wiki" aria-labelledby={`wiki-h-${id}`}>
-      <div className="section-head">
-        <h2 id={`wiki-h-${id}`}>Wiki</h2>
-        {wiki && <span className="count">{wiki.model}</span>}
-        <span className="aside">{action}</span>
-      </div>
-      {r.loading && !data && (
-        <div className="wiki-skel" aria-busy="true">
-          <Skel w="92%" h={14} />
-          <Skel w="84%" h={14} style={{ marginTop: 8 }} />
-          <Skel w="60%" h={14} style={{ marginTop: 8 }} />
-        </div>
-      )}
-      {r.error && !data && <p className="empty">Could not load the article: {r.error.message}</p>}
-      {busy && !wiki && <p className="wiki-note">Writing an article about {name} from the public facts…</p>}
-      {data && !wiki && !busy && (
-        <p className="wiki-note">
-          No article about {name} yet.{' '}
-          {canGenerate
-            ? needsToken
-              ? (
-                  <>
-                    Set the admin token on the <Link to="/review">Review page</Link> to generate one.
-                  </>
-                )
-              : 'Generate one from the public facts below; it cites its sources and says what Rebox doesn’t know.'
-            : ''}
-        </p>
-      )}
-      {wiki && (
-        <article className={`wiki-article fade-in${busy ? ' busy' : ''}`}>
+    <section className="wiki" aria-label="Article">
+      {wiki ? (
+        <article className={`wiki-article${busy ? ' busy' : ''}`}>
           <Markdown source={wiki.content_md} idPrefix={`wiki-${id.replace(/[^a-z0-9]/gi, '-')}`} />
           <p className="wiki-foot">
-            Generated {relativeTime(wiki.generated_at)} from public facts as of change #{wiki.input_seq}.
-            {wiki.stale && <span className="stale-chip"> Newer facts since — {canGenerate ? 'update to refresh.' : 'out of date.'}</span>}
+            Written by {wiki.model} {relativeTime(wiki.generated_at)}
+            {wiki.stale && <span className="wiki-stale">New facts since</span>}
+            {action}
           </p>
         </article>
+      ) : (
+        <p className="wiki-note">
+          {busy ? `Writing about ${name} from its facts…` : 'No article yet'}
+          {action}
+        </p>
       )}
       {error && (
         <p className="error-box" role="alert">
           {error}
-          {needsToken || /admin token/.test(error) ? (
-            <>
-              {' '}
-              <Link to="/review">Set it on the Review page</Link>.
-            </>
-          ) : null}
         </p>
       )}
     </section>

@@ -56,8 +56,8 @@ const SAMPLE_WORKER = 'sample-connector-000000';
 export const needsTemplate = async (vocab: VocabCache): Promise<boolean> => !(await vocab.get()).predicates.has('name');
 
 /**
- * Adds a template's kinds and fields. The first template of a graph also sets who can read and
- * who can write; on a graph in use those are the owner's choices and stay as they are.
+ * Adds a template's kinds and fields. The first template of a graph also sets who can write, and who
+ * can read unless the owner has said so already. On a graph in use both stay as they are.
  */
 export async function applyTemplate(deps: RouteDeps, t: Template, withSample: boolean, actor: string) {
   const { db, vocab, writer, settings } = deps;
@@ -66,7 +66,7 @@ export async function applyTemplate(deps: RouteDeps, t: Template, withSample: bo
   await db.withView(NO_VIEW, async (tx) => {
     await tx.unsafe(sql);
     await tx`insert into template (id) values (${t.id}) on conflict do nothing`;
-    if (first) await tx`update graph_setting set access = ${t.access}, writes = ${t.writes}, updated_at = now(), updated_by = ${actor}`;
+    if (first) await tx`update graph_setting set access = coalesce(access, ${t.access}), writes = ${t.writes}, updated_at = now(), updated_by = ${actor}`;
     if (withSample) {
       await tx`
         insert into worker (id, kind, source, owner, trust, layers, description)

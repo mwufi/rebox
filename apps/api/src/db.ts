@@ -44,7 +44,9 @@ export function createDb(url: string, opts: DbOptions = {}): Db {
     onnotice: () => {},
     ...(opts.onQuery ? { debug: (_conn: number, query: string, params: unknown[]) => opts.onQuery!(query, params) } : {}),
     // Date-only valid_from values must mean UTC midnight regardless of the server's TimeZone.
-    connection: { TimeZone: 'UTC', application_name: 'rebox-api' },
+    // jit off: compiling a query takes 300 ms or more here, and row security makes the estimated cost
+    // of small reads high enough to trigger it on a large graph.
+    connection: { TimeZone: 'UTC', application_name: 'rebox-api', jit: 'off' },
   });
 
   async function withView<T>(view: View, fn: (tx: Tx) => Promise<T>): Promise<T> {
