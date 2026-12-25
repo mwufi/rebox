@@ -96,13 +96,6 @@ jobs:
           case "$TAG" in *-*) flags+=(--prerelease) ;; esac
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes "${flags[@]}"
 
-  probe:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/attest@v4
-        if: false
-
   # After the release, so that trouble at GitHub's signing service cannot stop one; run it again then.
   attest:
     needs: publish
@@ -131,13 +124,13 @@ jobs:
           docker run --rm -v "$PWD:/out" "$TRIVY" image --input /out/image.tar --quiet --format spdx-json --output "/out/rebox-$APP.spdx.json"
           gh release upload "$TAG" "rebox-$APP.spdx.json" --clobber --repo "$GITHUB_REPOSITORY"
       - name: Sign where it was built
-        uses: actions/attest@v4
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-name: ${{ env.IMAGE }}-${{ matrix.app }}
           subject-digest: ${{ steps.image.outputs.digest }}
           push-to-registry: true
       - name: Sign the list
-        uses: actions/attest@v4
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-name: ${{ env.IMAGE }}-${{ matrix.app }}
           subject-digest: ${{ steps.image.outputs.digest }}
