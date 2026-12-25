@@ -4,7 +4,7 @@ import type { Cell, ColumnRef, EntityRef, Predicate, Query, QueryRow } from '../
 import type { CellType, DataColumn, DataRow, Records, TableSort } from '../ui';
 import { YEARLIKE, valueText } from './format';
 import { KEY_ATTRS, incomingLabel, labelOf } from './facts';
-import { useApi } from './hooks';
+import { onClear, useApi } from './hooks';
 import { stateToQuery, type Row } from './queryState';
 
 export interface Field {
@@ -126,6 +126,7 @@ export function reloadTables() {
   stale.times++;
   stale.listeners.forEach((l) => l());
 }
+onClear(reloadTables);
 const onStale = (listener: () => void) => {
   stale.listeners.add(listener);
   return () => void stale.listeners.delete(listener);
@@ -152,8 +153,8 @@ export function useRows(query: Query | null): Rows {
     client.query({ ...query, count: true }, { signal: ctl.signal }).then(
       (r) => {
         if (ctl.signal.aborted) return;
-        // Coming back to a table keeps the pages already read.
-        const page = hit && hit.rows.length > r.results.length ? hit : { rows: r.results, next: r.next, count: r.count };
+        // Coming back to a table keeps the pages already read, unless there is only one left.
+        const page = hit && r.next && hit.rows.length > r.results.length ? hit : { rows: r.results, next: r.next, count: r.count };
         cached.set(key, page);
         setState({ key, ...page, loading: false });
       },

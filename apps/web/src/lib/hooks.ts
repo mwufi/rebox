@@ -29,9 +29,14 @@ export function updateCache(key: string, value: unknown) {
   for (const again of [...onScreen]) again();
 }
 
+const elsewhere = new Set<() => void>();
+/** Runs `forget` on clearCache too, for answers kept outside this cache. */
+export const onClear = (forget: () => void) => void elsewhere.add(forget);
+
 /** Forgets every answer, and asks again for what is on the page. */
 export function clearCache() {
   cache.clear();
+  for (const forget of elsewhere) forget();
   for (const again of [...onScreen]) again();
 }
 
