@@ -140,6 +140,17 @@ describe('the board', () => {
     expect(within(stage('Met')).getAllByText('$12M')).toHaveLength(2);
   });
 
+  it('shows one owner’s cards, also of someone who has left', async () => {
+    const team = () => settings('team', { former_people: [{ id: 'cy', name: 'Cy Moreau', avatar: null }] });
+    const t = open('/crm/team/p/deals', { 'GET /v0/crm/team': team });
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Whose cards' }));
+    const names = (await screen.findAllByRole('option')).map((o) => o.textContent);
+    expect(names).toEqual(['Everyone’s', 'Mine', 'Ben Lindqvist', 'Cy Moreau']);
+    await userEvent.click(screen.getByRole('option', { name: 'Cy Moreau' }));
+    await waitFor(() => expect(url()).toBe('/crm/team/p/deals?owner=cy'));
+    await waitFor(() => expect(t.calls.some((c) => c.url.includes('/pipelines/deals/cards?owner=cy'))).toBe(true));
+  });
+
   it('moves a dropped card at once, and puts it back when the server refuses', async () => {
     const t = open('/crm/team/p/deals', {
       'PATCH /v0/crm/team/cards': () => new Response(JSON.stringify({ error: 'gone', message: 'That stage is gone' }), { status: 409 }),
