@@ -315,6 +315,21 @@ describe('team filters in a query', () => {
     expect(without.results.map((r: any) => r.id)).not.toContain(ids.a);
   });
 
+  it('a field or pipeline of one space is unknown in the other', async () => {
+    const mine = await ok(t.post('/v0/crm/me/fields', { kind: 'company', name: `Mine ${tag}`, type: 'number' }, ben.auth), 201);
+    await ok(q([{ crm: { space: 'me', field: mine.id, empty: true } }], { columns: [{ space: 'me', crm: mine.id }] }));
+    for (const [where, more] of [
+      [[{ crm: { field: mine.id, empty: true } }], {}],
+      [[{ crm: { space: 'me', field: score.id, empty: true } }], {}],
+      [[{ crm: { space: 'me', pipeline: pipe.id } }], {}],
+      [[], { columns: [{ crm: mine.id }] }],
+      [[], { sort: { space: 'me', crm: score.id } }],
+    ] as const) {
+      const r = await q([...where], more);
+      expect([r.status, r.body.details?.[0].message]).toEqual([400, expect.stringMatching(/^no such (field|pipeline)$/)]);
+    }
+  });
+
   it('returns team columns and sorts by them', async () => {
     const columns = [{ predicate: 'headcount' }, { crm: score.id }, { crm: 'owner' }, { crm: 'pipelines' }, { crm: 'last_touch' }];
     const r = await ok(q([], { columns, sort: { crm: score.id, order: 'desc' } }));
