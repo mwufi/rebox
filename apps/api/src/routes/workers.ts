@@ -182,7 +182,7 @@ function checkActsFor(p: Principal, worker: { id: string; owner: string }) {
   if (p.role === 'worker' && p.workerId !== worker.id) throw forbidden(`this token may only act as worker ${p.workerId}`);
 }
 
-/** Visible-layer filter for change rows (no RLS on `change`). */
+/** Visible-layer filter for change rows: leaves out merges and splits, which name no layer. */
 const visibleChange = (tx: Tx, alias = 'ch') => tx`${tx(alias)}.layer_id = any(rebox_visible())`;
 
 /** Workers with any public or visible layer (private-only workers stay hidden from others). */

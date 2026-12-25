@@ -8,7 +8,9 @@ all access goes through ``Db.view()``::
 
 The worker never writes graph tables directly (that is the claims writer's job); it reads
 claims/entities and writes the operational tables (job, connector_state, raw_record,
-resolution_log, review_item), which have no RLS.
+resolution_log, review_item). Their rows carry the private layer the view can see, or 'public'
+(CONTRACTS §2, "Working tables"), so a connector for a private layer must open its view with
+``also=(layer,)``.
 """
 
 from __future__ import annotations

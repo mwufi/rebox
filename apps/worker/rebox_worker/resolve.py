@@ -307,7 +307,7 @@ class Resolver:
 
     def commit(self, res: Resolution) -> None:
         """Persist resolution_log rows and (de-duplicated) open review items."""
-        with self.db.view() as conn:
+        with self.db.view(also=self.also_visible) as conn:
             if res.logs:
                 with conn.cursor() as cur:
                     cur.executemany(
@@ -336,6 +336,7 @@ class Resolver:
                        select %(kind)s, %(ids)s::text[], %(reason)s, %(evidence)s
                        where not exists (select 1 from review_item
                                           where (status = 'open' or %(once)s) and kind = %(kind)s
+                                            and layer_id = rebox_work_layer()
                                             and entity_ids = %(ids)s::text[])""",
                     {
                         "kind": rv.kind,

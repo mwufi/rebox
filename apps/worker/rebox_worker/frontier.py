@@ -6,8 +6,8 @@ queries) that surfaced the row and ``score`` is its size, so an X account follow
 seed accounts scores 3. ``depth`` keeps the smallest depth seen. ``status`` is never moved
 backwards by an upsert (a crawled account stays ``fetched``).
 
-The worker reaches the table through its own pool as ``rebox_app`` (``ctx.db.view()``); the
-table has no RLS.
+The worker reaches the table through its own pool as ``rebox_app`` (``ctx.db.view()``). Rows
+belong to the layer the view was opened for (``layer_id``, CONTRACTS §2 "Working tables").
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ select %(source)s, i.key, i.kind, i.label,
        case when i.status = 'fetched' then now() end
   from jsonb_to_recordset(%(items)s) as i(key text, kind text, label text, depth int,
                                           by text[], status text, payload jsonb)
-on conflict (source, key) do update set
+on conflict (layer_id, source, key) do update set
   kind          = excluded.kind,
   label         = coalesce(excluded.label, f.label),
   depth         = least(f.depth, excluded.depth),

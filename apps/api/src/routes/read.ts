@@ -158,7 +158,7 @@ export function readRoutes(deps: Deps) {
     const limit = intParam(c.req.query('limit'), 'limit', 500, 1000);
     const v = await view(c.get('principal'));
     const body = await db.withView(v, async (tx) => {
-      // The change table has no RLS; show only rows for layers this viewer can see (merge/split
+      // Row security applies too; show only rows for layers this viewer can see (merge/split
       // rows carry no layer and are public).
       const rows = await tx<
         { seq: string; op: string; layer_id: string | null; subject: string | null; predicate: string | null; object_id: string | null; at: Date }[]
