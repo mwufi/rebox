@@ -70,7 +70,7 @@ function open(path: string, routes: Mocks = {}, role: Role = 'editor') {
   });
   render(
     <ServerProvider serverKey={HOME} client={createClient({ fetch: m.fetch })}>
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }} initialEntries={[path]}>
+      <MemoryRouter initialEntries={[path]}>
         <nav aria-label="Main">
           <CrmNav />
         </nav>

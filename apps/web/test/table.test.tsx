@@ -26,7 +26,7 @@ function open(path: string, answer: (q: Query) => unknown) {
   const m = mockFetch({ 'GET /v0/predicates': () => PREDICATES, 'POST /v0/query': (b) => answer(b as Query) });
   render(
     <ApiContext.Provider value={createClient({ fetch: m.fetch })}>
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }} initialEntries={[path]}>
+      <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/query" element={<QueryRedirect />} />
           <Route path="/t/:kind" element={<TablePage />} />
@@ -178,7 +178,7 @@ describe('DataTable', () => {
   const rows: DataRow[] = [1, 2, 3, 4].map((n) => ({ id: `c${n}`, entity: ref(`rbx:company:c${n}`, `Company ${n}`), values: { note: `note ${n}`, stage: 'new', done: false } }));
   const show = (props: Partial<Parameters<typeof DataTable>[0]> = {}) =>
     render(
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <DataTable label="Companies" rows={rows} columns={columns} hrefOf={(r) => `/e/${r.id}`} {...props} />
         <Where />
         <Toaster />

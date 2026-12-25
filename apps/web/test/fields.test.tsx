@@ -68,7 +68,7 @@ describe('Settings, Kinds and fields', () => {
     });
     render(
       <ServerProvider serverKey={HOME} client={createClient({ fetch: m.fetch })}>
-        <MemoryRouter initialEntries={['/settings/fields']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <MemoryRouter initialEntries={['/settings/fields']}>
           <AppRoutes />
         </MemoryRouter>
       </ServerProvider>,

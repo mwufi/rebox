@@ -105,7 +105,7 @@ function renderEntity(path: string, routes: Parameters<typeof mockFetch>[0]) {
   const client = createClient({ fetch: m.fetch });
   render(
     <ApiContext.Provider value={client}>
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }} initialEntries={[path]}>
+      <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/e/:id" element={<EntityPage />} />
         </Routes>

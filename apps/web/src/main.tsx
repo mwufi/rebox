@@ -36,7 +36,7 @@ await returnFromProvider();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ServerProvider serverKey={here.key}>
-      <BrowserRouter basename={here.basename} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <BrowserRouter basename={here.basename}>
         <AppRoutes />
       </BrowserRouter>
     </ServerProvider>

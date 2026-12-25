@@ -28,7 +28,7 @@ it('runs an example on an entry of this graph and shows the answer', async () =>
   });
   render(
     <ApiContext.Provider value={createClient({ fetch: m.fetch })}>
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <ApiPage />
       </MemoryRouter>
     </ApiContext.Provider>,
@@ -51,7 +51,7 @@ it('takes its example from a kind the graph has', async () => {
   });
   render(
     <ServerProvider serverKey={HOME} client={createClient({ fetch: m.fetch })}>
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <ApiPage />
       </MemoryRouter>
     </ServerProvider>,

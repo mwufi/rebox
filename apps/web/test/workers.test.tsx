@@ -53,7 +53,7 @@ function renderAt(path: string, extra: Parameters<typeof mockFetch>[0] = {}) {
   });
   render(
     <ApiContext.Provider value={createClient({ fetch: m.fetch })}>
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }} initialEntries={[path]}>
+      <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/workers" element={<WorkersPage />} />
           <Route path="/workers/:id" element={<WorkerPage />} />
@@ -140,7 +140,7 @@ describe('looking after bots', () => {
     });
     render(
       <ServerProvider serverKey={HOME} client={createClient({ fetch: m.fetch })}>
-        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }} initialEntries={[path]}>
+        <MemoryRouter initialEntries={[path]}>
           <Routes>
             <Route path="/workers" element={<WorkersPage />} />
             <Route path="/workers/:id" element={<WorkerPage />} />

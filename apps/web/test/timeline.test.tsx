@@ -59,7 +59,7 @@ function renderEntity(routes: Parameters<typeof mockFetch>[0], role: 'user' | 'a
   const m = mockFetch({ 'GET /v0/server': () => ({ rebox: 'v0', name: 'R', description: null, access: 'public', kinds: [], you: { role, can_read: true } }), 'GET /v0/predicates': () => PREDICATES, 'GET /v0/entities/rbx%3Aperson%3Aodile': () => ODILE, ...routes });
   render(
     <ServerProvider serverKey={HOME} client={createClient({ fetch: m.fetch })}>
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }} initialEntries={['/e/rbx%3Aperson%3Aodile']}>
+      <MemoryRouter initialEntries={['/e/rbx%3Aperson%3Aodile']}>
         <Routes>
           <Route path="/e/:id" element={<EntityPage />} />
         </Routes>
@@ -167,7 +167,7 @@ describe('EntityPage timeline and wiki', () => {
     });
     render(
       <ApiContext.Provider value={createClient({ fetch: m.fetch })}>
-        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }} initialEntries={['/e/rbx%3Aperson%3Aodile']}>
+        <MemoryRouter initialEntries={['/e/rbx%3Aperson%3Aodile']}>
           <Routes>
             <Route path="/e/:id" element={<EntityPage />} />
           </Routes>
@@ -225,7 +225,7 @@ describe('clustered milestones (S18)', () => {
   it('a cluster names every report in its source panel; a single one links its title', async () => {
     const user = userEvent.setup();
     render(
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <TimelineView data={{ events: [CLUSTER, SINGLE, LEGACY], next: null }} />
       </MemoryRouter>,
     );

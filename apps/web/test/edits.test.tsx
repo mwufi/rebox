@@ -31,7 +31,7 @@ function show(you: ServerCard['you'], ui: ReactNode, routes: Parameters<typeof m
   });
   render(
     <ServerProvider serverKey={HOME} client={createClient({ fetch: m.fetch })}>
-      <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>{ui}</MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>
       <Toaster />
     </ServerProvider>,
   );
