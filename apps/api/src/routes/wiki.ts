@@ -1,11 +1,11 @@
 /**
  * GET/POST /v0/entities/:id/wiki (CONTRACTS §14).
  * GET: the cached article (+ `stale`) or 404. POST: generates (or regenerates when stale, or
- * with `?force=true`); admin token required unless WIKI_PUBLIC=true; rate-limited (429).
+ * with `?force=true`); an editor or the admin token unless WIKI_PUBLIC=true; rate-limited (429).
  */
 import { Hono } from 'hono';
 import type { AppEnv, Deps } from '../app.js';
-import { forbidden, requireRole } from '../auth.js';
+import { actorId, forbidden, requireCan } from '../auth.js';
 import { ApiError, notFound } from '../errors.js';
 import { createLimiter, createWikiService, RateLimited, type Wiki } from '../wiki/service.js';
 
@@ -57,13 +57,13 @@ export function wikiRoutes(deps: Deps) {
 
   app.post('/v0/entities/:id/wiki', async (c) => {
     const p = c.get('principal');
-    if (!settings.public) requireRole(p, 'admin');
+    if (!settings.public && p.role !== 'admin') requireCan(p, 'team');
     else if (p.role === 'ingest') throw forbidden('use the admin token or no token');
     if (!service) throw new ApiError(503, 'unavailable', 'wiki generation is disabled (no ANTHROPIC_API_KEY)');
     const id = c.req.param('id');
     const force = c.req.query('force') === 'true';
     try {
-      const w = await service.generate(id, { force, by: p.role === 'admin' ? 'api:admin' : 'api:public' });
+      const w = await service.generate(id, { force, by: p.role === 'admin' || p.role === 'user' ? `api:${actorId(p)}` : 'api:public' });
       if (w === 'missing') throw notFound(`entity ${id} not found`);
       return c.json(body(w, gen));
     } catch (err) {

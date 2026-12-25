@@ -2,7 +2,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, Deps } from '../app.js';
-import { requireRole } from '../auth.js';
+import { requireCan } from '../auth.js';
 import { NO_VIEW } from '../db.js';
 import { badRequest, conflict, validation, type ErrorDetail } from '../errors.js';
 import { isNormalizerName } from '../normalize.js';
@@ -61,7 +61,7 @@ export function vocabularyRoutes(deps: Deps) {
   const app = new Hono<AppEnv>();
 
   app.post('/v0/admin/predicates', async (c) => {
-    requireRole(c.get('principal'), 'admin');
+    requireCan(c.get('principal'), 'vocabulary');
     const items = parseBody(
       await c.req.json().catch(() => {
         throw badRequest('body must be JSON');

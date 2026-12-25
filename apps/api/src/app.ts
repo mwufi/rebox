@@ -16,10 +16,12 @@ import { adminRoutes } from './routes/admin.js';
 import { internalRoutes } from './routes/internal.js';
 import { readRoutes } from './routes/read.js';
 import { PROOF_PATH, SERVER_PATH, serverRoutes } from './routes/server.js';
+import { settingsRoutes } from './routes/settings.js';
 import { timelineRoutes } from './routes/timeline.js';
 import { vocabularyRoutes } from './routes/vocabulary.js';
 import { wikiRoutes } from './routes/wiki.js';
 import { workerRoutes } from './routes/workers.js';
+import { createSettings, type SettingsCache } from './settings.js';
 import type { VocabCache } from './vocab.js';
 import type { WikiSettings } from './wiki/model.js';
 import type { Writer } from './writer.js';
@@ -36,12 +38,18 @@ export interface Deps {
   wiki?: WikiSettings;
 }
 
+/** Deps plus what createApp makes from them. */
+export interface RouteDeps extends Deps {
+  settings: SettingsCache;
+}
+
 export type AppEnv = { Variables: RequestIdVariables & { principal: Principal } };
 
 const API_PREFIXES = ['/v0', '/internal', '/health'];
 const isApiPath = (path: string) => API_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
 
-export function createApp(deps: Deps) {
+export function createApp(given: Deps) {
+  const deps: RouteDeps = { ...given, settings: createSettings(given.db, given.config) };
   const log = deps.log ?? ((line) => process.stdout.write(`${JSON.stringify(line)}\n`));
   const app = new Hono<AppEnv>();
 
@@ -72,7 +80,7 @@ export function createApp(deps: Deps) {
       );
       c.set('principal', principal);
       const open = c.req.path === '/health' || c.req.path === SERVER_PATH || c.req.path === PROOF_PATH;
-      if (deps.config.access === 'private' && principal.role === 'anonymous' && !open) throw unauthorized();
+      if (principal.role === 'anonymous' && !open && (await deps.settings.get()).access === 'private') throw unauthorized();
     }
     await next();
   });
@@ -82,6 +90,7 @@ export function createApp(deps: Deps) {
     return c.json({ ok, db: ok }, ok ? 200 : 503);
   });
   app.route('/', serverRoutes(deps));
+  app.route('/', settingsRoutes(deps));
   app.route('/', readRoutes(deps));
   app.route('/', timelineRoutes(deps));
   app.route('/', wikiRoutes({ ...deps, log }));
