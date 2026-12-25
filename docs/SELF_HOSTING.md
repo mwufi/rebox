@@ -46,7 +46,7 @@ For a fan site, a reading group or a map of a local scene, run by one person on 
 
 1. Install it with an address: `./rebox up --name "Gothic novels" --domain novels.example.org`.
 2. Open the setup link, enter your name and choose **Everyone** under who can read it. Then pick the template and press **Start**.
-3. Let people in. Under **Settings → People**, **Invite people** makes a link you can post in a chat. To let strangers join by themselves, turn on a [way to sign in](SIGN_IN.md) and set **Who can join** to anyone who signs in.
+3. Let people in. Under **Settings → People**, **Invite** makes a link you can post in a chat. To let strangers join by themselves, turn on a [way to sign in](SIGN_IN.md) and set **Who can join** to anyone who signs in.
 4. Under **Settings → Graph**, add a contact address for corrections and removals, and the licence of the data. **Changes by members** says what happens when a member edits: with the books and blank templates it goes to a steward first, and with the people template it is not taken until you change this. Make the people you trust to check changes stewards.
 5. Set up [alerts](#alerts), and copy the [backups](#backups) to another machine.
 
