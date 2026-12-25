@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { Client } from '../api';
 import { CopyButton } from '../components/bits';
 import { useApi, useAsync, useTitle } from '../lib/hooks';
-import { useKinds } from '../lib/session';
+import { useKinds, useSession } from '../lib/session';
 import { Button, PageHeader } from '../ui';
 
 /** An entry and a kind of this graph, so the examples find something. */
@@ -165,8 +165,10 @@ function Row({ e, x, origin }: { e: Endpoint; x: Example; origin: string }) {
 export function ApiPage() {
   useTitle('API');
   const client = useApi();
-  const kind = useKinds(['company', 'person'])[0] ?? 'company';
-  const first = useAsync(`api-example:${kind}`, (signal) => client.query({ find: kind, where: [], limit: 1 }, { signal })).data?.results[0];
+  const { loading } = useSession();
+  const [own] = useKinds(['company', 'person']);
+  const kind = own ?? 'company';
+  const first = useAsync(own && !loading ? `api-example:${kind}` : null, (signal) => client.query({ find: kind, where: [], limit: 1 }, { signal })).data?.results[0];
   const x: Example = { kind, id: first?.id ?? `rbx:${kind}:example`, word: first?.name?.split(/\s+/)[0] ?? 'example' };
   return (
     <div className="api-page">
