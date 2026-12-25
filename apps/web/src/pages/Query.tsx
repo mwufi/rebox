@@ -6,6 +6,7 @@ import { CopyButton, EntityLink, Icon, KindTag, SkelRows } from '../components/b
 import { EntityPicker } from '../components/EntityPicker';
 import { KINDS, kindLabel } from '../lib/format';
 import { useApi, useAsync, usePredicates, useTitle } from '../lib/hooks';
+import { useKinds } from '../lib/session';
 import {
   ATTR_OPS,
   attrPredicatesFor,
@@ -165,7 +166,8 @@ function Results({ data, loading, error, onMore, moreLoading }: { data?: QueryRe
 export function QueryPage() {
   useTitle('Query');
   const [params, setParams] = useSearchParams();
-  const state = useMemo(() => paramsToState(params), [params]);
+  const kinds = useKinds(KINDS);
+  const state = useMemo(() => paramsToState(params, kinds.includes('person') ? 'person' : kinds[0]), [params, kinds]);
   const preds = usePredicates();
   const client = useApi();
 
@@ -196,7 +198,7 @@ export function QueryPage() {
 
   const incomplete = state.rows.filter((x) => !rowComplete(x)).length;
   const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
-  const curl = `curl -s ${typeof window !== 'undefined' ? window.location.origin : ''}/v0/query \\\n  -H 'content-type: application/json' \\\n  -d '${JSON.stringify(body)}'`;
+  const curl = `curl -s ${client.base || (typeof window !== 'undefined' ? window.location.origin : '')}/v0/query \\\n  -H 'content-type: application/json' \\\n  -d '${JSON.stringify(body)}'`;
 
   return (
     <div className="wrap">
@@ -220,7 +222,7 @@ export function QueryPage() {
               value={state.find}
               onChange={(e) => setState({ find: e.target.value, rows: state.rows.filter((x) => x.type === 'name') })}
             >
-              {KINDS.map((k) => (
+              {(kinds.includes(state.find) ? kinds : [state.find, ...kinds]).map((k) => (
                 <option key={k} value={k}>
                   {kindLabel(k)}
                 </option>

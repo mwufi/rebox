@@ -253,6 +253,25 @@ export class ApiError extends Error {
 export interface ClientOptions {
   base?: string;
   fetch?: typeof fetch;
+  /** Sent as the Bearer token on every call that does not bring its own. */
+  token?: string;
+}
+
+/** GET /v0/server (CONTRACTS §15). */
+export interface ServerCard {
+  rebox: string;
+  name: string;
+  description: string | null;
+  access: 'public' | 'private';
+  kinds: string[];
+  you: {
+    role: 'anonymous' | 'ingest' | 'admin' | 'worker' | 'user';
+    can_read: boolean;
+    id?: string;
+    name?: string | null;
+    layers?: string[];
+    local_ids?: string;
+  };
 }
 
 const enc = encodeURIComponent;
@@ -271,7 +290,8 @@ export function createClient(opts: ClientOptions = {}) {
   async function call<T>(method: 'GET' | 'POST', path: string, init: { body?: unknown; token?: string; signal?: AbortSignal } = {}): Promise<T> {
     const headers: Record<string, string> = { accept: 'application/json' };
     if (init.body !== undefined) headers['content-type'] = 'application/json';
-    if (init.token) headers.authorization = `Bearer ${init.token}`;
+    const token = init.token || opts.token;
+    if (token) headers.authorization = `Bearer ${token}`;
     const res = await f(`${base}${path}`, {
       method,
       headers,
@@ -292,6 +312,8 @@ export function createClient(opts: ClientOptions = {}) {
   type Sig = { signal?: AbortSignal };
 
   return {
+    base,
+    server: (o: Sig = {}) => call<ServerCard>('GET', '/v0/server', o),
     health: (o: Sig = {}) => call<{ ok: boolean; db: boolean }>('GET', '/health', o),
     stats: (o: Sig = {}) => call<Stats>('GET', '/v0/stats', o),
     predicates: (o: Sig = {}) => call<Predicate[]>('GET', '/v0/predicates', o),

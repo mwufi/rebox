@@ -7,6 +7,7 @@ import { WikiSection } from '../components/Wiki';
 import { compareEdges, edgeTotal, groupFacts, sourcesOf, type FactGroup, type PredicateIndex } from '../lib/facts';
 import { avatarOf, displayName, edgeProps, factWhen, handleOf, hrefFor, plural, sourceCode, sourceHue, valueText } from '../lib/format';
 import { primeCache, useApi, useAsync, usePredicates, useTitle } from '../lib/hooks';
+import { useLook } from '../lib/session';
 import { NotFound } from './NotFound';
 
 const EDGE_PREVIEW = 8;
@@ -233,6 +234,7 @@ function Provenance({ view }: { view: EntityView }) {
 }
 
 export function EntityBody({ view, preds }: { view: EntityView; preds: PredicateIndex }) {
+  const client = useApi();
   const g = groupFacts(view, preds);
   const attributes = g.attributes.filter((x) => !TIMELINE_ONLY.has(x.predicate));
   const milestones = [...g.key, ...g.attributes].find((x) => x.predicate === 'milestone');
@@ -269,7 +271,7 @@ export function EntityBody({ view, preds }: { view: EntityView; preds: Predicate
           <Link to={graphPath(view.id)} className="btn">
             <Icon name="graph" /> Neighborhood graph
           </Link>
-          <a className="btn ghost" href={`/v0/entities/${encodeURIComponent(view.id)}`} target="_blank" rel="noreferrer">
+          <a className="btn ghost" href={`${client.base}/v0/entities/${encodeURIComponent(view.id)}`} target="_blank" rel="noreferrer">
             JSON <Icon name="ext" size={12} />
           </a>
         </div>
@@ -361,6 +363,7 @@ function TimelineSection({ id }: { id: string }) {
 
 /** A static radial thumbnail of the 1-hop neighborhood (no simulation). */
 function MiniGraph({ view }: { view: EntityView }) {
+  const look = useLook();
   const others = [
     ...view.facts.filter((f) => f.object).map((f) => f.object!),
     ...view.incoming.map((f) => f.subject),
@@ -380,11 +383,11 @@ function MiniGraph({ view }: { view: EntityView }) {
         return (
           <g key={o.id}>
             <line x1={cx} y1={cy} x2={x} y2={y} stroke="var(--rule)" />
-            <circle cx={x} cy={y} r={4.5} fill={`var(--k-${['person', 'company', 'launch', 'event', 'place'].includes(o.kind) ? o.kind : 'other'})`} />
+            <circle cx={x} cy={y} r={4.5} fill={`var(--k-${look(o.kind)})`} />
           </g>
         );
       })}
-      <circle cx={cx} cy={cy} r={8} fill={`var(--k-${view.kind})`} stroke="var(--ink)" strokeWidth={1.5} />
+      <circle cx={cx} cy={cy} r={8} fill={`var(--k-${look(view.kind)})`} stroke="var(--ink)" strokeWidth={1.5} />
     </svg>
   );
 }

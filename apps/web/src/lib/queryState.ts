@@ -68,8 +68,8 @@ export function stateToParams(s: BuilderState): URLSearchParams {
   return p;
 }
 
-export function paramsToState(p: URLSearchParams): BuilderState {
-  const find = p.get('find') || DEFAULT_STATE.find;
+export function paramsToState(p: URLSearchParams, fallbackFind = DEFAULT_STATE.find): BuilderState {
+  const find = p.get('find') || fallbackFind;
   const rows = p.getAll('w').flatMap((w) => {
     const r = decodeRow(w);
     return r ? [r] : [];

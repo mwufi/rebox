@@ -229,6 +229,7 @@ const PATHS: Record<string, ReactNode> = {
   x: <path d="m4 4 8 8M12 4l-8 8" />,
   ext: <path d="M6 3H3v10h10v-3M9 3h4v4M13 3 7 9" />,
   list: <path d="M3 4h10M3 8h10M3 12h10" />,
+  chevron: <path d="m4 6 4 4 4-4" />,
 };
 
 export function Icon({ name, size = 14 }: { name: keyof typeof PATHS | string; size?: number }) {

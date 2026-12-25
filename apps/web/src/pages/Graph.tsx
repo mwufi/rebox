@@ -8,10 +8,10 @@ import { HANDLE_LABEL, avatarOf, displayName, handleOf, kindLabel, plural } from
 import { HOP2_MAX_DEGREE, buildGraph, degreeOf, edgesOf, type GLink, type GNode, type Graph } from '../lib/graph';
 import { useApi, useAsync, useTitle } from '../lib/hooks';
 import { labelOf } from '../lib/facts';
+import { useLook } from '../lib/session';
 
 type SimLink = SimulationLinkDatum<GNode> & GLink;
 
-const KIND_SET = new Set(['person', 'company', 'launch', 'event', 'place']);
 
 /** Runs the simulation to rest up front, so the drawing appears settled (no jitter, no shift). */
 function layout(graph: Graph, w: number, h: number): { nodes: GNode[]; links: SimLink[] } {
@@ -50,10 +50,10 @@ function layout(graph: Graph, w: number, h: number): { nodes: GNode[]; links: Si
   return { nodes, links };
 }
 
-function NodeShape({ n }: { n: GNode }) {
+function NodeShape({ n, look }: { n: GNode; look: string }) {
   const r = n.hop === 0 ? 13 : n.hop === 1 ? 7.5 : 5;
   if (n.more) return <circle r={15} />;
-  switch (n.kind) {
+  switch (look) {
     case 'company':
       return <rect x={-r} y={-r} width={r * 2} height={r * 2} rx={1.5} />;
     case 'launch':
@@ -98,6 +98,7 @@ async function fetchSecondHop(client: ReturnType<typeof useApi>, ids: string[], 
 }
 
 export default function GraphPage() {
+  const look = useLook();
   const { id = '' } = useParams();
   const [params, setParams] = useSearchParams();
   const hops = params.get('hops') === '2' ? 2 : 1;
@@ -289,7 +290,7 @@ export default function GraphPage() {
                 })}
             <g>
               {laid.nodes.map((n) => {
-                const kind = n.more ? 'more' : KIND_SET.has(n.kind) ? n.kind : 'other';
+                const kind = n.more ? 'more' : look(n.kind);
                 const handle = n.more ? null : handleOf(n);
                 const label = n.more ? `+${n.more.count}` : handle ? `@${displayName(n).replace(/^@/, '')}` : displayName(n);
                 const short = label.length > 26 ? `${label.slice(0, 25)}…` : label;
@@ -314,7 +315,7 @@ export default function GraphPage() {
                     onFocus={() => setHover(n.id)}
                     onBlur={() => setHover(null)}
                   >
-                    <NodeShape n={n} />
+                    <NodeShape n={n} look={kind} />
                     {!n.more && avatarOf(n) && <NodeAvatar n={n} />}
                     {n.more ? (
                       <text textAnchor="middle" dy="3.5">
