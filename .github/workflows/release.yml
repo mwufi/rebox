@@ -39,6 +39,11 @@ jobs:
     if: github.event_name != 'pull_request'
     uses: ./.github/workflows/ci.yml
 
+  scan:
+    needs: version
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/scan.yml
+
   images:
     needs: version
     strategy:
@@ -71,7 +76,7 @@ jobs:
   # Last, so that ./rebox upgrade never sees a version whose images are missing.
   publish:
     if: github.event_name != 'pull_request'
-    needs: [checks, images]
+    needs: [checks, scan, images]
     runs-on: ubuntu-latest
     permissions:
       contents: write
