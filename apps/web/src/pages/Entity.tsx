@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ApiError, isRedirect, type EntityView } from '../api';
 import { Skel, SkelRows } from '../components/bits';
 import { EdgeGroup, TiedList } from '../components/Connections';
+import { AddButton } from '../components/Editing';
 import { EntryHeader } from '../components/EntryHeader';
 import { FactList } from '../components/Facts';
 import { MiniGraph } from '../components/MiniGraph';
@@ -31,17 +32,16 @@ export function EntityBody({ view, preds }: { view: EntityView; preds: Predicate
         <div className="entry-main">
           <WikiSection id={view.id} name={displayName(view)} />
           {linkSections(g, preds).map((s) =>
-            'tied' in s ? <TiedList key={s.tied.kind} group={s.tied} /> : <EdgeGroup key={`${s.side}:${s.group.predicate}`} group={s.group} side={s.side} entityId={view.id} preds={preds} />,
+            'tied' in s ? <TiedList key={s.tied.kind} group={s.tied} /> : <EdgeGroup key={`${s.side}:${s.group.predicate}`} group={s.group} side={s.side} entityId={view.id} entity={view} preds={preds} />,
           )}
           <TimelineSection id={view.id} />
         </div>
         <aside className="entry-side">
           <CrmEntryPanel entity={{ id: view.id, kind: view.kind, name: view.name }} />
-          {fields.length > 0 && (
-            <section aria-label="Facts">
-              <FactList groups={fields} />
-            </section>
-          )}
+          <section aria-label="Facts">
+            {fields.length > 0 && <FactList groups={fields} />}
+            <AddButton entity={view} />
+          </section>
           <MiniGraph view={view} />
           <p className="entry-note">
             {plural(g.total + 1, 'fact')} from {sources.join(', ')}

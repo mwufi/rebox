@@ -2,6 +2,7 @@
 import type { Fact } from '../api';
 import type { FactGroup } from '../lib/facts';
 import { YEARLIKE, hrefFor, valueText } from '../lib/format';
+import { EditButton } from './Editing';
 import { SourceButton } from './Source';
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -42,6 +43,7 @@ export function FactList({ groups }: { groups: FactGroup[] }) {
           {g.facts.map((f) => (
             <dd key={`${f.layer}|${attrText(f.value)}`}>
               <Value fact={f} />
+              <EditButton fact={f} />
               <SourceButton fact={f} />
             </dd>
           ))}

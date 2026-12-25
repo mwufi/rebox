@@ -7,7 +7,7 @@ import { MissedShelves } from '../components/Notices';
 import { SkelRows, entityPath } from '../components/bits';
 import { NewList } from '../components/SaveToList';
 import { downloadCsv, toCsv } from '../lib/csv';
-import { avatarOf, displayName, kindLabel, plural } from '../lib/format';
+import { avatarOf, displayName, kindLabel, plural, titled } from '../lib/format';
 import { useApi, useTitle } from '../lib/hooks';
 import { createList, deleteList, removeItem, useLists, type ListItem, type MyList, type Shelf } from '../lib/lists';
 import { encodeRow } from '../lib/queryState';
@@ -16,7 +16,6 @@ import { useSession } from '../lib/session';
 import { checkServer } from '../lib/trust';
 import { Avatar, Button, ButtonLink, DataTable, Dialog, EmptyState, IconButton, Menu, PageHeader, Popover, cellText, toast, type DataColumn, type DataRow } from '../ui';
 
-const titled = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const keyOf = (i: Pick<ListItem, 'server' | 'id'>) => `${i.server}|${i.id}`;
 const listPath = (l: MyList) => `/lists/${encodeURIComponent(l.id)}`;
 const CHUNK = 100;

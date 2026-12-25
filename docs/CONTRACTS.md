@@ -460,7 +460,7 @@ Private working notes on top of the graph: owners, custom fields, pipelines, not
 - Names, domains, links and other facts are ordinary claims in that layer, so they appear on entity pages, in search and in queries for the people who may read it. What a team keeps *about* an entity is in the `crm_*` tables: predicates are readable by everyone, so a team's field names could not be predicates.
 - Every `crm_*` table has `layer_id` and the row-level security of `claim`. Ids are random and say nothing about other spaces.
 - Working in Team, the caller's own `user/*` layers are out of sight, so nothing personal can end up in a row the team reads.
-- An entry is found by its identity keys (domain, LinkedIn, X, ...) among everything the space can see. Only when nothing matches does the space mint a `local:` id, derived from the strongest key, so two people adding one company at once make one entry. A name alone never merges anything by itself.
+- An entry is found by its identity keys (domain, LinkedIn, X, ...) among everything the space can see. Only when nothing matches does the space mint a `local:` id, derived from the strongest key, the space and a secret of the server: two people adding one company at once make one entry, and nobody outside the space can work out its id. A name alone never merges anything by itself.
 - When a public entity later appears with the same key, the space's own entity gets `merged_into` and the space's rows move to the public one. This happens on reads, at most once a minute per space. Nobody outside the space can see that it did.
 - `entity_id` has no foreign key. If a public entity disappears, the notes stay, with `crm_record.label` as the last known name. A takedown on request (§20) removes them too, and an import leaves out rows about anything taken down.
 - Editors write entries, cards, notes, tasks, ties and imports. Stewards also change fields, pipelines, templates and currency, other people's notes, and undo other people's imports. In `me` the caller may do everything.
@@ -498,13 +498,14 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 
 - `mapping` has one item per column, or null to leave it out: `{to: name}`, `first_name`, `last_name`, `{to: fact, predicate}`, `{to: field, field}`, `{to: new_field, name, type}`, `owner`, `stage`, `value`, `note`, `{to: link, predicate, by: "name" or an identity predicate}`, `{to: link_prop, predicate, prop}`.
 - `options`: `overwrite` (default false: only empty values are filled), `match_names` (default false: an exact, unique name is a suggestion, not a match), `date_order` (`mdy` or `dmy`).
+- The names of entries, fields, options, pipelines and stages are one line: a line break or control character in one becomes a space.
 - A CSV cell that a spreadsheet would run as a formula is exported with a leading `'`, which an import takes off again.
 
 **In `POST /v0/query`** (§6), so team knowledge and facts combine in one question. `space` is `team` unless given.
 
 - Filters: `{"crm": {"tracked": bool}}`, `{"crm": {"pipeline", "stages?", "not?"}}`, `{"crm": {"owner": id or null}}`, `{"crm": {"touched_since": date, "not?"}}`, `{"crm": {"field", one or more of "in": [..], "gte", "lte", "contains", "empty": bool}}`. "On the pipeline" is true if any card is.
 - Columns: `{"crm": "owner" | "last_touch" | "pipelines" | <field id>}`; the cell's key is `crm:<name>`. A field that holds an entry has it as `entity`. `sort` takes the same, with `order`.
-- A field or pipeline the caller cannot see is a 400, "no such field".
+- A field or pipeline that the caller cannot see, or that belongs to another space than `space` names, is a 400, "no such field".
 
 ## 50. Starter templates (migration 0051)
 

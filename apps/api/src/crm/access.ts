@@ -2,6 +2,7 @@
 import { can, forbidden, localIdPrefix, readView, requireCan, requireRole, TEAM_ID_PREFIX, type Principal } from '../auth.js';
 import type { Db, View } from '../db.js';
 import { notFound } from '../errors.js';
+import type { Identity } from '../identity.js';
 import type { AccountActor } from '../writer.js';
 
 export type SpaceId = 'team' | 'me';
@@ -16,6 +17,8 @@ export interface Space {
   view: View;
   /** What every id created in this space starts with, after `local:<kind>:`. */
   idPrefix: string;
+  /** Turns what an entry is known by into its id; nobody outside the space can work it out. */
+  digest(seed: string): string;
   actor: AccountActor;
 }
 
@@ -28,7 +31,7 @@ export interface Person {
 export const TEAM_LAYER = 'firm/crm';
 export const ownLayer = (account: string) => `user/${account}/crm`;
 
-export async function openSpace(db: Db, p: Principal, id: string): Promise<Space> {
+export async function openSpace(db: Db, identity: () => Promise<Identity>, p: Principal, id: string): Promise<Space> {
   if (id !== 'team' && id !== 'me') throw notFound('no such space');
   const team = id === 'team';
   if (team) requireCan(p, 'team');
@@ -39,6 +42,7 @@ export async function openSpace(db: Db, p: Principal, id: string): Promise<Space
   // be found by its domain and end up, name and all, in rows the whole team reads.
   const readable = (await readView(db, p)).visible.filter((l) => !team || l.startsWith('public/') || l.startsWith('firm/'));
   const visible = [...new Set([...readable, layer])];
+  const me = await identity();
   return {
     id,
     layer,
@@ -46,6 +50,8 @@ export async function openSpace(db: Db, p: Principal, id: string): Promise<Space
     canManage: !team || can(p, 'closed').review,
     view: { visible, writable: [layer] },
     idPrefix: team ? TEAM_ID_PREFIX : localIdPrefix(account),
+    // With the layer in it, the same company in someone else's space says nothing about its id here.
+    digest: (seed) => me.digest(`${layer}\n${seed}`),
     actor: { kind: 'user', userId: account, team, visible },
   };
 }

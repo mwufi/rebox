@@ -116,10 +116,6 @@
   color: var(--ink-2);
 }
 
-.server-gate .sign-in {
-  width: min(320px, 100%);
-}
-
 .settings {
   padding-top: 8px;
   padding-bottom: 64px;

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { GraphRole } from '../src/auth.js';
 import { ADMIN, nameClaim, ref, setupApp, uid } from './helpers.js';
@@ -71,7 +72,24 @@ describe('the space', () => {
   });
 });
 
+describe('names', () => {
+  it('are one line', async () => {
+    const f = await ok(t.post(`${T}/fields`, { kind: 'company', name: ` Two\nlines\u202f\u0007${tag} `, type: 'select', options: [{ label: 'A\r\nB' }] }, ana.auth), 201);
+    expect([f.name, f.options[0].label]).toEqual([`Two lines ${tag}`, 'A B']);
+    const p = await ok(t.post(`${T}/pipelines`, { name: `Pipe\t${tag}`, kind: 'company', stages: [{ name: 'To\u0000do' }] }, ana.auth), 201);
+    expect([p.name, p.stages[0].name]).toEqual([`Pipe ${tag}`, 'To do']);
+    expect((await t.patch(`${T}/fields/${f.id}`, { name: '\n\u0007' }, ana.auth)).status).toBe(400);
+    await ok(t.del(`${T}/pipelines/${p.id}`, ana.auth));
+    await ok(t.del(`${T}/fields/${f.id}`, ana.auth));
+  });
+});
+
 describe('entries', () => {
+  it('a character the database cannot keep is a 400', async () => {
+    const { id } = await ok(t.post(`${T}/entries`, company(`Nul ${tag}`), ana.auth), 201);
+    expect((await t.post(`${T}/notes`, { body: 'a\0b', entries: [id] }, ana.auth)).status).toBe(400);
+  });
+
   it('finds the public entity behind a domain instead of making another', async () => {
     const id = uid('company');
     await t.write('public/test', [nameClaim(id, 'Stripe Test'), { subject: ref(id), predicate: 'domain', value: `stripe${tag}.com`, source_ref: 'd' }]);
@@ -103,6 +121,15 @@ describe('entries', () => {
     const made = await Promise.all([ana, ben, ana, ben].map((p) => t.post(`${T}/entries`, body, p.auth)));
     expect(new Set(made.map((m) => m.body.id)).size).toBe(1);
     expect(made.filter((m) => m.body.added).length).toBe(1);
+  });
+
+  it('an outsider cannot work out its id, not even from an entry of their own', async () => {
+    const body = company(`Guess ${tag}`, `guess${tag}.com`);
+    const team = await ok(t.post(`${T}/entries`, body, ana.auth), 201);
+    const own = await ok(t.post('/v0/crm/me/entries', body, mia.auth), 201);
+    const suffix = (id: string) => id.split('-').at(-1);
+    expect(suffix(own.id)).not.toBe(suffix(team.id));
+    expect(suffix(team.id)).not.toBe(createHash('sha256').update(`company|domain|guess${tag}.com`).digest('hex').slice(0, 20));
   });
 
   it("does not use a teammate's personal entry for a team one", async () => {
@@ -303,6 +330,21 @@ describe('team filters in a query', () => {
     expect([names(alone), alone.count, alone.results[0].reasons]).toEqual([[`Crmq${tag} A`], 1, [`in Q ${tag}`]]);
     const without = await ok(t.post('/v0/query', { find: 'company', where: [{ crm: { pipeline: pipe.id, not: true } }], limit: 200 }, ben.auth));
     expect(without.results.map((r: any) => r.id)).not.toContain(ids.a);
+  });
+
+  it('a field or pipeline of one space is unknown in the other', async () => {
+    const mine = await ok(t.post('/v0/crm/me/fields', { kind: 'company', name: `Mine ${tag}`, type: 'number' }, ben.auth), 201);
+    await ok(q([{ crm: { space: 'me', field: mine.id, empty: true } }], { columns: [{ space: 'me', crm: mine.id }] }));
+    for (const [where, more] of [
+      [[{ crm: { field: mine.id, empty: true } }], {}],
+      [[{ crm: { space: 'me', field: score.id, empty: true } }], {}],
+      [[{ crm: { space: 'me', pipeline: pipe.id } }], {}],
+      [[], { columns: [{ crm: mine.id }] }],
+      [[], { sort: { space: 'me', crm: score.id } }],
+    ] as const) {
+      const r = await q([...where], more);
+      expect([r.status, r.body.details?.[0].message]).toEqual([400, expect.stringMatching(/^no such (field|pipeline)$/)]);
+    }
   });
 
   it('returns team columns and sorts by them', async () => {

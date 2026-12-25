@@ -20,7 +20,9 @@ export function parse<T>(schema: z.ZodType<T>, body: unknown): T {
 export const idParam = z.string().regex(/^[a-z2-7]{16}$/, 'is not a valid id');
 export const entityIdParam = z.string().regex(/^(rbx|local):[a-z]+:[a-z0-9-]+$/, 'is not an entry id');
 export const accountId = z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,63}$/, 'is not an account id');
-export const label = (max: number) => z.string().trim().min(1).max(max);
+/** Names are one line: a line break or control character in one becomes a space. */
+export const oneLine = (text: string) => text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+export const label = (max: number) => z.string().transform(oneLine).pipe(z.string().min(1).max(max));
 
 export interface EventInput {
   entity?: string | null;

@@ -1,18 +1,5 @@
 /* ── Shared pieces ──────────────────────────────────────────────────────── */
 
-.page-title {
-  font-size: clamp(30px, 5vw, 44px);
-  font-weight: 480;
-  letter-spacing: -0.025em;
-  line-height: 1.05;
-}
-
-.lede {
-  color: var(--ink-2);
-  font-size: 15px;
-  max-width: 62ch;
-}
-
 select.field {
   padding-right: 26px;
   appearance: none;
@@ -23,15 +10,14 @@ select.field {
 }
 
 .notice {
-  border-left: 2px solid var(--accent);
+  border-radius: var(--radius);
   background: var(--accent-soft);
-  padding: 9px 12px;
+  padding: 10px 14px;
   font-size: 13px;
   color: var(--ink-2);
 }
 
 .notice.quiet {
-  border-left-color: var(--rule);
   background: var(--paper-2);
 }
 
@@ -317,14 +303,6 @@ a.elink:hover .elink-name {
   }
 }
 
-.elink-name.is-handle {
-  font-family: var(--mono);
-  letter-spacing: -0.01em;
-}
-.elink-name.is-handle::before {
-  content: '@';
-  color: var(--ink-4);
-}
 .handle-hint {
   font-size: 12px;
   display: inline-flex;
