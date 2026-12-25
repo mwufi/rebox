@@ -1,7 +1,7 @@
 /** The server card (CONTRACTS §15). */
 import { Hono } from 'hono';
-import type { AppEnv, Deps } from '../app.js';
-import { localIdPrefix, viewerLayers } from '../auth.js';
+import type { AppEnv, RouteDeps } from '../app.js';
+import { can, localIdPrefix, privateLayers, TEAM_ID_PREFIX } from '../auth.js';
 import { NO_VIEW } from '../db.js';
 import { badRequest, conflict } from '../errors.js';
 import { loadIdentity, proofText, type Identity } from '../identity.js';
@@ -9,8 +9,8 @@ import { loadIdentity, proofText, type Identity } from '../identity.js';
 export const SERVER_PATH = '/v0/server';
 export const PROOF_PATH = '/v0/server/proof';
 
-export function serverRoutes(deps: Deps) {
-  const { config, db, vocab } = deps;
+export function serverRoutes(deps: RouteDeps) {
+  const { config, db, vocab, settings } = deps;
   const app = new Hono<AppEnv>();
   let loading: Promise<Identity> | null = null;
   const identity = () =>
@@ -22,23 +22,30 @@ export function serverRoutes(deps: Deps) {
   app.get(SERVER_PATH, async (c) => {
     const p = c.get('principal');
     const { kinds } = await vocab.get();
-    const canRead = config.access === 'public' || p.role !== 'anonymous';
-    const you: Record<string, unknown> = { role: p.role, can_read: canRead };
+    const s = await settings.get();
+    const canRead = s.access === 'public' || p.role !== 'anonymous';
+    const you: Record<string, unknown> = { role: p.role, can_read: canRead, can: can(p, s.writes) };
     if (p.role === 'user') {
-      const [account] = await db.withView(NO_VIEW, (tx) => tx<{ name: string | null }[]>`select name from account where id = ${p.viewer}`);
+      const [account] = await db.withView(NO_VIEW, (tx) => tx<{ name: string | null; avatar: string | null }[]>`select name, avatar from account where id = ${p.viewer}`);
       you.id = p.viewer;
       you.name = account?.name ?? null;
-      you.layers = await viewerLayers(db, p.viewer!);
+      you.avatar = account?.avatar ?? null;
+      you.graph_role = p.graphRole;
+      you.layers = await privateLayers(db, p);
       you.local_ids = localIdPrefix(p.viewer!);
+      if (can(p, s.writes).team) you.team_ids = TEAM_ID_PREFIX;
     }
     const me = await identity();
     return c.json({
       rebox: 'v0',
       id: me.id,
       key: me.key,
-      name: config.name,
-      description: config.description,
-      access: config.access,
+      name: s.name,
+      description: s.description,
+      licence: s.licence,
+      contact: s.contact,
+      access: s.access,
+      writes: s.writes,
       ...(config.movedTo ? { moved_to: config.movedTo } : {}),
       kinds: canRead ? [...kinds].filter((k) => k !== '*').sort() : [],
       you,

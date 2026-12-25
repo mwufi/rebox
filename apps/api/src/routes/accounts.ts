@@ -1,28 +1,42 @@
 /**
  * Accounts and personal layers (CONTRACTS §16).
  *
- * Admin:
- *   POST  /v0/admin/users            create an account → {id, name, token} (token shown once)
+ * Owner or admin token:
+ *   POST  /v0/admin/users            create an account → {id, name, role, token} (token shown once)
  *   GET   /v0/admin/users            list accounts
- *   PATCH /v0/admin/users/:id        name / status
+ *   PATCH /v0/admin/users/:id        name / role / status
  *   POST  /v0/admin/users/:id/token  replace the token → {id, token}
  * Signed-in account:
- *   POST /v0/me/claims   write claims to one of its own user/<id>/<source> layers
- *   POST /v0/me/forget   delete claims from one of its own layers, and private entities left with none
+ *   POST /v0/me/claims   write claims to one of its own user/<id>/<source> layers, or to firm/<source>
+ *   POST /v0/me/forget   delete claims from such a layer, and private entities left with none
+ *   GET  /v0/team        the accounts that share the Team space (editors and up)
  */
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, Deps } from '../app.js';
-import { forbidden, newUserToken, requireRole, USER_ID_RE, viewerLayers } from '../auth.js';
-import { NO_VIEW } from '../db.js';
+import { can, GRAPH_ROLES, newUserToken, privateLayers, requireCan, requireRole, teamAccounts, USER_ID_RE, type GraphRole, type Principal } from '../auth.js';
+import { NO_VIEW, type Tx } from '../db.js';
+import { claimStates, recordEdits, type ClaimKey } from '../edits.js';
 import { badRequest, conflict, notFound, validation, type ErrorDetail } from '../errors.js';
-import { parseLayer } from '../writer.js';
+import { parseLayer, requireLayerWrite, type AccountActor } from '../writer.js';
 
-const createBody = z.object({ id: z.string().regex(USER_ID_RE, 'must match [a-z0-9][a-z0-9_.-]*'), name: z.string().trim().min(1).max(200).nullish() }).strict();
+/** The shared admin token acts under this name in the logs, so no account may take it. */
+const RESERVED_IDS = ['admin'];
+const role = z.enum(GRAPH_ROLES);
+const createBody = z
+  .object({
+    id: z
+      .string()
+      .regex(USER_ID_RE, 'must match [a-z0-9][a-z0-9_.-]*')
+      .refine((id) => !RESERVED_IDS.includes(id), 'is reserved'),
+    name: z.string().trim().min(1).max(200).nullish(),
+    role: role.default('member'),
+  })
+  .strict();
 const patchBody = z
-  .object({ name: z.string().trim().min(1).max(200).nullable().optional(), status: z.enum(['active', 'revoked']).optional() })
+  .object({ name: z.string().trim().min(1).max(200).nullable().optional(), role: role.optional(), status: z.enum(['active', 'revoked']).optional() })
   .strict()
-  .refine((b) => b.name !== undefined || b.status !== undefined, 'nothing to change');
+  .refine((b) => Object.keys(b).length > 0, 'nothing to change');
 const forgetItem = z
   .object({
     subject: z.string().min(1).max(200),
@@ -36,6 +50,8 @@ const forgetBody = z.object({ layer: z.string(), claims: z.array(z.unknown()).mi
 interface AccountRow {
   id: string;
   name: string | null;
+  avatar: string | null;
+  role: GraphRole;
   status: string;
   created_at: Date;
   last_seen_at: Date | null;
@@ -44,10 +60,18 @@ interface AccountRow {
 const present = (r: AccountRow) => ({
   id: r.id,
   name: r.name,
+  avatar: r.avatar,
+  role: r.role,
   status: r.status,
   created_at: r.created_at.toISOString(),
   last_seen_at: r.last_seen_at?.toISOString() ?? null,
 });
+
+const COLS = (tx: Tx) => tx`id, name, avatar, role, status, created_at, last_seen_at`;
+
+async function accountActor(deps: Deps, p: Principal): Promise<AccountActor> {
+  return { kind: 'user', userId: p.viewer!, team: can(p, 'closed').team, visible: await privateLayers(deps.db, p) };
+}
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const r = schema.safeParse(body);
@@ -64,42 +88,47 @@ export function accountRoutes(deps: Deps) {
     });
 
   app.post('/v0/admin/users', async (c) => {
-    requireRole(c.get('principal'), 'admin');
+    requireCan(c.get('principal'), 'manage');
     const body = parse(createBody, await json(c));
     const { token, hash } = newUserToken(body.id);
     const [row] = await db.withView(NO_VIEW, (tx) =>
       tx<AccountRow[]>`
-        insert into account (id, name, token_hash) values (${body.id}, ${body.name ?? null}, ${hash})
+        insert into account (id, name, role, token_hash) values (${body.id}, ${body.name ?? null}, ${body.role}, ${hash})
         on conflict (id) do nothing
-        returning id, name, status, created_at, last_seen_at`,
+        returning ${COLS(tx)}`,
     );
     if (!row) throw conflict(`account ${body.id} already exists`);
     return c.json({ ...present(row), token }, 201);
   });
 
   app.get('/v0/admin/users', async (c) => {
-    requireRole(c.get('principal'), 'admin');
-    const rows = await db.withView(NO_VIEW, (tx) => tx<AccountRow[]>`select id, name, status, created_at, last_seen_at from account order by id`);
+    requireCan(c.get('principal'), 'manage');
+    const rows = await db.withView(NO_VIEW, (tx) => tx<AccountRow[]>`select ${COLS(tx)} from account order by id`);
     return c.json(rows.map(present));
   });
 
   app.patch('/v0/admin/users/:id', async (c) => {
-    requireRole(c.get('principal'), 'admin');
+    requireCan(c.get('principal'), 'manage');
     const id = c.req.param('id');
     const body = parse(patchBody, await json(c));
-    const [row] = await db.withView(NO_VIEW, (tx) =>
-      tx<AccountRow[]>`
+    const row = await db.withView(NO_VIEW, async (tx) => {
+      // Locked together, so two owners cannot remove each other at once.
+      const owners = await tx<{ id: string }[]>`select id from account where role = 'owner' and status = 'active' order by id for update`;
+      const leaving = (body.role !== undefined && body.role !== 'owner') || body.status === 'revoked';
+      if (leaving && owners.length === 1 && owners[0]!.id === id) throw conflict('this is the only owner; make someone else an owner first');
+      const [updated] = await tx<AccountRow[]>`
         update account
-        set name = ${body.name === undefined ? tx`name` : body.name}, status = ${body.status === undefined ? tx`status` : body.status}
+        set name = ${body.name === undefined ? tx`name` : body.name}, role = ${body.role ?? tx`role`}, status = ${body.status ?? tx`status`}
         where id = ${id}
-        returning id, name, status, created_at, last_seen_at`,
-    );
+        returning ${COLS(tx)}`;
+      return updated;
+    });
     if (!row) throw notFound(`account ${id} not found`);
     return c.json(present(row));
   });
 
   app.post('/v0/admin/users/:id/token', async (c) => {
-    requireRole(c.get('principal'), 'admin');
+    requireCan(c.get('principal'), 'manage');
     const id = c.req.param('id');
     if (!USER_ID_RE.test(id)) throw notFound(`account ${id} not found`);
     const { token, hash } = newUserToken(id);
@@ -111,8 +140,12 @@ export function accountRoutes(deps: Deps) {
   app.post('/v0/me/claims', async (c) => {
     const p = c.get('principal');
     requireRole(p, 'user');
-    const visible = await viewerLayers(db, p.viewer!);
-    return c.json(await writer.write(await json(c), { kind: 'user', userId: p.viewer!, visible }));
+    return c.json(await writer.write(await json(c), await accountActor(deps, p)));
+  });
+
+  app.get('/v0/team', async (c) => {
+    requireCan(c.get('principal'), 'team');
+    return c.json(await db.withView(NO_VIEW, teamAccounts));
   });
 
   app.post('/v0/me/forget', async (c) => {
@@ -120,8 +153,9 @@ export function accountRoutes(deps: Deps) {
     requireRole(p, 'user');
     const body = parse(forgetBody, await json(c));
     const layer = parseLayer(body.layer);
-    if (!layer) throw badRequest('layer: must be user/<you>/<source>');
-    if (layer.scope !== 'user' || layer.owner !== p.viewer) throw forbidden(`you may only write your own layers (user/${p.viewer}/<source>)`);
+    if (!layer) throw badRequest('layer: must be user/<you>/<source> or firm/<source>');
+    const actor = await accountActor(deps, p);
+    requireLayerWrite(actor, layer);
     const details: ErrorDetail[] = [];
     const items = body.claims.flatMap((raw, index) => {
       const r = forgetItem.safeParse(raw);
@@ -130,17 +164,20 @@ export function accountRoutes(deps: Deps) {
       return [];
     });
     if (details.length) throw validation(details);
-    const own = await viewerLayers(db, p.viewer!);
-    const result = await db.withView({ visible: [...new Set([layer.id, ...own])], writable: [layer.id] }, async (tx) => {
+    const result = await db.withView({ visible: [...new Set([layer.id, ...actor.visible])], writable: [layer.id] }, async (tx) => {
       const rows = items.map((i) => ({ subject: i.subject, predicate: i.predicate ?? null, object: i.object ?? null, source_ref: i.source_ref ?? null }));
-      const result = await tx`
-        delete from claim c
-        using jsonb_to_recordset(${tx.json(rows as never)}::jsonb) as x(subject text, predicate text, object text, source_ref text)
-        where c.layer_id = ${layer.id}
-          and c.subject = x.subject
-          and (x.predicate is null or c.predicate = x.predicate)
-          and (x.object is null or c.object_id = x.object)
-          and (x.source_ref is null or c.source_ref = x.source_ref)`;
+      const keys = await tx<ClaimKey[]>`
+        select distinct c.source_ref, c.subject, c.predicate, c.object_id
+        from claim c
+        join jsonb_to_recordset(${tx.json(rows as never)}::jsonb) as x(subject text, predicate text, object text, source_ref text)
+          on c.subject = x.subject
+         and (x.predicate is null or c.predicate = x.predicate)
+         and (x.object is null or c.object_id = x.object)
+         and (x.source_ref is null or c.source_ref = x.source_ref)
+        where c.layer_id = ${layer.id}`;
+      const gone = await claimStates(tx, layer.id, keys);
+      if (layer.scope !== 'user') await recordEdits(tx, layer.id, actor.userId, gone, []);
+      const result = await tx`delete from claim where id = any(${gone.map((g) => g.claim_id)}::bigint[])`;
       const entities = await tx`
         delete from entity e
         where e.id = any(${[...new Set(rows.map((r) => r.subject))]}::text[])
