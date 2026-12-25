@@ -13,13 +13,18 @@ import type { Db } from './db.js';
 import { ApiError, notFound } from './errors.js';
 import { accountRoutes } from './routes/accounts.js';
 import { adminRoutes } from './routes/admin.js';
+import { editRoutes } from './routes/edits.js';
 import { internalRoutes } from './routes/internal.js';
+import { inviteRoutes } from './routes/invites.js';
 import { readRoutes } from './routes/read.js';
 import { PROOF_PATH, SERVER_PATH, serverRoutes } from './routes/server.js';
+import { settingsRoutes } from './routes/settings.js';
+import { signInRoutes } from './routes/signin.js';
 import { timelineRoutes } from './routes/timeline.js';
 import { vocabularyRoutes } from './routes/vocabulary.js';
 import { wikiRoutes } from './routes/wiki.js';
 import { workerRoutes } from './routes/workers.js';
+import { createSettings, type SettingsCache } from './settings.js';
 import type { VocabCache } from './vocab.js';
 import type { WikiSettings } from './wiki/model.js';
 import type { Writer } from './writer.js';
@@ -36,12 +41,20 @@ export interface Deps {
   wiki?: WikiSettings;
 }
 
+/** Deps plus what createApp makes from them. */
+export interface RouteDeps extends Deps {
+  settings: SettingsCache;
+}
+
 export type AppEnv = { Variables: RequestIdVariables & { principal: Principal } };
 
 const API_PREFIXES = ['/v0', '/internal', '/health'];
+/** What a private graph still answers without a token: its card, and the way in. */
+const isOpenPath = (path: string) => ['/health', SERVER_PATH, PROOF_PATH, '/v0/setup'].includes(path) || path.startsWith('/v0/auth/');
 const isApiPath = (path: string) => API_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
 
-export function createApp(deps: Deps) {
+export function createApp(given: Deps) {
+  const deps: RouteDeps = { ...given, settings: createSettings(given.db, given.config) };
   const log = deps.log ?? ((line) => process.stdout.write(`${JSON.stringify(line)}\n`));
   const app = new Hono<AppEnv>();
 
@@ -61,6 +74,7 @@ export function createApp(deps: Deps) {
   });
   // CORS * for /v0/* (CONTRACTS §15).
   app.use('/v0/*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'PATCH'], maxAge: 600 }));
+  app.use('/auth/*', bodyLimit({ maxSize: 16 * 1024 }));
   app.use('/internal/*', bodyLimit({ maxSize: 16 * 1024 * 1024 }));
   app.use('/v0/*', bodyLimit({ maxSize: 256 * 1024 }));
   app.use('*', async (c, next) => {
@@ -71,8 +85,7 @@ export function createApp(deps: Deps) {
         deps.db,
       );
       c.set('principal', principal);
-      const open = c.req.path === '/health' || c.req.path === SERVER_PATH || c.req.path === PROOF_PATH;
-      if (deps.config.access === 'private' && principal.role === 'anonymous' && !open) throw unauthorized();
+      if (principal.role === 'anonymous' && !isOpenPath(c.req.path) && (await deps.settings.get()).access === 'private') throw unauthorized();
     }
     await next();
   });
@@ -82,8 +95,12 @@ export function createApp(deps: Deps) {
     return c.json({ ok, db: ok }, ok ? 200 : 503);
   });
   app.route('/', serverRoutes(deps));
+  app.route('/', settingsRoutes(deps));
+  app.route('/', signInRoutes({ ...deps, log }));
+  app.route('/', inviteRoutes(deps));
   app.route('/', readRoutes(deps));
   app.route('/', timelineRoutes(deps));
+  app.route('/', editRoutes(deps));
   app.route('/', wikiRoutes({ ...deps, log }));
   app.route('/', internalRoutes(deps));
   app.route('/', adminRoutes(deps));

@@ -10,7 +10,7 @@ import { z } from 'zod';
 import type { Frag, Tx } from './db.js';
 import { decodeCursor, encodeCursor, isIdCursor } from './cursor.js';
 import { isIsoDate, isoToMs } from './dates.js';
-import { entityRefs, type EntityRef } from './entities.js';
+import { canonicalIds, entityRefs, mergedFrom, type EntityRef } from './entities.js';
 import { validation, type ErrorDetail } from './errors.js';
 import {
   MAX_COLUMNS,
@@ -87,7 +87,8 @@ type AttrFilter = z.infer<typeof attrFilter>['attr'];
 
 export type CompiledFilter =
   | { type: 'name'; text: string }
-  | { type: 'edge'; p: Predicate; f: EdgeFilter }
+  /** `targets`: `f.to` with everything merged into the same entity, filled in when the query runs. */
+  | { type: 'edge'; p: Predicate; f: EdgeFilter; targets?: string[] }
   | { type: 'attr'; p: Predicate; f: AttrFilter };
 
 export interface QueryPlan {
@@ -193,9 +194,14 @@ export function planQuery(body: unknown, vocab: Vocab): QueryPlan {
 const canonOf = (tx: Tx, expr: Frag) =>
   tx`coalesce((select cn.root from entity_merge cn where cn.member = ${expr}), ${expr})`;
 
-/** The id plus every entity merged (transitively) into it, as a text[] expression. */
-const groupOf = (tx: Tx, canonExpr: Frag) =>
-  tx`array(select ${canonExpr} union all select cn.member from entity_merge cn where cn.root = ${canonExpr})`;
+/**
+ * The un-merged entity `id` leads to plus everything merged into it. Looked up before the query is
+ * built: inside it, under row security, Postgres would scan the whole merge map for them.
+ */
+async function mergeGroup(tx: Tx, id: string): Promise<string[]> {
+  const root = (await canonicalIds(tx, [id])).get(id) ?? id;
+  return [root, ...(await mergedFrom(tx, root))];
+}
 
 /** Date-only upper bounds cover the whole day. */
 function upperBound(to: string): { op: 'lt' | 'le'; at: string } {
@@ -256,7 +262,7 @@ function matchCondition(tx: Tx, cf: CompiledFilter) {
     return tx`c.value_text ilike ${likePattern(cf.text)}`;
   }
   if (cf.type === 'edge') {
-    const { to, during } = cf.f;
+    const { during } = cf.f;
     // The other side must be visible (RLS on entity), as in the fold.
     // Equivalent to `exists (entity where id = canonical(c.other))`: a merge row is only visible
     // when its root is, so this is either a merge-map hit or a visible entity. Written as two
@@ -265,11 +271,7 @@ function matchCondition(tx: Tx, cf: CompiledFilter) {
       tx`c.other is not null`,
       tx`(exists (select 1 from entity_merge cn where cn.member = c.other) or exists (select 1 from entity oe where oe.id = c.other))`,
     ];
-    if (to) {
-      const toCanon = canonOf(tx, tx`${to}::text`);
-      // `c.other = any(group)` lets the planner use claim_in_idx / claim_out_idx.
-      parts.push(tx`c.other = any(${groupOf(tx, toCanon)})`);
-    }
+    if (cf.targets) parts.push(tx`c.other = any(${cf.targets}::text[])`);
     if (during?.to) {
       const ub = upperBound(during.to);
       parts.push(
@@ -326,22 +328,22 @@ function attrCondition(tx: Tx, p: Predicate, a: AttrFilter) {
 function claimCandidates(tx: Tx, cf: Exclude<CompiledFilter, { type: 'name' }>) {
   if (cf.type === 'attr') {
     return tx`(
-      select ${canonOf(tx, tx`c.subject`)} from claim c
+      select coalesce(cn.root, c.subject) from claim c left join entity_merge cn on cn.member = c.subject
       where c.predicate = ${cf.p.id} and c.object_id is null and ${attrCondition(tx, cf.p, cf.f)})`;
   }
-  const { to, during, dir } = cf.f;
+  const { during, dir } = cf.f;
   const [anchor, other] = dir === 'out' ? [tx`c.subject`, tx`c.object_id`] : [tx`c.object_id`, tx`c.subject`];
   const parts: Frag[] = [];
   // Without a target, claim_edge_predicate_idx (migration 0012) finds the edges by predicate alone.
-  const samePredicate = to ? tx`c.predicate = ${cf.p.id}` : tx`c.predicate collate "C" = ${cf.p.id}`;
-  if (to) parts.push(tx`and ${other} = any(${groupOf(tx, canonOf(tx, tx`${to}::text`))})`);
+  const samePredicate = cf.targets ? tx`c.predicate = ${cf.p.id}` : tx`c.predicate collate "C" = ${cf.p.id}`;
+  if (cf.targets) parts.push(tx`and ${other} = any(${cf.targets}::text[])`);
   if (during?.to) {
     const ub = upperBound(during.to);
     parts.push(ub.op === 'lt' ? tx`and (c.valid_from is null or c.valid_from < ${ub.at}::timestamptz)` : tx`and (c.valid_from is null or c.valid_from <= ${ub.at}::timestamptz)`);
   }
   if (during?.from) parts.push(tx`and (c.valid_to is null or c.valid_to >= ${during.from}::timestamptz)`);
   return tx`(
-    select ${canonOf(tx, anchor)} from claim c
+    select coalesce(cn.root, ${anchor}) from claim c left join entity_merge cn on cn.member = ${anchor}
     where ${samePredicate} and c.object_id is not null ${parts.reduce((acc, p) => tx`${acc} ${p}`, tx``)})`;
 }
 
@@ -353,10 +355,10 @@ function claimCandidates(tx: Tx, cf: Exclude<CompiledFilter, { type: 'name' }>) 
 function nameCandidates(tx: Tx, text: string) {
   const pattern = likePattern(text);
   return tx`(
-    select ${canonOf(tx, tx`s.entity_id`)} from search_name s
+    select coalesce(cn.root, s.entity_id) from search_name s left join entity_merge cn on cn.member = s.entity_id
     where s.name ilike ${pattern} and s.layer_id = any(rebox_visible())
     union
-    select ${canonOf(tx, tx`c.subject`)} from claim c
+    select coalesce(cn.root, c.subject) from claim c left join entity_merge cn on cn.member = c.subject
     where c.layer_id = any(${privateVisibleLayers(tx)}) and c.predicate = 'name' and c.value_text ilike ${pattern})`;
 }
 
@@ -391,12 +393,15 @@ export async function runQuery(tx: Tx, plan: QueryPlan): Promise<QueryResult> {
   // correlated subplans (`offset 0` keeps Postgres from flattening them into hash joins over
   // every claim of the predicate), so the work stops once `limit + 1` rows have matched.
   const candidateCtes: Frag[] = [];
-  const checks = plan.filters.map((cf, i) => {
+  const filters = await Promise.all(
+    plan.filters.map(async (cf) => (cf.type === 'edge' && cf.f.to ? { ...cf, targets: await mergeGroup(tx, cf.f.to) } : cf)),
+  );
+  const checks = filters.map((cf, i) => {
     const cand = cf.type === 'name' ? nameCandidates(tx, cf.text) : claimCandidates(tx, cf);
     candidateCtes.push(tx`${tx(`cand_${i}`)}(id) as materialized ${cand}`);
     return tx`and exists (select 1 ${filterSource(tx, cf, tx`e.id`)} offset 0)`;
   });
-  const reasonCols = plan.filters.map((cf) => reasonColumn(tx, cf));
+  const reasonCols = filters.map((cf) => reasonColumn(tx, cf));
   const reasonsSql = reasonCols.length
     ? tx`jsonb_build_array(${reasonCols.reduce((acc, col) => tx`${acc}, ${col}`)})`
     : tx`'[]'::jsonb`;

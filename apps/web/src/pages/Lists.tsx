@@ -70,6 +70,11 @@ function ListCard({ list, onRemove, onDelete }: { list: MyList; onRemove: (item:
               </span>
               {item.note && <span className="list-note">{item.note}</span>}
               {item.server !== list.shelf.server.key && <span className="server-tag">{nameOf(item.server)}</span>}
+              {item.leaked && (
+                <span className="server-tag" title={`${nameOf(item.server)} is private, and this copy of the name is kept on ${list.shelf.name}. Remove it here and save it to a list kept on ${nameOf(item.server)}.`}>
+                  copied from a private graph
+                </span>
+              )}
               <button type="button" className="icon-btn" aria-label={`Remove ${displayName(item)} from ${list.name}`} title="Remove" onClick={() => onRemove(item)}>
                 <Icon name="x" size={11} />
               </button>

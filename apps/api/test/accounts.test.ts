@@ -24,7 +24,7 @@ const includes = (list: string, target: string, note?: string) => ({
 });
 
 describe('accounts (admin)', () => {
-  it('needs the admin token', async () => {
+  it('needs an owner or the admin token', async () => {
     expect((await t.post('/v0/admin/users', { id: 'nobody' })).status).toBe(401);
     expect((await t.post('/v0/admin/users', { id: 'nobody' }, { authorization: `Bearer ${INGEST}` })).status).toBe(403);
     expect((await t.get('/v0/admin/users')).status).toBe(401);
@@ -45,7 +45,7 @@ describe('accounts (admin)', () => {
     expect(row!.token_hash).not.toContain(r.body.token);
   });
 
-  it('a new token replaces the old one, and a revoked account cannot sign in', async () => {
+  it('a new token replaces the old one, and revoking an account ends its token for good', async () => {
     const a = await account(`rot_${tag}`);
     expect((await t.get('/v0/server', a.auth)).status).toBe(200);
     const next = (await t.post(`/v0/admin/users/${a.id}/token`, {}, admin)).body.token as string;
@@ -54,7 +54,7 @@ describe('accounts (admin)', () => {
     expect((await t.patch(`/v0/admin/users/${a.id}`, { status: 'revoked' }, admin)).body.status).toBe('revoked');
     expect((await t.get('/v0/server', { authorization: `Bearer ${next}` })).status).toBe(401);
     expect((await t.patch(`/v0/admin/users/${a.id}`, { status: 'active', name: 'Rot' }, admin)).body).toMatchObject({ status: 'active', name: 'Rot' });
-    expect((await t.get('/v0/server', { authorization: `Bearer ${next}` })).status).toBe(200);
+    expect((await t.get('/v0/server', { authorization: `Bearer ${next}` })).status).toBe(401);
     expect((await t.patch(`/v0/admin/users/missing_${tag}`, { name: 'x' }, admin)).status).toBe(404);
     expect((await t.post(`/v0/admin/users/missing_${tag}/token`, {}, admin)).status).toBe(404);
   });
@@ -64,7 +64,17 @@ describe('signing in', () => {
   it('the server card says who you are and which layers are yours', async () => {
     const a = await account(`card_${tag}`, 'Card');
     const before = (await t.get('/v0/server', a.auth)).body.you;
-    expect(before).toEqual({ role: 'user', can_read: true, id: a.id, name: 'Card', layers: [], local_ids: a.prefix });
+    expect(before).toEqual({
+      role: 'user',
+      can_read: true,
+      can: { suggest: true, publish: false, team: false, review: false, vocabulary: false, manage: false, remove: false },
+      id: a.id,
+      name: 'Card',
+      avatar: null,
+      graph_role: 'member',
+      layers: [],
+      local_ids: a.prefix,
+    });
     await t.post('/v0/me/claims', { layer: `user/${a.id}/lists`, claims: [newList(listId(a, 'one'), 'One')] }, a.auth);
     expect((await t.get('/v0/server', a.auth)).body.you.layers).toEqual([`user/${a.id}/lists`]);
   });
@@ -144,6 +154,27 @@ describe('personal layers', () => {
     expect(w.status).toBe(200);
     const view = (await t.get(`/v0/entities/${list}`, a.auth)).body;
     expect(view.facts.find((f: any) => f.predicate === 'includes_remote').value).toEqual(remote);
+  });
+
+  it('keeps the graphs a person follows, readable in one query and by nobody else', async () => {
+    const a = await account(`graphs_${tag}`);
+    const graph = listId(a, 'reading').replace('local:list:', 'local:graph:');
+    const claim = (predicate: string, value: string) => ({ subject: { mint: { id: graph, kind: 'graph' } }, predicate, value, source_ref: graph });
+    const layer = `user/${a.id}/graphs`;
+    const w = await t.post('/v0/me/claims', { layer, claims: [claim('graph_address', 'https://books.example'), claim('graph_id', 'rbxs_0123456789abcdef0123'), claim('graph_name', 'Reading Room')] }, a.auth);
+    expect([w.status, w.body]).toEqual([200, { written: 3, minted: 1 }]);
+    expect((await t.post('/v0/me/claims', { layer, claims: [claim('graph_address', 'https://new.books.example')] }, a.auth)).body).toEqual({ written: 1, minted: 0 });
+
+    const columns = [{ predicate: 'graph_address' }, { predicate: 'graph_id' }, { predicate: 'graph_name' }];
+    const mine = (await t.post('/v0/query', { find: 'graph', where: [], columns }, a.auth)).body.results;
+    expect(mine.map((r: any) => [r.id, r.cells.graph_address.items[0].value, r.cells.graph_id.items[0].value, r.cells.graph_name.items[0].value])).toEqual([
+      [graph, 'https://new.books.example', 'rbxs_0123456789abcdef0123', 'Reading Room'],
+    ]);
+    for (const headers of [undefined, admin]) expect((await t.post('/v0/query', { find: 'graph', where: [], columns }, headers)).body.results).toEqual([]);
+    expect((await t.post('/v0/claims', { layer: 'public/test', worker: 'test', claims: [{ ...claim('graph_address', 'https://x.example'), subject: { mint: { id: `rbx:graph:${tag}`, kind: 'graph' } } }] }, { authorization: `Bearer ${INGEST}` })).status).toBeGreaterThanOrEqual(400);
+
+    expect((await t.post('/v0/me/forget', { layer, claims: [{ subject: graph }] }, a.auth)).body).toEqual({ deleted: 3, entities: 1 });
+    expect((await t.get('/v0/server')).body.kinds).toContain('graph');
   });
 
   it('writes only its own layers', async () => {

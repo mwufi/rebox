@@ -2,11 +2,18 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Config } from './config.js';
 import { NO_VIEW, type Db, type Tx, type View } from './db.js';
 import { ApiError, badRequest } from './errors.js';
+import type { Writes } from './settings.js';
 
 export type Role = 'anonymous' | 'ingest' | 'admin' | 'worker' | 'user';
 
+/** What an account may do on this graph, least first (CONTRACTS §17). */
+export const GRAPH_ROLES = ['member', 'editor', 'steward', 'owner'] as const;
+export type GraphRole = (typeof GRAPH_ROLES)[number];
+
 export interface Principal {
   role: Role;
+  /** role 'user': the account's role on this graph, read on every request. */
+  graphRole?: GraphRole;
   /** The signed-in account (role 'user'), or the dev-only X-Rebox-Viewer; adds that user's and their teams' layers. */
   viewer: string | null;
   /** role 'worker': the external worker this token belongs to (CONTRACTS §12). */
@@ -41,6 +48,9 @@ export function localIdPrefix(userId: string): string {
   return `u${sha256Hex(userId).slice(0, 10)}-`;
 }
 
+/** The prefix every id minted in the Team space must carry. */
+export const TEAM_ID_PREFIX = 't-';
+
 function digest(s: string): Buffer {
   return createHash('sha256').update(s).digest();
 }
@@ -73,18 +83,26 @@ async function verifyWorkerToken(db: Db, token: string): Promise<string | null> 
   return id;
 }
 
-async function verifyUserToken(db: Db, token: string): Promise<string | null> {
-  const m = USER_TOKEN_RE.exec(token);
-  if (!m) return null;
-  const id = m[1]!;
-  const [row] = await db.withView(NO_VIEW, (tx) =>
-    tx<{ token_hash: string | null; status: string }[]>`select token_hash, status from account where id = ${id}`,
-  );
-  const expected = Buffer.from(row?.token_hash ?? sha256Hex(`missing:${id}`), 'hex');
-  const given = createHash('sha256').update(token).digest();
-  const ok = expected.length === given.length && timingSafeEqual(expected, given);
-  if (!row || !row.token_hash || !ok || row.status !== 'active') return null;
-  return id;
+/** An account token is a live session, or the token an owner handed out; both only while the account is active. */
+async function verifyUserToken(db: Db, token: string, sessionDays: number): Promise<{ id: string; graphRole: GraphRole } | null> {
+  const id = USER_TOKEN_RE.exec(token)?.[1];
+  if (!id) return null;
+  const hash = sha256Hex(token);
+  return db.withView(NO_VIEW, async (tx) => {
+    const [row] = await tx<{ role: GraphRole; stale: boolean | null }[]>`
+      select a.role, s.last_used_at < now() - interval '1 hour' as stale
+      from account a left join account_session s on s.account_id = a.id and s.token_hash = ${hash} and s.expires_at > now()
+      where a.id = ${id} and a.status = 'active' and (s.token_hash is not null or a.token_hash = ${hash})`;
+    if (!row) return null;
+    if (row.stale) {
+      await tx`
+        update account_session
+        set last_used_at = now(), expires_at = case when renews then now() + ${sessionDays} * interval '1 day' else expires_at end
+        where token_hash = ${hash}`;
+      await tx`update account set last_seen_at = now() where id = ${id}`;
+    }
+    return { id, graphRole: row.role };
+  });
 }
 
 /**
@@ -99,6 +117,7 @@ export async function authenticate(
   let role: Role = 'anonymous';
   let workerId: string | undefined;
   let viewer: string | null = null;
+  let graphRole: GraphRole | undefined;
   const auth = headers.authorization?.trim();
   if (auth) {
     const m = /^Bearer\s+(\S+)$/i.exec(auth);
@@ -112,10 +131,11 @@ export async function authenticate(
       role = 'worker';
       workerId = id;
     } else if (db && token.startsWith('rbxu_')) {
-      const id = await verifyUserToken(db, token);
-      if (!id) throw unauthorized();
+      const account = await verifyUserToken(db, token, config.sessionDays);
+      if (!account) throw unauthorized();
       role = 'user';
-      viewer = id;
+      viewer = account.id;
+      graphRole = account.graphRole;
     } else throw unauthorized();
   }
 
@@ -124,13 +144,64 @@ export async function authenticate(
     if (!VIEWER_RE.test(rawViewer)) throw badRequest('X-Rebox-Viewer must match [a-z0-9][a-z0-9_.-]*');
     viewer = rawViewer;
   }
-  return workerId ? { role, viewer, workerId } : { role, viewer };
+  return { role, viewer, ...(workerId ? { workerId } : {}), ...(graphRole ? { graphRole } : {}) };
 }
 
 export function requireRole(p: Principal, role: Exclude<Role, 'anonymous'>, ...more: Exclude<Role, 'anonymous'>[]): void {
   if (p.role === 'anonymous') throw unauthorized();
   if (p.role !== role && !more.includes(p.role)) throw forbidden(`requires the ${role} token`);
 }
+
+export interface Can {
+  /** Propose a change to the public graph. */
+  suggest: boolean;
+  /** Change the public graph directly. */
+  publish: boolean;
+  /** Read and write the Team space (firm/*). */
+  team: boolean;
+  /** Decide on suggestions, merge, split, undo, and run bots. */
+  review: boolean;
+  vocabulary: boolean;
+  /** Settings, members and invites. */
+  manage: boolean;
+  /** Take a person or thing down for good. */
+  remove: boolean;
+}
+
+/** The one place that says what a caller may do (CONTRACTS §17). */
+export function can(p: Principal, writes: Writes): Can {
+  if (p.role === 'admin') return { suggest: false, publish: false, team: false, review: true, vocabulary: true, manage: true, remove: true };
+  const rank = p.role === 'user' && p.graphRole ? GRAPH_ROLES.indexOf(p.graphRole) : -1;
+  const editor = rank >= 1;
+  const steward = rank >= 2;
+  const owner = rank >= 3;
+  return {
+    suggest: editor || (rank === 0 && writes !== 'closed'),
+    publish: editor || (rank === 0 && writes === 'open'),
+    team: editor,
+    review: steward,
+    vocabulary: steward,
+    manage: owner,
+    remove: owner,
+  };
+}
+
+const NEEDS: Record<Exclude<keyof Can, 'suggest' | 'publish'>, string> = {
+  team: 'an editor',
+  review: 'a steward',
+  vocabulary: 'a steward',
+  manage: 'an owner',
+  remove: 'an owner',
+};
+
+/** 401 for a caller who is not signed in, 403 for one whose role does not allow `what`. */
+export function requireCan(p: Principal, what: keyof typeof NEEDS): void {
+  if (p.role === 'anonymous') throw unauthorized();
+  if (!can(p, 'closed')[what]) throw forbidden(`only ${NEEDS[what]} may do this`);
+}
+
+/** Who a decision is recorded under: the account, or 'admin' for the shared admin token. */
+export const actorId = (p: Principal): string => (p.role === 'user' ? p.viewer! : 'admin');
 
 /** user/<viewer>/* layers plus team/<t>/* for every team the viewer belongs to. */
 export async function viewerLayers(db: Db, viewer: string): Promise<string[]> {
@@ -144,11 +215,42 @@ export async function viewerLayers(db: Db, viewer: string): Promise<string[]> {
   });
 }
 
-/** CONTRACTS §2: every read sees all public layers, plus the dev viewer's private layers. */
+/** The layers a caller sees on top of the public ones (CONTRACTS §2, §17). */
+export async function privateLayers(db: Db, p: Principal): Promise<string[]> {
+  const own = p.viewer ? await viewerLayers(db, p.viewer) : [];
+  if (can(p, 'closed').team) return [...(await db.withView(NO_VIEW, teamLayers)), ...own];
+  if (p.role === 'worker') return db.withView(NO_VIEW, (tx) => workerLayers(tx, p.workerId!));
+  return own;
+}
+
+async function teamLayers(tx: Tx): Promise<string[]> {
+  return (await tx<{ id: string }[]>`select id from layer where scope = 'firm' order by id`).map((r) => r.id);
+}
+
+/** A bot reads back the Team layers it may write. */
+async function workerLayers(tx: Tx, workerId: string): Promise<string[]> {
+  const rows = await tx<{ id: string }[]>`
+    select l.id from layer l join worker w on l.id = any(w.layers) where w.id = ${workerId} and l.scope = 'firm' order by l.id`;
+  return rows.map((r) => r.id);
+}
+
+/** CONTRACTS §2: every read sees all public layers, plus the caller's private ones. */
 export async function readView(db: Db, p: Principal): Promise<View> {
-  const pub = await db.publicLayers();
-  const extra = p.viewer ? await viewerLayers(db, p.viewer) : [];
+  const [pub, extra] = await Promise.all([db.publicLayers(), privateLayers(db, p)]);
   return { visible: [...pub, ...extra], writable: [] };
+}
+
+export interface TeamAccount {
+  id: string;
+  name: string | null;
+  avatar: string | null;
+  role: GraphRole;
+}
+
+/** The accounts that share the Team space. */
+export async function teamAccounts(tx: Tx): Promise<TeamAccount[]> {
+  return tx<TeamAccount[]>`
+    select id, name, avatar, role from account where status = 'active' and role <> 'member' order by coalesce(name, id), id`;
 }
 
 /** Admin (merge/split): sees and writes all public layers. */
