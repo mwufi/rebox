@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import type { Db, Tx, View } from './db.js';
 import { isIsoDate, isoToMs } from './dates.js';
-import { forbidden, localIdPrefix, TEAM_ID_PREFIX } from './auth.js';
+import { forbidden, mintPrefix } from './auth.js';
 import { claimStates, PEOPLE_WORKER, recordEdits, type ClaimKey, type EditMeta } from './edits.js';
 import { ApiError, validation, type ErrorDetail } from './errors.js';
 import { checkNormalized, isNormalizerName } from './normalize.js';
@@ -301,16 +301,16 @@ export function requireLayerWrite(actor: AccountActor, layer: ParsedLayer): void
 }
 
 /**
- * An account mints only `local:` ids that carry the layer's prefix: a private id can then never
- * stand in the way of a public one or of another account's.
+ * A private layer mints only `local:` ids that carry the layer's prefix: a private id can then
+ * never stand in the way of a public one or of another account's. `known` are the ids that already
+ * exist and are visible to a bot, which may name them as mints too.
  */
-function checkMints(actor: AccountActor, body: ParsedBody): ErrorDetail[] {
-  requireLayerWrite(actor, body.layer);
-  const prefix = body.layer.scope === 'firm' ? TEAM_ID_PREFIX : localIdPrefix(actor.userId);
+function checkMints(layer: ParsedLayer, claims: ClaimIn[], known: ReadonlySet<string> = new Set()): ErrorDetail[] {
+  const prefix = mintPrefix(layer);
   const details: ErrorDetail[] = [];
-  body.claims.forEach((c, index) => {
+  claims.forEach((c, index) => {
     for (const ref of [c.subject, c.object]) {
-      if (!ref || !('mint' in ref)) continue;
+      if (!ref || !('mint' in ref) || known.has(ref.mint.id)) continue;
       const m = ENTITY_ID_RE.exec(ref.mint.id)!;
       const tail = ref.mint.id.slice(`${m[1]}:${m[2]}:`.length);
       if (m[1] !== 'local' || !tail.startsWith(prefix)) {
@@ -378,18 +378,29 @@ async function ensureLayer(tx: Tx, layer: ParsedLayer, actor: Actor): Promise<bo
 
 /**
  * Inserts minted entities that don't exist yet. An existing id is reused, not an error; whether it
- * is visible and of the right kind is checked afterwards by checkReferences. Returns the number of
- * new entities.
+ * is visible and of the right kind is checked afterwards by checkReferences. A public write takes
+ * over an id that a private layer minted (migration 0015). Returns the number of new entities.
  */
-async function mintEntities(tx: Tx, layer: string, mints: Map<string, MintRequest>): Promise<number> {
+async function mintEntities(tx: Tx, layer: ParsedLayer, claims: ClaimIn[], mints: Map<string, MintRequest>): Promise<number> {
   if (mints.size === 0) return 0;
   const ids = [...mints.keys()];
+  const visible = async () =>
+    new Set((await tx<{ id: string }[]>`select id from entity where id = any(${ids}::text[])`).map((r) => r.id));
+  if (layer.scope !== 'public') {
+    const details = checkMints(layer, claims, await visible());
+    if (details.length) throw validation(details);
+  }
   const kinds = ids.map((id) => mints.get(id)!.kind);
   const inserted = await tx<{ id: string }[]>`
     insert into entity (id, kind, home_layer)
-    select id, kind, ${layer} from unnest(${ids}::text[], ${kinds}::text[]) as m(id, kind)
+    select id, kind, ${layer.id} from unnest(${ids}::text[], ${kinds}::text[]) as m(id, kind)
     on conflict (id) do nothing
     returning id`;
+  if (layer.scope === 'public' && inserted.length < ids.length) {
+    const seen = await visible();
+    const hidden = ids.filter((id) => !seen.has(id));
+    if (hidden.length) await tx`select rebox_publish_entities(${hidden}::text[], ${layer.id})`;
+  }
   return inserted.length;
 }
 
@@ -512,7 +523,10 @@ export function createWriter(db: Db, vocabCache: VocabCache): Writer {
       const vocab = await vocabCache.get();
 
       const details: ErrorDetail[] = [];
-      if (actor.kind === 'user') details.push(...checkMints(actor, parsed));
+      if (actor.kind === 'user') {
+        requireLayerWrite(actor, layer);
+        details.push(...checkMints(layer, claims));
+      }
       claims.forEach((c, index) => {
         for (const message of validateClaim(c, vocab, layer)) details.push({ index, message });
       });
@@ -538,7 +552,7 @@ export function createWriter(db: Db, vocabCache: VocabCache): Writer {
             }
           }
           const created = await ensureLayer(tx, layer, actor);
-          const minted = await mintEntities(tx, layer.id, mints);
+          const minted = await mintEntities(tx, layer, kept, mints);
           await checkReferences(tx, kept);
           const written =
             byPerson(actor) ? await upsertPersonClaims(tx, layer, actor, rows) : await upsertClaims(tx, layer.id, parsed.worker, parsed.runId, rows);
@@ -600,7 +614,7 @@ async function attributeClaimErrors(
     await db.withView(view, async (tx) => {
       await checkProvenance(tx, actor, parsed);
       await ensureLayer(tx, parsed.layer, actor);
-      await mintEntities(tx, parsed.layer.id, mints);
+      await mintEntities(tx, parsed.layer, parsed.claims, mints);
       await checkReferences(tx, parsed.claims);
       const details: ErrorDetail[] = [];
       for (const r of rows) {

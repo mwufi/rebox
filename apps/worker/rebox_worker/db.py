@@ -44,14 +44,18 @@ class Db:
 
     @contextmanager
     def view(
-        self, visible: Sequence[str] | None = None, writable: Sequence[str] = ()
+        self,
+        visible: Sequence[str] | None = None,
+        writable: Sequence[str] = (),
+        *,
+        also: Sequence[str] = (),
     ) -> Iterator[psycopg.Connection]:
-        """One transaction with the view set. ``visible=None`` means all public layers.
+        """One transaction with the view set. ``visible=None`` means all public layers, plus ``also``.
 
         Commits on normal exit, rolls back on exception.
         """
         with self.pool.connection() as conn, conn.transaction():
-            layers = public_layers(conn) if visible is None else visible
+            layers = [*public_layers(conn), *also] if visible is None else visible
             set_view(conn, layers, writable)
             yield conn
 

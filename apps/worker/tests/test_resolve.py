@@ -2,7 +2,7 @@
 
 import pytest
 
-from rebox_worker.ids import mint_id
+from rebox_worker.ids import mint_id, mint_prefix
 from rebox_worker.models import ClaimInput, EntityRef, IdRef, MintRef
 from rebox_worker.resolve import Resolver
 
@@ -734,3 +734,41 @@ def test_batch_local_keyed_targets_are_guarded_too(resolver):
     assert subjects[0] == subjects[1] == mint_id("company", {"domain": "plaid.com"}, "", "")
     assert subjects[2] == mint_id("company", {"x_handle": "anchor_x"}, "", "")
     assert subjects[3] == name_mint("Anchor")  # 6 chars: converges, but not onto the unsafe keyed one
+
+
+def test_private_layer_mints_local_ids_and_sees_only_public_and_itself(db, owner):
+    for layer, scope, who in [("firm/crm", "firm", None), ("user/zed/mail", "user", "zed")]:
+        owner.execute(
+            "insert into layer (id, scope, owner, source) values (%s, %s, %s, 'test') on conflict do nothing",
+            (layer, scope, who),
+        )
+    seed(owner, "rbx:company:acme", "company", ("domain", "acme.ai"))
+    seed(owner, "local:company:t-deal", "company", ("domain", "deal.ai"), layer="firm/crm")
+    claims = [
+        ci(company("Acme", domain="acme.ai"), "headcount", 1),
+        ci(company("Deal", domain="deal.ai"), "headcount", 2),
+        ci(company("New", domain="new.ai"), "headcount", 3),
+    ]
+
+    def subjects(layer):
+        res = Resolver(db, source="test", layer=layer).resolve(claims)
+        return [c.subject.id if isinstance(c.subject, IdRef) else c.subject.mint.id for c in res.claims[:3]]
+
+    firm = subjects("firm/crm")
+    assert firm[:2] == ["rbx:company:acme", "local:company:t-deal"]
+    assert firm[2] == mint_id("company", {"domain": "new.ai"}, "test", "", layer="firm/crm")
+    assert firm[2].startswith("local:company:t-")
+    mail = subjects("user/zed/mail")  # another private layer: it cannot see the firm's entity
+    assert mail[0] == "rbx:company:acme"
+    assert all(i.startswith(mint_prefix("user/zed/mail"), len("local:company:")) for i in mail[1:])
+    assert subjects("public/test")[1:] == [
+        mint_id("company", {"domain": d}, "test", "") for d in ("deal.ai", "new.ai")
+    ]
+
+
+def test_mint_prefixes_match_the_writer():
+    # The same values as localIdPrefix / mintPrefix in apps/api/src/auth.ts.
+    assert mint_prefix("public/hn") is None
+    assert mint_prefix("firm/crm") == "t-"
+    assert mint_prefix("user/zed/mail") == "uae8f5080a3-"
+    assert mint_prefix("team/zed/mail") == "g" + mint_prefix("user/zed/mail")[1:]
