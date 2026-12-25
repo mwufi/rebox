@@ -7,8 +7,9 @@ import { displayName } from '../lib/format';
 import { clearCache, useApi } from '../lib/hooks';
 import { useSession } from '../lib/session';
 import { sentence } from '../lib/signin';
-import { Button, Dialog, Input, Labeled, toast, type MenuItem } from '../ui';
+import { Button, Dialog, Input, Labeled, Select, toast, type MenuItem } from '../ui';
 import { EntityPicker } from './EntityPicker';
+import { mergedToast } from './merged';
 
 type Entry = Pick<EntityRef, 'id' | 'kind' | 'name'>;
 
@@ -50,16 +51,27 @@ export function ReportDuplicate({ entity, onClose }: { entity: Entry; onClose: (
   const client = useApi();
   const { refresh } = useSession();
   const [of, setOf] = useState('');
+  const [keep, setKeep] = useState<'this' | 'other'>('this');
+  const steward = useSession().card?.you.can?.review;
+  const merge = async () => {
+    const [from, into] = keep === 'this' ? [of, entity.id] : [entity.id, of];
+    await client.merge({ from, into });
+    clearCache();
+    mergedToast(client, [from]);
+  };
+  const report = async () => {
+    await client.reportDuplicate(entity.id, of);
+    toast('Sent to the stewards');
+  };
   return (
     <Ask
       title={`Is ${displayName(entity)} here twice?`}
-      action="Send to the stewards"
+      action={steward ? 'Merge' : 'Send to the stewards'}
       ready={!!of && of !== entity.id}
       onClose={onClose}
       onSend={async () => {
-        await client.reportDuplicate(entity.id, of);
+        await (steward ? merge() : report());
         refresh();
-        toast('Sent to the stewards');
         onClose();
       }}
     >
@@ -67,6 +79,22 @@ export function ReportDuplicate({ entity, onClose }: { entity: Entry; onClose: (
         <span className="labeled-name">The same as</span>
         <EntityPicker label="The same as" kind={entity.kind} value={of} onChange={setOf} placeholder={`Find the other ${entity.kind}`} />
       </div>
+      {steward && (
+        <Labeled label="Keep">
+          {(id) => (
+            <Select
+              id={id}
+              label="Keep"
+              value={keep}
+              onChange={(v) => setKeep(v as 'this' | 'other')}
+              options={[
+                { value: 'this', label: 'This entry' },
+                { value: 'other', label: 'The other entry' },
+              ]}
+            />
+          )}
+        </Labeled>
+      )}
     </Ask>
   );
 }

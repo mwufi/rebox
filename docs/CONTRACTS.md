@@ -166,7 +166,7 @@ Columns and sorting (all optional), so one request fills a page of a table:
 | Method + path | Effect |
 | --- | --- |
 | `GET /v0/review?status=open` | `[review_item + candidate EntityRefs]` |
-| `POST /v0/admin/merge {"from","into","review_id?"}` | sets `entity.merged_into`, logs `merge_log`, resolves review item, emits `change` op `merge` |
+| `POST /v0/admin/merge {"from","into","review_id?"}` | sets `entity.merged_into`, logs `merge_log`, resolves the review item and any open duplicate report of the same two, emits `change` op `merge` |
 | `POST /v0/admin/split {"id"}` | clears `merged_into`, logs, emits `split` |
 | `POST /v0/admin/review/:id/dismiss` | marks dismissed |
 | `POST /v0/admin/predicates {"predicates": [{id, subject_kinds, object_kind, cardinality, meta}]}` | adds or replaces up to 200 predicates → `{"created", "updated"}`. A kind exists once a predicate names it. An attribute cannot become an edge or the reverse (409) |
@@ -433,7 +433,7 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 - A new thing gets the id the worker would mint for the same identity (§3), or a random one when it has none. If something of that kind already has the same website, domain or handle, the request is refused with the entity to use. A suggestion that hits this when it is accepted adds its facts to the existing entity, which keeps its name.
 - **Suggestions** need a source or a note. They are checked in full when filed (the write is run and rolled back), are visible only to their author and to stewards, and are not claims until accepted. Accepting publishes them under the author's name with `approved_by`. An account can have 100 open, and 100 open duplicate reports.
 - `current` on each change of a suggestion is what the public graph says at that moment.
-- **History** events have a `type`: `edit` (`id`, `by`, `approved_by`, `note`, `layer`, `undoes`, `undone`, `changes: [{subject, predicate, object, before, after}]`), `merge` / `split` (`from`, `into`, `by`), and `bot` (`worker`, `source`, `layer`, `facts` first written that day). Row-level security applies: Team edits show only to the Team.
+- **History** events have a `type`: `edit` (`id`, `by`, `approved_by`, `note`, `layer`, `undoes`, `undone`, `changes: [{subject, predicate, object, before, after}]`), `merge` / `split` (`from`, `into`, `by`, `undone`; `/v0/admin/split` takes back a merge that is not undone), and `bot` (`worker`, `source`, `layer`, `facts` first written that day). Row-level security applies: Team edits show only to the Team.
 - **Undo** puts back every fact the action changed, as a new action. It is refused while a newer change to any of them stands. On the public graph a steward may undo anything, and a person who may publish their own; in the Team space anyone in the Team. Undoing the change that created a page removes the page if nothing else mentions it.
 - `you.waiting` on the card of a steward counts open suggestions, review items and removal requests.
 

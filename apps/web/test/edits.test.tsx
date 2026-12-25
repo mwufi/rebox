@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { createClient, type HistoryEvent, type ServerCard } from '../src/api';
 import { EditFact, NewEntry, readDate } from '../src/components/EditFact';
+import { ReportDuplicate } from '../src/components/EntryActions';
 import { History } from '../src/components/History';
 import { clearCache } from '../src/lib/hooks';
 import { HOME } from '../src/lib/servers';
@@ -17,6 +18,7 @@ import { ODILE, PREDICATES, QUILLWORK, fact, mockFetch, ref } from './fixtures';
 
 const quill = ref(QUILLWORK.id, 'Quillwork');
 const PUBLISHER: ServerCard['you'] = { role: 'user', id: 'ada', name: 'Ada', can_read: true, can: { publish: true, suggest: true } };
+const STEWARD: ServerCard['you'] = { role: 'user', id: 'bo', name: 'Bo', can_read: true, can: { publish: true, suggest: true, review: true } };
 const MEMBER: ServerCard['you'] = { role: 'user', id: 'cy', name: 'Cy', can_read: true, can: { suggest: true } };
 
 function show(you: ServerCard['you'], ui: ReactNode, routes: Parameters<typeof mockFetch>[0] = {}, path = '/') {
@@ -149,6 +151,47 @@ describe('History', () => {
     await userEvent.click(within(items[0]!).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(onChange).toHaveBeenCalled());
     expect(m.calls.some((c) => c.url === '/v0/edits/a1/undo')).toBe(true);
+  });
+
+  it('lets a steward take back a merge that still stands', async () => {
+    const merge = (from: string, undone: boolean): HistoryEvent => ({ type: 'merge', at: '2026-12-01T10:00:00.000Z', by: { id: 'bo', name: 'Bo' }, from: ref(from, 'Quill Works'), into: quill, undone });
+    const routes = { [`GET ${page}`]: () => ({ events: [merge('rbx:company:q2', false), merge('rbx:company:q3', true)], next: null }), 'POST /v0/admin/split': () => ({}) };
+    const m = show(STEWARD, <History id={quill.id} />, routes);
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(m.posts()).toEqual([{ id: 'rbx:company:q2' }]));
+  });
+});
+
+describe('ReportDuplicate', () => {
+  const other = ref('rbx:company:q2', 'Quill Works');
+  const routes = {
+    'GET /v0/entities?*': () => [other],
+    'GET /v0/search?*': () => [{ ...other, score: 1 }],
+    [`POST /v0/entities/rbx%3Acompany%3Aquillwork/duplicate`]: () => ({ review_id: 1 }),
+    'POST /v0/admin/merge': () => ({}),
+  };
+  const pick = async () => {
+    await userEvent.type(await screen.findByRole('combobox', { name: 'The same as' }), 'Quill');
+    await userEvent.click(within(await screen.findByRole('listbox')).getByText('Quill Works'));
+  };
+
+  it('goes to the stewards when a member reports it', async () => {
+    const m = show(MEMBER, <ReportDuplicate entity={quill} onClose={() => {}} />, routes);
+    await pick();
+    expect(screen.queryByText('Keep')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Send to the stewards' }));
+    expect(await screen.findByText('Sent to the stewards')).toBeTruthy();
+    expect(m.posts()).toEqual([{ of: other.id }]);
+  });
+
+  it('merges at once for a steward, into the entry they keep', async () => {
+    const m = show(STEWARD, <ReportDuplicate entity={quill} onClose={() => {}} />, routes);
+    await pick();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Keep' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'The other entry' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    expect(await screen.findByText('Merged')).toBeTruthy();
+    expect(m.posts()).toEqual([{ from: quill.id, into: other.id }]);
   });
 });
 

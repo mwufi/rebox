@@ -468,9 +468,19 @@ export interface EditEvent {
   undone: boolean;
   changes: { subject: EntityRef; predicate: string; object: EntityRef | null; before: FactState | null; after: FactState | null }[];
 }
+export interface MergeEvent {
+  type: 'merge' | 'split';
+  at: string;
+  by: Person;
+  from: EntityRef;
+  into: EntityRef;
+  /** Split again since. */
+  undone: boolean;
+}
+
 export type HistoryEvent =
   | EditEvent
-  | { type: 'merge' | 'split'; at: string; by: Person; from: EntityRef; into: EntityRef }
+  | MergeEvent
   | { type: 'bot'; at: string; worker: string; source: string; layer: string; facts: number };
 
 export interface Removal {
