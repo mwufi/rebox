@@ -29,6 +29,8 @@ export interface Config {
   /** Lets the first person in as the owner, while the graph has none (CONTRACTS §18). */
   setupToken: string | null;
   sessionDays: number;
+  /** Ends a session nobody used for this long; unset, none ends before its day. */
+  idleMinutes?: number;
   watch?: WatchConfig;
   /** Request limits (CONTRACTS §52). */
   limits?: boolean;
@@ -93,6 +95,12 @@ function sessionDays(value: string | undefined): number {
   return days;
 }
 
+function idleMinutes(value: string | undefined): number {
+  const minutes = Number(value?.trim() || 0);
+  if (!Number.isInteger(minutes) || (minutes !== 0 && minutes < 5) || minutes > 43200) throw new Error(`invalid REBOX_IDLE_MINUTES: ${value} (5 to 43200, or 0 for never)`);
+  return minutes;
+}
+
 function logDays(value: string | undefined): number {
   const days = Number(value?.trim() || 400);
   if (!Number.isInteger(days) || days < 90 || days > 3650) throw new Error(`invalid REBOX_LOG_DAYS: ${value} (90 to 3650)`);
@@ -133,6 +141,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     providers: providersFromEnv(env),
     setupToken: setupToken(env.REBOX_SETUP_TOKEN),
     sessionDays: sessionDays(env.REBOX_SESSION_DAYS),
+    idleMinutes: idleMinutes(env.REBOX_IDLE_MINUTES),
     watch: watch(env),
     trustProxy: env.REBOX_TRUST_PROXY === 'true',
     logDays: logDays(env.REBOX_LOG_DAYS),

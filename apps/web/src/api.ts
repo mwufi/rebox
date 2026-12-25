@@ -402,10 +402,14 @@ export interface Account {
   created_at: string;
   last_seen_at: string | null;
   sign_ins: { provider: string; email: string | null }[];
+  /** How many browsers are signed in. */
+  sessions: number;
+  /** Has an API token, which lasts until somebody ends it. */
+  has_token?: boolean;
+  token_used_at?: string | null;
 }
 
 export interface Me extends Account {
-  sessions: number;
   /** Each time someone else could get in: their sign-in link was used, or they made a token. Newest first. */
   entries: { by: { id: string; name: string | null }; how: 'link' | 'token'; at: string }[];
 }
@@ -668,6 +672,7 @@ export function createClient(opts: ClientOptions = {}) {
     accounts: (o: Sig = {}) => call<Account[]>('GET', '/v0/admin/users', o),
     changeAccount: (id: string, body: { role?: GraphRole; status?: Account['status'] }) =>
       call<Omit<Account, 'sign_ins'>>('PATCH', `/v0/admin/users/${enc(id)}`, { body }),
+    endToken: (id: string) => call<{ id: string; has_token: false }>('DELETE', `/v0/admin/users/${enc(id)}/token`),
     signInLink: (id: string) => call<{ link: string; expires_at: string }>('POST', `/v0/admin/users/${enc(id)}/sign-in-link`, { body: {} }),
     securityLog: (p: { action?: string; before?: number | null } & Sig = {}) =>
       call<{ events: SecurityEvent[]; next: number | null }>('GET', `/v0/admin/log${qs({ action: p.action, before: p.before })}`, p),

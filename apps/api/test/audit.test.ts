@@ -57,6 +57,8 @@ const STEPS: Step[] = [
   ['POST /v0/admin/users', 'account.made', () => t.post('/v0/admin/users', { id: 'ed', name: 'Ed', role: 'editor' }, owner), () => 'ed'],
   ['PATCH /v0/admin/users/:id', 'account.changed', () => t.patch('/v0/admin/users/ed', { role: 'steward' }, owner), () => 'ed'],
   ['POST /v0/admin/users/:id/token', 'account.token_made', () => t.post('/v0/admin/users/ed/token', {}, owner), () => 'ed'],
+  ['DELETE /v0/admin/users/:id/token', 'account.token_ended', () => t.del('/v0/admin/users/ed/token', owner), () => 'ed'],
+  ['GET /v0/admin/users.csv', 'people.exported', () => t.get('/v0/admin/users.csv', owner)],
   ['POST /v0/admin/users/:id/sign-in-link', 'account.link_made', () => t.post('/v0/admin/users/ed/sign-in-link', {}, owner), () => 'ed'],
   ['POST /v0/me/sign-in-link', 'account.link_made', () => t.post('/v0/me/sign-in-link', {}, owner), () => 'olive'],
   ['POST /v0/admin/invites', 'invite.made', async () => {

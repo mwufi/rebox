@@ -2,7 +2,8 @@ import { MoreHorizontal, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import type { Account, GraphRole, GraphSettings, Invite } from '../../api';
 import { ROLE_NAMES } from '../../components/AccountMenu';
-import { initials, relativeTime } from '../../lib/format';
+import { saveFile } from '../../lib/csv';
+import { hostOf, initials, relativeTime } from '../../lib/format';
 import { useApi } from '../../lib/hooks';
 import { useSession } from '../../lib/session';
 import { sentence } from '../../lib/signin';
@@ -150,6 +151,7 @@ function Person({ account, onChange, onLink }: { account: Account; onChange: (ne
     ...(active && account.sign_ins.length === 0
       ? [{ label: 'Make a sign-in link', onSelect: () => void client.signInLink(account.id).then((r) => onLink(r.link), failed) }]
       : []),
+    ...(account.has_token ? [{ label: 'End the API token', onSelect: () => void client.endToken(account.id).then(() => onChange({ has_token: false }), failed) }] : []),
     active ? { label: 'Remove access', danger: true, onSelect: () => setConfirming(true) } : { label: 'Give access back', onSelect: () => void change({ status: 'active' }) },
   ];
   const email = account.sign_ins.find((s) => s.email)?.email;
@@ -165,6 +167,7 @@ function Person({ account, onChange, onLink }: { account: Account; onChange: (ne
         </span>
         <span className="muted small">
           {email ?? account.id}
+          {account.has_token && <span> · API token{account.token_used_at ? `, used ${relativeTime(account.token_used_at)}` : ', never used'}</span>}
           <span className="person-seen"> · {account.last_seen_at ? `seen ${relativeTime(account.last_seen_at)}` : 'not signed in yet'}</span>
         </span>
       </span>
@@ -201,6 +204,13 @@ export function PeopleSettings() {
   if (error) return <p className="settings-error">{error}</p>;
   if (!people.data || !invites.data) return null;
 
+  const download = async () => {
+    try {
+      saveFile(await client.download('/v0/admin/users.csv'), `people-${hostOf(client.base || window.location.href)}-${new Date().toISOString().slice(0, 10)}.csv`);
+    } catch (err) {
+      failed(err);
+    }
+  };
   const cancel = async (i: Invite) => {
     try {
       await client.cancelInvite(i.id);
@@ -217,9 +227,12 @@ export function PeopleSettings() {
           <h2>
             People <span className="muted">{order.filter((a) => a.status === 'active').length}</span>
           </h2>
-          <Button variant="primary" onClick={() => setInviting(true)}>
-            Invite
-          </Button>
+          <span className="settings-actions">
+            <Button onClick={() => void download()}>Download CSV</Button>
+            <Button variant="primary" onClick={() => setInviting(true)}>
+              Invite
+            </Button>
+          </span>
         </header>
         <ul className="settings-list people">
           {order.map((a) => (

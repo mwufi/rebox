@@ -117,6 +117,24 @@ A server that is down cannot send anything. For that, let an uptime service of y
 | … sign-ins or requests were refused in the last hour | Somebody is trying keys, or a script still uses an old one. Settings → Security log says from where |
 | The disk is almost full | Keep fewer backups (`./rebox set BACKUP_KEEP=7`), and run `docker image prune` to delete leftovers of old builds |
 
+## Who can get in
+
+**Settings → People** lists every account: how the person signs in, their role, when they were last here, and whether they have an API token, which lasts until somebody ends it. To go through the list with a colleague, press **Download CSV**, or run:
+
+```
+./rebox people > people-2026-12.csv
+```
+
+The download is written to the security log, which shows that the review took place.
+
+A browser stays signed in for 30 days. For a firm that signs in with its own provider, a day is better, because the provider then checks the person every morning. To also end sessions that nobody used for an hour:
+
+```
+./rebox set REBOX_SESSION_DAYS=1 REBOX_IDLE_MINUTES=60
+```
+
+Someone who came in with a link and has no provider needs a new link when their session ends.
+
 ## The security log
 
 **Settings → Security log** shows owners who signed in, who was refused, who changed people, settings and bots, and who downloaded or deleted the Team's data, each with the time and the address it came from. **Download CSV** saves all of it, and so does this:

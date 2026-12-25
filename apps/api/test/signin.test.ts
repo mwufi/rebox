@@ -21,6 +21,7 @@ providers.push(
 );
 const SETUP = 'f'.repeat(32);
 const t = setupApp({ env: 'prod', config: { providers } });
+const strict = setupApp({ env: 'prod', config: { idleMinutes: 30 } });
 const bare = setupApp({ env: 'prod', config: { setupToken: SETUP } });
 afterAll(() => local.close());
 
@@ -329,6 +330,30 @@ describe('accounts and sessions', () => {
     expect(Math.abs((await ends(b.id)) - start)).toBeLessThan(60_000);
     await t.owner`update account_session set expires_at = now() where account_id = ${a.id}`;
     expect((await t.get('/v0/me', bearer(a.token))).status).toBe(401);
+  });
+
+  it('a session nobody used for the set time ends, and an account token does not', async () => {
+    const me = async (token: string) => (await strict.get('/v0/me', bearer(token))).status;
+    const a = await newcomer();
+    const unused = (minutes: number) => t.owner`update account_session set last_used_at = now() - ${minutes} * interval '1 minute' where account_id = ${a.id}`;
+    await unused(29);
+    expect(await me(a.token)).toBe(200);
+    // That use counts: another 29 minutes later the session is still alive.
+    const [use] = await t.owner`select last_used_at > now() - interval '1 minute' as noted from account_session where account_id = ${a.id}`;
+    expect(use!.noted).toBe(true);
+    await unused(31);
+    expect(await me(a.token)).toBe(401);
+    expect((await t.get('/v0/me', bearer(a.token))).status).toBe(200);
+    const token = (await t.post(`/v0/admin/users/${a.id}/token`, {}, admin)).body.token;
+    await t.owner`update account set token_used_at = now() - interval '1 year' where id = ${a.id}`;
+    expect(await me(token)).toBe(200);
+  });
+
+  it('says for how long an unused session lasts', () => {
+    const env = { DATABASE_URL: 'postgres://x' };
+    expect(loadConfig(env).idleMinutes).toBe(0);
+    expect(loadConfig({ ...env, REBOX_IDLE_MINUTES: '60' }).idleMinutes).toBe(60);
+    expect(() => loadConfig({ ...env, REBOX_IDLE_MINUTES: '2' })).toThrow('REBOX_IDLE_MINUTES');
   });
 
   it('a signed-in account connects a provider, and nobody else can take it', async () => {
