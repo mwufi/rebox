@@ -1,0 +1,493 @@
+#!/usr/bin/env bash
+# Run your own Rebox server. `./rebox help` lists the commands; docs/SELF_HOSTING.md explains them.
+# Needs Docker with Compose 2.30 or newer, and nothing else. Works with the bash 3.2 on macOS.
+set -euo pipefail
+
+# The home folder holds rebox.env and backups/. After install.sh it is the folder with the
+# `rebox` link and `current` points at the code; in a git clone both are the clone.
+home="${REBOX_HOME:-$(cd "$(dirname "$0")" && pwd)}"
+self="$0"
+while [ -L "$self" ]; do
+  target="$(readlink "$self")"
+  case "$target" in /*) self="$target" ;; *) self="$(dirname "$self")/$target" ;; esac
+done
+code="$(cd "$(dirname "$self")" && pwd -P)"
+env_file="$home/rebox.env"
+backups="$home/backups"
+repo="${REBOX_REPO:-mwufi/rebox}"
+
+say() { printf '%s\n' "$*"; }
+step() { printf '  %s\n' "$*"; }
+die() { printf 'rebox: %s\n' "$*" >&2; exit 1; }
+
+usage() {
+  cat <<'EOF'
+Usage: ./rebox <command>
+
+  up [options]          install or start the server, then print its address
+      --name TEXT         what the graph is called
+      --domain HOST       a real address, such as graph.example.org; turns on HTTPS
+      --private-tls       with --domain: use a private certificate (a VPN or test address)
+      --port N            the port on this machine without a domain (default 3000)
+      --members-only      only signed-in people can read
+  setup-link            print the one-time link that makes the first owner
+  sign-in-link ID       print a one-time sign-in link for an account (someone is locked out)
+  status                version, health, last backup, failed jobs and disk space
+  set KEY=VALUE ...     change a setting in rebox.env and restart
+  bots on SOURCE ...    fill the graph from these sources (hn, wikidata, github, x, exa, ...)
+  bots off              stop the bots
+  worker ARGS ...       run one rebox-worker command, such as: worker dedupe --dry-run
+  backup                back up everything into one file in backups/
+  restore FILE [--yes]  replace this server's data with a backup
+  upgrade [VERSION]     back up, then move to the newest release (or VERSION)
+  rollback [--yes]      go back to the version and data from before the last upgrade
+  logs [SERVICE]        follow the logs
+  stop                  stop the server; the data stays
+EOF
+}
+
+# ── settings (rebox.env: KEY=value lines, readable only by you) ─────────────────────────────
+
+get() { # KEY [default]
+  local line
+  line="$(grep -E "^$1=" "$env_file" 2>/dev/null | tail -n 1 || true)"
+  if [ -n "$line" ]; then printf '%s' "${line#*=}"; else printf '%s' "${2:-}"; fi
+}
+
+put() { # KEY VALUE
+  case "$2" in *$'\n'*) die "$1 cannot contain a line break" ;; esac
+  local tmp="$env_file.tmp"
+  (umask 077; { grep -vE "^$1=" "$env_file" 2>/dev/null || true; printf '%s=%s\n' "$1" "$2"; } >"$tmp")
+  mv "$tmp" "$env_file"
+}
+
+random() { od -An -N16 -tx1 /dev/urandom | tr -d ' \n'; }
+
+new_env() {
+  local key
+  (umask 077; cat >"$env_file" <<EOF
+# Settings of this Rebox server. It holds secrets: keep it private and out of git.
+# Change one with: ./rebox set KEY=value
+EOF
+  )
+  for key in POSTGRES_PASSWORD APP_DB_PASSWORD METRICS_DB_PASSWORD ADMIN_TOKEN INGEST_TOKEN REBOX_SETUP_TOKEN; do
+    put "$key" "$(random)"
+  done
+  put REBOX_NAME "Rebox"
+  put REBOX_ACCESS public
+  put REBOX_SOURCES ""
+  put REBOX_PORT 3000
+}
+
+# The address people type. Everything else (origins, links) follows from it.
+set_url() {
+  local domain port
+  domain="$(get REBOX_DOMAIN)"
+  if [ -n "$domain" ]; then
+    port="$(get REBOX_HTTPS_PORT 443)"
+    if [ "$port" = 443 ]; then put REBOX_URL "https://$domain"; else put REBOX_URL "https://$domain:$port"; fi
+  else
+    put REBOX_URL "http://localhost:$(get REBOX_PORT 3000)"
+  fi
+}
+
+need_env() { [ -f "$env_file" ] || die "no server here yet; start one with: ./rebox up"; }
+
+# ── docker ──────────────────────────────────────────────────────────────────────────────────
+
+check_docker() {
+  command -v docker >/dev/null || die "Docker is not installed: https://docs.docker.com/engine/install/"
+  local v
+  v="$(docker compose version --short 2>/dev/null | sed 's/^v//')" || true
+  [ -n "$v" ] || die "Docker Compose is missing: https://docs.docker.com/compose/install/"
+  case "$v" in
+    1.* | 2.[0-9].* | 2.[12][0-9].*) die "Docker Compose $v is too old; Rebox needs 2.30 or newer" ;;
+  esac
+  docker info >/dev/null 2>&1 || die "cannot reach Docker; is it running, and may this user use it?"
+}
+
+version() {
+  if [ -f "$code/VERSION" ]; then cat "$code/VERSION"; else printf 'dev'; fi
+}
+
+compose() {
+  local profiles=()
+  [ -z "$(get REBOX_DOMAIN)" ] || profiles+=(--profile https)
+  [ -z "$(get REBOX_SOURCES)" ] || profiles+=(--profile bots)
+  # Exported shell variables would win over rebox.env, so pass only what is ours.
+  env -u POSTGRES_PASSWORD -u APP_DB_PASSWORD -u METRICS_DB_PASSWORD -u REBOX_DOMAIN -u REBOX_PORT -u REBOX_URL \
+    REBOX_VERSION="$(version)" REBOX_ENV_FILE="$env_file" REBOX_BACKUPS="$backups" \
+    docker compose --env-file "$env_file" -f "$code/deploy/compose.yml" \
+    ${REBOX_COMPOSE_OVERLAY:+-f "$REBOX_COMPOSE_OVERLAY"} \
+    ${profiles[@]+"${profiles[@]}"} "$@"
+}
+
+images() {
+  # An installed version never changes, so its images are built or downloaded once.
+  if installed && docker image inspect "$(get REBOX_IMAGE ghcr.io/mwufi/rebox)-api:$(version)" >/dev/null 2>&1 \
+    && { [ -z "$(get REBOX_SOURCES)" ] || docker image inspect "$(get REBOX_IMAGE ghcr.io/mwufi/rebox)-worker:$(version)" >/dev/null 2>&1; }; then
+    return
+  fi
+  case "$(version)" in
+    v*)
+      step "Downloading Rebox $(version)"
+      if compose pull --quiet; then return; fi
+      step "No ready-made images for $(version); building them instead (a few minutes)"
+      ;;
+    *) step "Building Rebox from this folder (a few minutes the first time)" ;;
+  esac
+  local log="$home/build.log"
+  if ! compose build >"$log" 2>&1; then
+    tail -n 30 "$log" >&2
+    die "the build failed; the whole log is in $log"
+  fi
+  rm -f "$log"
+}
+
+# All containers running and healthy, or the reason why not.
+start() {
+  local wait_log="$home/start.log"
+  if ! compose up -d --no-build --remove-orphans --wait --wait-timeout 180 >"$wait_log" 2>&1; then
+    # `up --wait` also fails when a one-shot container exits 0, so ask the server itself.
+    if [ "$(compose ps -a migrate --format '{{.ExitCode}}' 2>/dev/null)" != 0 ] || ! healthy; then
+      tail -n 5 "$wait_log" >&2
+      compose logs --no-log-prefix --tail 20 migrate api >&2 || true
+      rm -f "$wait_log"
+      return 1
+    fi
+  fi
+  rm -f "$wait_log"
+}
+
+healthy() {
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    if compose exec -T api node -e "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep "$i"
+  done
+  return 1
+}
+
+# Calls the API from inside its own container, so it works whatever is published outside.
+# The admin token goes in through the container's environment, never on a command line.
+api() { # METHOD PATH [JSON]
+  # shellcheck disable=SC2016
+  compose exec -T api node -e '
+    const [method, path, body] = process.argv.slice(1);
+    const headers = { authorization: `Bearer ${process.env.ADMIN_TOKEN}` };
+    if (body) headers["content-type"] = "application/json";
+    fetch("http://127.0.0.1:3000" + path, { method, headers, body }).then(async (r) => {
+      process.stdout.write(await r.text());
+      process.exit(r.ok ? 0 : 1);
+    }, (e) => { console.error(String(e)); process.exit(1); });
+  ' "$@"
+}
+
+field() { # NAME: one top-level field of the JSON on stdin
+  compose exec -T api node -e '
+    let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
+      try { const v = JSON.parse(s)[process.argv[1]]; process.stdout.write(v == null ? "" : String(v)); } catch { process.exit(1); }
+    });' "$1"
+}
+
+confirm() { # QUESTION
+  [ "${yes:-}" != 1 ] || return 0
+  [ -t 0 ] || die "$1 Add --yes to go ahead."
+  local answer
+  printf '%s [y/N] ' "$1"
+  read -r answer
+  case "$answer" in y | Y | yes) ;; *) die "nothing changed" ;; esac
+}
+
+# ── commands ────────────────────────────────────────────────────────────────────────────────
+
+cmd_up() {
+  local name='' domain='' port='' members='' tls=''
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --name) name="${2:?--name needs a value}"; shift 2 ;;
+      --domain) domain="${2:?--domain needs a value}"; shift 2 ;;
+      --port) port="${2:?--port needs a value}"; shift 2 ;;
+      --members-only) members=1; shift ;;
+      --private-tls) tls=1; shift ;;
+      *) die "unknown option $1 (see ./rebox help)" ;;
+    esac
+  done
+  case "$domain" in *[!a-zA-Z0-9.-]*) die "--domain takes a bare address such as graph.example.org" ;; esac
+  case "$port" in *[!0-9]*) die "--port takes a number" ;; esac
+  check_docker
+  if [ ! -f "$env_file" ]; then
+    # New passwords cannot open an old database, so do not make them if one is there.
+    if docker volume inspect "${REBOX_PROJECT:-rebox}_pgdata" >/dev/null 2>&1; then
+      die "this machine already has a Rebox database but $env_file is missing. Put the file back, or restore a backup (it holds a copy)."
+    fi
+    new_env
+    [ -z "${REBOX_PROJECT:-}" ] || put REBOX_PROJECT "$REBOX_PROJECT"
+  fi
+  [ -z "$name" ] || put REBOX_NAME "$name"
+  [ -z "$domain" ] || put REBOX_DOMAIN "$domain"
+  [ -z "$port" ] || put REBOX_PORT "$port"
+  [ -z "$members" ] || put REBOX_ACCESS private
+  [ -z "$tls" ] || put REBOX_TLS_LINE "tls internal"
+  set_url
+  mkdir -p "$backups"
+  chmod 700 "$backups"
+  say "Rebox $(version) in $home"
+  images
+  step "Starting"
+  start || die "the server did not start. Its last messages are above; ./rebox logs has the rest."
+  say ""
+  say "$(get REBOX_NAME) is running at $(get REBOX_URL)"
+  if [ "$(api GET /v0/server | field setup)" = true ]; then
+    say ""
+    cmd_setup_link
+  fi
+  if [ -z "$(get REBOX_DOMAIN)" ]; then
+    say ""
+    say "Only this machine can open that address. If the server is somewhere else, first run this on"
+    say "your own computer:  ssh -L $(get REBOX_PORT 3000):localhost:$(get REBOX_PORT 3000) <user>@<server>"
+    say "To give it a real address with HTTPS:  ./rebox up --domain graph.example.org"
+  fi
+}
+
+cmd_setup_link() {
+  need_env
+  if [ "$(api GET /v0/server | field setup)" != true ]; then
+    say "This server already has an owner. For someone who is locked out: ./rebox sign-in-link <account id>"
+    return
+  fi
+  say "Open this link to become the owner. It works once:"
+  say "  $(get REBOX_URL)/setup#$(get REBOX_SETUP_TOKEN)"
+}
+
+cmd_sign_in_link() {
+  need_env
+  case "${1:-}" in '' | *[!a-z0-9_.-]*) die "usage: ./rebox sign-in-link <account id>" ;; esac
+  local reply url
+  reply="$(api POST "/v0/admin/users/$1/sign-in-link" '{}')" || die "$reply"
+  url="$(printf '%s' "$reply" | field url)"
+  say "A sign-in link for $1. It works once:"
+  say "  $url"
+}
+
+cmd_status() {
+  need_env
+  check_docker
+  say "$(get REBOX_NAME) at $(get REBOX_URL)"
+  step "version      $(version)"
+  if healthy; then step "server       healthy"; else step "server       NOT ANSWERING (./rebox logs api)"; fi
+  local last
+  last="$(find "$backups" -maxdepth 1 -name 'rebox-*.tar' 2>/dev/null | sort | tail -n 1)"
+  step "last backup  $([ -n "$last" ] && basename "$last" || echo none)"
+  step "bots         $(get REBOX_SOURCES | grep . || echo off)"
+  step "database     $(compose exec -T db psql -U postgres -XAt rebox -c "select pg_size_pretty(pg_database_size('rebox'))" 2>/dev/null || echo unknown)"
+  step "free disk    $(df -h "$home" | awk 'NR==2 {print $4}')"
+  compose ps --format '  {{.Service}}\t{{.Status}}'
+}
+
+cmd_set() {
+  need_env
+  [ $# -gt 0 ] || die "usage: ./rebox set KEY=value"
+  local pair key
+  for pair in "$@"; do
+    key="${pair%%=*}"
+    case "$pair" in *=*) ;; *) die "usage: ./rebox set KEY=value" ;; esac
+    case "$key" in
+      '' | *[!A-Z0-9_]*) die "$key is not a setting name" ;;
+      POSTGRES_PASSWORD) die "the database already uses POSTGRES_PASSWORD; it cannot be changed here" ;;
+      REBOX_URL) die "REBOX_URL follows from REBOX_DOMAIN and REBOX_PORT; set those" ;;
+    esac
+    put "$key" "${pair#*=}"
+  done
+  set_url
+  start || die "the server did not start with the new settings; ./rebox logs api"
+  say "Saved. $(get REBOX_NAME) is running at $(get REBOX_URL)"
+}
+
+cmd_bots() {
+  need_env
+  case "${1:-}" in
+    on)
+      shift
+      [ $# -gt 0 ] || die "usage: ./rebox bots on <source> ..."
+      local list
+      list="$(printf '%s,' "$@")"
+      put REBOX_SOURCES "${list%,}"
+      images
+      start || die "the bots did not start; ./rebox logs worker"
+      say "Bots are on: $(get REBOX_SOURCES). The first run starts within a minute; ./rebox logs worker"
+      ;;
+    off)
+      compose --profile bots stop worker scheduler >/dev/null 2>&1 || true
+      put REBOX_SOURCES ""
+      say "Bots are off. What they found stays."
+      ;;
+    *) die "usage: ./rebox bots on <source> ... | ./rebox bots off" ;;
+  esac
+}
+
+cmd_worker() {
+  need_env
+  compose --progress quiet --profile bots run --rm worker "$@"
+}
+
+cmd_backup() { # [label]
+  need_env
+  local file
+  file="$(compose --progress quiet run --rm --no-deps -T backup now "${1:-manual}")" || die "the backup failed"
+  say "$backups/$file"
+}
+
+manifest() { tar -xOf "$1" manifest 2>/dev/null; }
+
+cmd_restore() {
+  local file='' yes="${yes:-}"
+  while [ $# -gt 0 ]; do
+    case "$1" in --yes) yes=1 ;; *) file="$1" ;; esac
+    shift
+  done
+  [ -n "$file" ] || die "usage: ./rebox restore <file>"
+  [ -f "$file" ] || die "no such file: $file"
+  file="$(cd "$(dirname "$file")" && pwd)/$(basename "$file")"
+  local about m missing=''
+  about="$(manifest "$file")" || die "$file is not a Rebox backup"
+  for m in $(printf '%s\n' "$about" | sed -n 's/^migrations=//p'); do
+    [ -f "$code/db/migrations/$m.sql" ] || missing="$missing $m"
+  done
+  [ -z "$missing" ] || die "this backup is from a newer Rebox ($(printf '%s\n' "$about" | sed -n 's/^version=//p')); upgrade first"
+  check_docker
+  say "Backup of $(printf '%s\n' "$about" | sed -n 's/^created_at=//p'):"
+  printf '%s\n' "$about" | grep -E '^(entries|facts|accounts)=' | sed 's/^/  /; s/=/ /'
+
+  if [ ! -f "$env_file" ]; then
+    if docker volume inspect "${REBOX_PROJECT:-rebox}_pgdata" >/dev/null 2>&1; then
+      die "this machine already has a Rebox database but $env_file is missing"
+    fi
+    step "Taking the settings from the backup"
+    (umask 077; tar -xOf "$file" rebox.env >"$env_file")
+    [ -z "${REBOX_PROJECT:-}" ] || put REBOX_PROJECT "$REBOX_PROJECT"
+    set_url
+  fi
+  mkdir -p "$backups"
+  chmod 700 "$backups"
+  compose config -q || die "rebox.env is not usable"
+  images
+  compose up -d --no-build --wait db >/dev/null 2>&1 || die "the database did not start; ./rebox logs db"
+  if [ "$(compose exec -T db psql -U postgres -XAt rebox -c "select to_regclass('public.entity') is not null" 2>/dev/null)" = t ]; then
+    confirm "This replaces everything on $(get REBOX_NAME)."
+    step "Backing up what is here now"
+    step "$(cmd_backup before-restore)"
+  fi
+  step "Restoring"
+  compose --profile bots --profile https stop api worker scheduler backup >/dev/null 2>&1 || true
+  if ! compose --progress quiet run --rm --no-deps -T -v "$file:/restore.tar:ro" backup restore >/dev/null; then
+    start || true
+    die "the restore failed; the server still has its old data"
+  fi
+  start || die "the data is restored but the server did not start; ./rebox logs"
+  say "Restored. $(get REBOX_NAME) is running at $(get REBOX_URL)"
+}
+
+# ── upgrades: install.sh keeps each version in versions/ and `current` points at one ────────
+
+installed() { [ -L "$home/current" ]; }
+
+fetch() { # VERSION → prints it, with its code in versions/<it>
+  local want="${1:-}" tmp
+  if [ -z "$want" ]; then
+    want="$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)" || true
+    [ -n "$want" ] || want=main
+  fi
+  case "$want" in *[!a-zA-Z0-9._-]*) die "not a version: $want" ;; esac
+  if [ "$want" = main ]; then
+    tmp="$(curl -fsSL -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$repo/commits/main")" || die "cannot reach GitHub"
+    want="main-$(printf '%s' "$tmp" | cut -c1-12)"
+    tmp="https://github.com/$repo/archive/${tmp}.tar.gz"
+  else
+    tmp="https://github.com/$repo/archive/refs/tags/$want.tar.gz"
+  fi
+  if [ ! -f "$home/versions/$want/VERSION" ]; then
+    mkdir -p "$home/versions/.new"
+    curl -fsSL "$tmp" | tar -xz --strip-components 1 -C "$home/versions/.new" || die "cannot download Rebox $want"
+    [ -x "$home/versions/.new/rebox" ] || die "Rebox $want cannot be installed this way"
+    printf '%s\n' "$want" >"$home/versions/.new/VERSION"
+    mv "$home/versions/.new" "$home/versions/$want"
+  fi
+  printf '%s' "$want"
+}
+
+point_at() { # VERSION
+  ln -sfn "versions/$1" "$home/current"
+  code="$home/versions/$1"
+}
+
+cmd_upgrade() {
+  need_env
+  check_docker
+  local from to file
+  from="$(version)"
+  if installed; then
+    to="$(fetch "${1:-}")"
+    if [ "$to" = "$from" ]; then say "Already on $from, the newest."; return; fi
+  else
+    [ $# -eq 0 ] || die "this is a git clone: check out the version you want, then run ./rebox upgrade"
+    to="$from"
+  fi
+  say "Upgrading from $from to $to"
+  step "Backing up first"
+  file="$(cmd_backup before-upgrade)"
+  step "$file"
+  printf 'version=%s\nbackup=%s\n' "$from" "$file" >"$home/.rollback"
+  if installed; then point_at "$to"; fi
+  images
+  step "Starting"
+  if ! start; then
+    die "$to did not start. Go back with: ./rebox rollback"
+  fi
+  say "$(get REBOX_NAME) is on $to at $(get REBOX_URL)"
+}
+
+cmd_rollback() {
+  need_env
+  local yes="${yes:-}" to file
+  [ "${1:-}" != --yes ] || yes=1
+  [ -f "$home/.rollback" ] || die "there is no upgrade to undo"
+  to="$(sed -n 's/^version=//p' "$home/.rollback")"
+  file="$(sed -n 's/^backup=//p' "$home/.rollback")"
+  confirm "Go back to $to and the data in $(basename "$file")? Anything added since then is only kept in a new backup."
+  yes=1
+  # The backup of today's data is made by the restore; it needs no code change first.
+  if installed; then point_at "$to"; fi
+  cmd_restore "$file" --yes
+  mv "$home/.rollback" "$home/.rollback.done"
+}
+
+cmd_logs() { need_env; compose --profile bots --profile https logs --tail 200 -f "$@"; }
+
+cmd_stop() {
+  need_env
+  compose --profile bots --profile https down >/dev/null 2>&1
+  say "Stopped. The data stays; start again with ./rebox up"
+}
+
+command="${1:-help}"
+[ $# -eq 0 ] || shift
+case "$command" in
+  up) cmd_up "$@" ;;
+  setup-link) cmd_setup_link ;;
+  sign-in-link) cmd_sign_in_link "$@" ;;
+  status) cmd_status ;;
+  set) cmd_set "$@" ;;
+  bots) cmd_bots "$@" ;;
+  worker) cmd_worker "$@" ;;
+  backup) cmd_backup ;;
+  restore) cmd_restore "$@" ;;
+  upgrade) cmd_upgrade "$@" ;;
+  rollback) cmd_rollback "$@" ;;
+  logs) cmd_logs "$@" ;;
+  stop) cmd_stop ;;
+  help | -h | --help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

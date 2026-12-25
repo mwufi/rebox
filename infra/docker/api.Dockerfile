@@ -51,7 +51,9 @@ FROM ${NODE_IMAGE} AS runtime
 RUN apt-get update \
  && apt-get install -y --no-install-recommends postgresql-client ca-certificates \
  && rm -rf /var/lib/apt/lists/*
+ARG REBOX_VERSION=dev
 ENV NODE_ENV=production \
+    REBOX_VERSION=${REBOX_VERSION} \
     PORT=3000
 WORKDIR /app
 COPY --from=prod-deps /app/node_modules ./node_modules
