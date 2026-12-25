@@ -231,6 +231,17 @@ describe('external workers', () => {
     expect((await t.post('/internal/workers', { name: 'x', kind: 'connector', source: 's', layers: [layer] }, auth)).status).toBe(403);
   });
 
+  it('gets a new token, and the old one stops working', async () => {
+    const claim = { ...nameClaim(uid('person'), 'Rotated'), evidence: ev() };
+    const write = (token: string) => rawWrite({ layer, worker: ext.id, claims: [claim] }, { authorization: `Bearer ${token}` });
+    const { token } = (await t.post(`/v0/admin/workers/${ext.id}/token`, {}, admin)).body;
+    expect((await write(ext.token)).status).toBe(401);
+    expect((await write(token)).status).toBe(200);
+    ext.token = token;
+    // Only bots that sign in with a token have one to replace.
+    for (const id of [TEST_WORKER, 'people-external-000000']) expect((await t.post(`/v0/admin/workers/${id}/token`, {}, admin)).status).toBe(404);
+  });
+
   it('rejects wrong secrets, unknown ids and revoked tokens (401)', async () => {
     const claim = { ...nameClaim(uid('person'), 'Rev'), evidence: ev() };
     const wrong = ext.token.slice(0, -4) + (ext.token.endsWith('0000') ? '1111' : '0000');
