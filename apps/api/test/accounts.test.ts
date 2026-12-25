@@ -156,6 +156,27 @@ describe('personal layers', () => {
     expect(view.facts.find((f: any) => f.predicate === 'includes_remote').value).toEqual(remote);
   });
 
+  it('keeps the graphs a person follows, readable in one query and by nobody else', async () => {
+    const a = await account(`graphs_${tag}`);
+    const graph = listId(a, 'reading').replace('local:list:', 'local:graph:');
+    const claim = (predicate: string, value: string) => ({ subject: { mint: { id: graph, kind: 'graph' } }, predicate, value, source_ref: graph });
+    const layer = `user/${a.id}/graphs`;
+    const w = await t.post('/v0/me/claims', { layer, claims: [claim('graph_address', 'https://books.example'), claim('graph_id', 'rbxs_0123456789abcdef0123'), claim('graph_name', 'Reading Room')] }, a.auth);
+    expect([w.status, w.body]).toEqual([200, { written: 3, minted: 1 }]);
+    expect((await t.post('/v0/me/claims', { layer, claims: [claim('graph_address', 'https://new.books.example')] }, a.auth)).body).toEqual({ written: 1, minted: 0 });
+
+    const columns = [{ predicate: 'graph_address' }, { predicate: 'graph_id' }, { predicate: 'graph_name' }];
+    const mine = (await t.post('/v0/query', { find: 'graph', where: [], columns }, a.auth)).body.results;
+    expect(mine.map((r: any) => [r.id, r.cells.graph_address.items[0].value, r.cells.graph_id.items[0].value, r.cells.graph_name.items[0].value])).toEqual([
+      [graph, 'https://new.books.example', 'rbxs_0123456789abcdef0123', 'Reading Room'],
+    ]);
+    for (const headers of [undefined, admin]) expect((await t.post('/v0/query', { find: 'graph', where: [], columns }, headers)).body.results).toEqual([]);
+    expect((await t.post('/v0/claims', { layer: 'public/test', worker: 'test', claims: [{ ...claim('graph_address', 'https://x.example'), subject: { mint: { id: `rbx:graph:${tag}`, kind: 'graph' } } }] }, { authorization: `Bearer ${INGEST}` })).status).toBeGreaterThanOrEqual(400);
+
+    expect((await t.post('/v0/me/forget', { layer, claims: [{ subject: graph }] }, a.auth)).body).toEqual({ deleted: 3, entities: 1 });
+    expect((await t.get('/v0/server')).body.kinds).toContain('graph');
+  });
+
   it('writes only its own layers', async () => {
     const a = await account(`own_${tag}`);
     const b = await account(`other_${tag}`);
