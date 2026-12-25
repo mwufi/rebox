@@ -339,7 +339,7 @@ An account is a person who signs in to one server with a token. It reads the pub
 | `POST /v0/me/forget {"layer", "claims": [{"subject", "predicate?", "object?", "source_ref?"}]}` | account: deletes every claim in that layer matching each item (a bare `subject` matches all of them) → `{deleted, entities}`. A `local:` entity of that layer left with no claims is deleted too |
 
 - An account mints only `local:<kind>:<local_ids><id>` ids, where `local_ids` is `u` + the first 10 hex of sha256(account id) + `-`. A private id can therefore never be the id a public source would mint, nor another account's: an account id whose 10 hex are taken is refused (migration 0024).
-- A member may keep 20 layers and 50,000 claims of their own; past that a write is a 409. Editors and up have no limit.
+- A member may keep 20 layers and 50,000 claims of their own, and 50 MB in their own CRM space (§21); past that a write is a 409, and removing things still works. Editors and up have no limit.
 - An account may also write claims about entities it can see. In the fold its claim wins for it alone (§2 precedence), e.g. its own `description` of a public company.
 - Claims in a personal layer have no worker and no run (`worker` is null on their facts).
 - "Owner" in this table means an account with that role, or the admin token.
@@ -453,7 +453,7 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 - The reason an owner gives is kept with the opaque id. Do not write the person's name in it.
 - What it does not reach: files in the raw store (`RAW_STORE`), backups, copies on other servers, and the text of other entries' facts, such as a milestone that names the person. Someone known only by name, with no handle or site, can be collected again under a new id.
 
-## 21. The CRM (migration 0030)
+## 21. The CRM (migrations 0030, 0031)
 
 Private working notes on top of the graph: owners, custom fields, pipelines, notes, tasks and who knows whom, about any entity, public or private. Code: `apps/api/src/crm/`.
 

@@ -12,8 +12,10 @@ feed are written by the one place that owns merges. Review items go to ``review_
 (``kind='possible_duplicate'``), like the resolver's.
 
 1. **Shared identity key.** Un-merged entities of the same kind that share a value of
-   ``wikidata, domain, github, x_handle, x_id, hn_user`` (one indexed query per predicate,
-   ``claim_value_text_idx``); groups that share members are unioned.
+   ``wikidata, domain, github, x_handle, x_id, linkedin, hn_user`` (one indexed query per
+   predicate, ``claim_value_text_idx``); groups that share members are unioned. Left out: values
+   that identify nobody (``keys.why_shared``), a value more than ``keys.MAX_HOLDERS`` entities
+   carry (it only joins those that also share a name) and an X handle seen on two X accounts.
 
    * **Auto-merge** unless two members have *conflicting strong keys*: different ``wikidata`` or
      ``x_id`` values (any kind), or different ``github`` / ``x_handle`` values (persons). Several
@@ -21,6 +23,9 @@ feed are written by the one place that owns merges. Review items go to ``review_
    * Otherwise a review item (reason names the shared key, evidence lists the conflicts). Groups
      with a member an admin split from another member (``merge_log`` op ``split``), or that an
      admin dismissed as not duplicates, are never auto-merged either.
+   * **One bad key must not chain strangers together.** A shares a domain with B and B a login with
+     C: C is merged with A only if it also has A's or B's name. Otherwise, and for more than
+     ``MAX_AUTO_MERGE`` entities at once, a person decides.
    * **Target:** the member with a ``wikidata`` claim, else the one with most claims, tie -> the
      oldest ``created_at`` (then the smallest id).
 
@@ -47,9 +52,15 @@ feed are written by the one place that owns merges. Review items go to ``review_
    A name-only company is matched by its main names (``Profile.main_folds``), so one stray
    name never chains two companies together.
 
-3. **Name + neighbor** (no shared key): same kind, equal folded name, and an edge (either
-   direction, ``follows`` excluded; for people also places, a hub everyone is based_in) to the
-   same entity -> review item, reason ``name+neighbor``. Never merged automatically.
+3. **Name + neighbor** (no shared key): same kind, the same folded name, and something in common:
+   an edge (either direction, ``follows`` excluded; for people also places, a hub everyone is
+   based_in) to the same entity, or for people the same website -> review item, reason
+   ``name+neighbor``. Never merged automatically. People whose names only look alike ("Jon Smith" /
+   "Jonathan Smith", ``people.near_names``) are suggested too when what they share is small.
+   ``evidence.score`` (0 to 1) weighs it against coincidence, by how many have the name and how many
+   are next to the neighbor; below ``MIN_SCORE`` nobody is asked. The edges are read in neighbor
+   order through a server-side cursor, so memory depends on the largest neighbor and not on the
+   size of the graph.
 
 A merge of exactly the two entities of an open ``ambiguous_match`` / ``possible_duplicate``
 item passes its ``review_id``, so the API marks the item merged.
@@ -78,6 +89,8 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from itertools import combinations, groupby
+from operator import itemgetter
 from typing import Any, TextIO
 
 import httpx
@@ -86,11 +99,14 @@ from psycopg.types.json import Jsonb
 
 from . import names
 from .db import Db
+from .keys import MAX_HOLDERS, why_shared
+from .normalize import normalize_name
+from .people import near_names
 from .resolve import _canonicalize
 
 log = logging.getLogger(__name__)
 
-IDENTITY_PREDICATES = ("wikidata", "domain", "github", "x_handle", "x_id", "hn_user")
+IDENTITY_PREDICATES = ("wikidata", "domain", "github", "x_handle", "x_id", "linkedin", "hn_user")
 # Any of these makes a company "keyed" (phase 2); the rest are only names.
 KEY_PREDICATES = (*IDENTITY_PREDICATES, "website", "url")
 # Two different values of one of these between two members = different things.
@@ -99,6 +115,17 @@ DEFAULT_STRONG_KEYS = ("wikidata", "x_id")
 DEFAULT_KINDS = ("company", "person")
 REVIEW_KIND = "possible_duplicate"
 MAX_DEPTH = 20
+# A value on more entities than this is read no further: it is junk, whoever has it.
+MAX_VALUE_SUBJECTS = 500
+MAX_AUTO_MERGE = 25
+# Phase 3. A neighbor of more entities than this says nothing about who somebody is, and one of more
+# than MAX_NEAR_HUB nothing about names that only look alike.
+MAX_HUB = 5000
+MAX_NEAR_HUB = 50
+NEAR_NAME_FACTOR = 0.5
+# How often an entity is in the graph twice, as a rule of thumb: what coincidence is weighed against.
+DUPLICATE_RATE = 0.02
+MIN_SCORE = 0.4
 MIN_FOLDED_LEN = 2
 # A keyed company is a safe target for name-only merges with this many distinct referrers (phase 2).
 SAFE_MIN_REFERRERS = 5
@@ -200,29 +227,45 @@ select d.root as id, r.kind, r.created_at,
 
 # Phase 1: identity values shared by more than one subject (one probe per predicate on
 # claim_value_text_idx, which is usable under RLS; CONTRACTS §2a).
-GROUP_SQL = """
-select c.value_text as value, array_agg(distinct c.subject) as subjects
+GROUP_SQL = f"""
+select c.value_text as value, (array_agg(distinct c.subject))[1:{MAX_VALUE_SUBJECTS}] as subjects
   from claim c
  where c.predicate = %(p)s and c.object_id is null and not c.retract and c.value_text is not null
  group by c.value_text
 having count(distinct c.subject) > 1
 """
 
-# Phase 3: the other ends of every non-follows edge of the roots (and what is merged into them).
+# Phase 3: who is next to what, in neighbor order, with the names of everybody. `other` is an
+# entity or, for people, "website:<url>".
 NEIGHBOR_SQL = """
-with recursive d(root, id, depth) as (
-    select e.id, e.id, 0 from entity e where e.id = any(%(ids)s::text[])
+with link as (
+    select c.subject as me, c.object_id as other from claim c
+     where c.predicate collate "C" = any(%(edges)s::text[]) and c.object_id is not null and not c.retract
   union all
-    select d.root, e.id, d.depth + 1 from d join entity e on e.merged_into = d.id
-     where d.depth < %(depth)s
+    select c.object_id, c.subject from claim c
+     where c.predicate collate "C" = any(%(edges)s::text[]) and c.object_id is not null and not c.retract
+  union all
+    select c.subject, 'website:' || c.value_text from claim c
+     where %(kind)s = 'person' and c.predicate = 'website' and c.object_id is null and not c.retract
+), root as materialized (
+    select distinct coalesce(m.root, l.me) as me, coalesce(o.root, l.other) as other
+      from link l
+      join entity e on e.id = l.me and e.kind = %(kind)s
+      left join entity_merge m on m.member = l.me
+      left join entity_merge o on o.member = l.other
+), shared as (
+    select other, count(*) as size from root group by other having count(*) between 2 and %(hub)s
+), named as (
+    select coalesce(m.root, sn.entity_id) as id, array_agg(distinct sn.name) as names
+      from search_name sn
+      left join entity_merge m on m.member = sn.entity_id
+     group by 1
 )
-select d.root, c.object_id as other from d
-  join claim c on c.subject = d.id
- where c.object_id is not null and not c.retract and c.predicate <> 'follows'
-union
-select d.root, c.subject as other from d
-  join claim c on c.object_id = d.id
- where not c.retract and c.predicate <> 'follows'
+select r.other, r.me, s.size, n.names
+  from shared s
+  join root r on r.other = s.other
+  join named n on n.id = r.me
+ order by r.other
 """
 
 
@@ -501,6 +544,8 @@ class Report:
             "auto_merged": 0,
             "review_opened": 0,
             "skipped_conflict": 0,
+            "skipped_shared_value": 0,
+            "chain_review": 0,
             "name_only_merged": 0,
             "name_only_groups": 0,
             "name_only_unsafe": 0,
@@ -526,6 +571,24 @@ class Report:
             "name_only_structured_left": [{"id": i, "name": n, "why": w} for i, n, w in self.structured_left],
             "decisions": [d.as_dict() for d in self.decisions],
         }
+
+
+@dataclass
+class _Alike:
+    """What two entities of a similar name have in common (phase 3)."""
+
+    common: dict[str, int] = field(default_factory=dict)  # neighbor -> how many are next to it
+    same_name: bool = False
+
+    def score(self, namesakes: int, population: int) -> float:
+        """How likely this is one thing, given how many *others* have the name: at a company of 1,000
+        there is about one chance John Smith too many, and hardly ever a second Ottilie Quarn."""
+        against = 1.0
+        for size in self.common.values():
+            by_chance = size * namesakes / max(population, 1)
+            weight = min(0.95, DUPLICATE_RATE / (DUPLICATE_RATE + by_chance))
+            against *= 1 - weight * (1 if self.same_name else NEAR_NAME_FACTOR)
+        return 1 - against
 
 
 class _UnionFind:
@@ -638,6 +701,19 @@ class Dedupe:
                     (REVIEW_KIND,),
                 ).fetchall()
             ]
+
+    def _waiting(self, conn: psycopg.Connection) -> set[tuple[str, str]]:
+        """Pairs that a chain review asks somebody about. Once part of the chain is merged, its other
+        end shares a key with the target itself; that must not settle the question."""
+        items = conn.execute(
+            """select entity_ids as ids from review_item
+                where kind = %s and status = 'open' and evidence @> '[{"chain": true}]'""",
+            (REVIEW_KIND,),
+        ).fetchall()
+        root = self._root(conn, {i for r in items for i in r["ids"]})
+        return {
+            pair for r in items for pair in combinations(sorted({root[i] for i in r["ids"] if i in root}), 2)
+        }
 
     def _blocked(self, conn: psycopg.Connection, members: Sequence[str]) -> list[dict[str, Any]]:
         """Admin decisions against merging members: a split between two of them (their roots now),
@@ -789,66 +865,138 @@ class Dedupe:
     # ── phase 1: shared identity keys ──
 
     def _key_phase(self) -> None:
+        for pred in IDENTITY_PREDICATES:
+            self.report.groups_by_predicate[pred] = {k: 0 for k in self.kinds}
         with self.db.view() as conn:
             shared: dict[tuple[str, str], list[str]] = {}
             for pred in IDENTITY_PREDICATES:
                 for r in conn.execute(GROUP_SQL, {"p": pred}).fetchall():
                     shared[(pred, r["value"])] = r["subjects"]
             canon = _canonicalize(conn, {s for ss in shared.values() for s in ss})
-            uf: dict[str, _UnionFind] = defaultdict(_UnionFind)
-            keys_of: dict[str, list[tuple[str, str]]] = defaultdict(list)  # root -> shared keys
-            for pred in IDENTITY_PREDICATES:
-                self.report.groups_by_predicate[pred] = {k: 0 for k in self.kinds}
-            for (pred, value), subjects in shared.items():
+            holders: list[tuple[tuple[str, str], str, list[str]]] = []  # (pred, value), kind, roots
+            for key, subjects in shared.items():
                 by_kind: dict[str, set[str]] = defaultdict(set)
                 for s in subjects:
                     c = canon.get(s)
                     if c is not None and c.kind in self.kinds:
                         by_kind[c.kind].add(c.id)
-                for kind, roots in by_kind.items():
-                    if len(roots) < 2:
-                        continue
-                    self.report.groups_by_predicate[pred][kind] += 1
-                    rs = sorted(roots)
-                    for r in rs:
-                        uf[kind].union(rs[0], r)
-                        keys_of[r].append((pred, value))
-            comps = [(kind, g) for kind in self.kinds for g in uf[kind].groups()]
-            self.report.stats["groups"] = len(comps)
-            profs = load_profiles(conn, ids={i for _, g in comps for i in g}) if comps else {}
+                holders += [(key, kind, sorted(roots)) for kind, roots in by_kind.items() if len(roots) > 1]
+            profs = load_profiles(conn, ids={i for _, _, roots in holders for i in roots}) if holders else {}
+            waiting = self._waiting(conn)
+
+        links: dict[tuple[str, str], list[tuple[str, str]]] = defaultdict(list)  # pair -> shared keys
+        uf: dict[str, _UnionFind] = defaultdict(_UnionFind)
+        for (pred, value), kind, roots in holders:
+            pairs = self._joined_by(pred, value, kind, [profs[r] for r in roots if r in profs])
+            pairs = [p for p in pairs if p not in waiting]
+            self.report.groups_by_predicate[pred][kind] += bool(pairs)
+            for a, b in pairs:
+                uf[kind].union(a, b)
+                links[(a, b)].append((pred, value))
+        neighbors: dict[str, set[str]] = defaultdict(set)
+        for a, b in links:
+            neighbors[a].add(b)
+            neighbors[b].add(a)
+        comps = [(kind, g) for kind in self.kinds for g in uf[kind].groups()]
+        self.report.stats["groups"] = len(comps)
 
         for kind, group in comps:
-            members = [profs[i] for i in group if i in profs]
-            if len(members) < 2:
-                continue
-            keys = sorted({k for i in group for k in keys_of[i]})
+            members = [profs[i] for i in group]
+            keys = sorted({k for a in group for b in neighbors[a] if a < b for k in links[(a, b)]})
             shared_txt = ", ".join(f"{p}={v}" for p, v in keys[:4]) + (" ..." if len(keys) > 4 else "")
+            evidence: list[dict[str, Any]] = [{"shared": [{"predicate": p, "value": v} for p, v in keys]}]
+            conflicts = strong_conflicts(kind, members)
             with self.db.view() as conn:
-                conflicts = strong_conflicts(kind, members)
                 blocked = self._blocked(conn, group)
-                evidence: list[dict[str, Any]] = [{"shared": [{"predicate": p, "value": v} for p, v in keys]}]
-                if conflicts or blocked:
-                    self.report.stats["skipped_conflict"] += 1
-                    why = "; ".join(
-                        [f"conflicting {c['predicate']}" for c in conflicts]
-                        + ["split by an admin" for b in blocked if "split" in b][:1]
-                        + ["dismissed by an admin" for b in blocked if "dismissed_review" in b][:1]
-                    )
-                    d = Decision(
+            if conflicts or blocked:
+                self.report.stats["skipped_conflict"] += 1
+                why = "; ".join(
+                    [f"conflicting {c['predicate']}" for c in conflicts]
+                    + ["split by an admin" for b in blocked if "split" in b][:1]
+                    + ["dismissed by an admin" for b in blocked if "dismissed_review" in b][:1]
+                )
+                evidence += [*({"conflict": c} for c in conflicts), *blocked]
+                self._decide(
+                    Decision("key", kind, "review", members, f"share {shared_txt}; {why}", evidence=evidence)
+                )
+                continue
+            target = min(members, key=target_key)
+            core = self._core(target, members, neighbors)
+            if len(core) > MAX_AUTO_MERGE:
+                core = [target]
+            if len(core) > 1:
+                self._decide(
+                    Decision("key", kind, "merge", core, f"share {shared_txt}", target, evidence),
+                    "auto_merged",
+                )
+            rest = [m for m in members if m not in core]
+            if rest:
+                self.report.stats["chain_review"] += 1
+                why = (
+                    f"{len(members)} at once"
+                    if len(members) > MAX_AUTO_MERGE
+                    else "linked only through others, and named differently"
+                )
+                self._decide(
+                    Decision(
                         "key",
                         kind,
                         "review",
-                        members,
+                        [target, *rest],
                         f"share {shared_txt}; {why}",
-                        evidence=[*evidence, *({"conflict": c} for c in conflicts), *blocked],
+                        evidence=[*evidence, {"chain": True}],
                     )
-                    self._review(conn, d)
-                else:
-                    target = min(members, key=target_key)
-                    d = Decision("key", kind, "merge", members, f"share {shared_txt}", target, evidence)
-            if d.action == "merge":
-                self._merge(d, "auto_merged")
-            self._emit(d)
+                )
+
+    def _decide(self, d: Decision, stat: str = "") -> None:
+        if d.action == "merge":
+            self._merge(d, stat)
+        else:
+            with self.db.view() as conn:
+                self._review(conn, d)
+        self._emit(d)
+
+    def _joined_by(self, pred: str, value: str, kind: str, holders: list[Profile]) -> list[tuple[str, str]]:
+        """The pairs of entities that this value shows to be one thing."""
+        having = [p for p in holders if not why_shared(kind, pred, value, p.display or None)]
+        if len(having) < 2:
+            self.report.stats["skipped_shared_value"] += 1
+            return []
+        groups: Iterable[list[Profile]] = [having]
+        if len(having) > MAX_HOLDERS:
+            # A template's login or an incubator's domain. Only those of one name are one thing.
+            self.report.stats["skipped_shared_value"] += 1
+            by_name: dict[str, list[Profile]] = defaultdict(list)
+            for p in having:
+                if fold := p.primary_fold():
+                    by_name[fold].append(p)
+            groups = by_name.values()
+        out = []
+        for g in groups:
+            for i, a in enumerate(g):
+                for b in g[i + 1 :]:
+                    accounts = a.keys.get("x_id"), b.keys.get("x_id")
+                    if pred == "x_handle" and all(accounts) and not accounts[0] & accounts[1]:
+                        continue  # the handle passed from one account to the other
+                    out.append((min(a.id, b.id), max(a.id, b.id)))
+        return out
+
+    @staticmethod
+    def _core(target: Profile, members: Sequence[Profile], links: Mapping[str, set[str]]) -> list[Profile]:
+        """The members to merge into ``target``: those that share a key with it, and those that
+        share one with another of them and also a name."""
+        core, names = {target.id}, target.folds()
+        changed = True
+        while changed:
+            changed = False
+            for m in members:
+                if m.id in core or not links[m.id] & core:
+                    continue
+                if target.id in links[m.id] or m.folds() & names:
+                    core.add(m.id)
+                    names |= m.folds()
+                    changed = True
+        return [m for m in members if m.id in core]
 
     # ── phase 2: name-only companies ──
 
@@ -996,42 +1144,36 @@ class Dedupe:
 
     def _name_neighbor_phase(self) -> None:
         for kind in self.kinds:
+            pairs = self._alike(kind)
+            if not pairs:
+                continue
             with self.db.view() as conn:
-                profs = self._profiles(conn, kind=kind)
-                by_name: dict[str, set[str]] = defaultdict(set)
-                for p in profs.values():
-                    if kind == "company" and not p.keyed:
-                        continue  # name-only companies are phase 2's
-                    for f in p.folds():
-                        by_name[f].add(p.id)
-                cands = {f: ids for f, ids in by_name.items() if len(ids) > 1}
-                if not cands:
+                profs = self._profiles(conn, ids={i for p in pairs for i in p})
+                namesakes, population = self._namesakes(conn, kind, profs.values())
+            equal, near = _UnionFind(), []
+            scores: dict[tuple[str, str], float] = {}
+            for (a, b), found in pairs.items():
+                if a not in profs or b not in profs:
                     continue
-                ids = {i for v in cands.values() for i in v}
-                ids |= {c for c in self.planned if self._follow(c) in ids}  # dry run: planned merges
-                rows = conn.execute(NEIGHBOR_SQL, {"ids": sorted(ids), "depth": MAX_DEPTH}).fetchall()
-                root = self._root(conn, {r["other"] for r in rows})
-            nbrs: dict[str, set[str]] = defaultdict(set)
-            for r in rows:
-                me, o = self._follow(r["root"]), root.get(r["other"])
-                hub = kind == "person" and o is not None and o.startswith(PERSON_HUB_PREFIXES)
-                if o is not None and o != me and not hub:
-                    nbrs[me].add(o)
-            uf = _UnionFind()
-            shared_by: dict[frozenset[str], set[str]] = {}
-            for _f, group in sorted(cands.items()):
-                g = sorted(group)
-                for i, a in enumerate(g):
-                    for b in g[i + 1 :]:
-                        common = (nbrs[a] & nbrs[b]) - {a, b}
-                        if common:
-                            uf.union(a, b)
-                            shared_by[frozenset((a, b))] = common
-            for comp in uf.groups():
+                folds = profs[a].folds() & profs[b].folds() or profs[a].folds() | profs[b].folds()
+                others = max((namesakes.get(f, 0) for f in folds), default=0) - (2 if found.same_name else 1)
+                scores[(a, b)] = found.score(max(others, 0), population)
+                if scores[(a, b)] < MIN_SCORE:
+                    continue
+                if kind == "company" and not (profs[a].keyed and profs[b].keyed):
+                    continue  # name-only companies are phase 2's
+                if found.same_name:
+                    equal.union(a, b)
+                else:
+                    near.append([a, b])
+            for comp in [*equal.groups(), *near]:
                 members = [profs[i] for i in comp]
-                common = sorted(set().union(*(v for k, v in shared_by.items() if k <= set(comp))))
-                folded = sorted(set.intersection(*(m.folds() for m in members)) or members[0].folds())
+                inside = [p for p in combinations(sorted(comp), 2) if scores.get(p, 0) >= MIN_SCORE]
+                common = sorted(set().union(*(pairs[p].common for p in inside)))
+                folds = [m.folds() for m in members]
+                folded = sorted(set.intersection(*folds) or set().union(*folds))
                 conflicts = strong_conflicts(kind, members)
+                score = max(scores[p] for p in inside) * (0.5 if conflicts else 1)
                 d = Decision(
                     "name_neighbor",
                     kind,
@@ -1040,14 +1182,82 @@ class Dedupe:
                     f"name+neighbor: {', '.join(repr(f) for f in folded)}; {len(common)} shared neighbor(s)"
                     + "".join(f"; conflicting {c['predicate']}" for c in conflicts),
                     evidence=[
-                        {"folded": folded, "shared_neighbors": common[:20]},
+                        {"folded": folded, "shared_neighbors": common[:20], "score": round(score, 2)},
                         *({"conflict": c} for c in conflicts),
                     ],
                 )
                 self.report.stats["name_neighbor_groups"] += 1
-                with self.db.view() as conn:
-                    self._review(conn, d)
-                self._emit(d)
+                self._decide(d)
+
+    @staticmethod
+    def _namesakes(
+        conn: psycopg.Connection, kind: str, profs: Iterable[Profile]
+    ) -> tuple[dict[str, int], int]:
+        """Folded name -> how many entities have it, and how many entities of the kind there are."""
+        spelled: dict[str, str] = {n.lower(): fold_name(n, kind) for p in profs for n in p.names}
+        counts: dict[str, int] = defaultdict(int)
+        for r in conn.execute(
+            """select lower(s.name) as name, count(distinct e.id) as n
+                 from search_name s
+                 join entity e on e.id = s.entity_id and e.kind = %s and e.merged_into is null
+                where lower(s.name) = any(%s::text[]) group by 1""",
+            (kind, list(spelled)),
+        ).fetchall():
+            counts[spelled[r["name"]]] += r["n"]
+        population = conn.execute("select count(*) as n from entity where kind = %s", (kind,)).fetchone()
+        return counts, population["n"]
+
+    def _alike(self, kind: str) -> dict[tuple[str, str], _Alike]:
+        """Pairs of one kind with the same or a similar name and something in common."""
+        out: dict[tuple[str, str], _Alike] = {}
+        with self.db.view() as conn:
+            edges = [
+                r["id"]
+                for r in conn.execute(
+                    "select id from predicate where object_kind is not null and id <> 'follows'"
+                ).fetchall()
+            ]
+            conn.execute("set local jit = off")
+            with conn.cursor(name="dedupe_neighbors") as cur:
+                cur.itersize = 10_000
+                cur.execute(NEIGHBOR_SQL, {"edges": edges, "kind": kind, "hub": MAX_HUB})
+                for other, rows in groupby(cur, key=itemgetter("other")):
+                    if kind == "person" and other.startswith(PERSON_HUB_PREFIXES):
+                        continue
+                    self._compare(kind, self._follow(other), list(rows), out)
+        return out
+
+    def _compare(
+        self, kind: str, other: str, rows: list[dict[str, Any]], out: dict[tuple[str, str], _Alike]
+    ) -> None:
+        """Adds the pairs among the entities next to ``other``."""
+        size = rows[0]["size"]
+        same: dict[str, set[str]] = defaultdict(set)  # folded name -> ids
+        for r in rows:
+            for n in r["names"]:
+                if len(f := fold_name(n, kind)) >= MIN_FOLDED_LEN:
+                    same[f].add(self._follow(r["me"]))
+        groups = [(ids, True) for ids in same.values() if len(ids) > 1]
+        if kind == "person" and size <= MAX_NEAR_HUB:
+            by_last: dict[str, dict[str, str]] = defaultdict(dict)  # last name -> full name -> folded
+            for f in same:
+                words = normalize_name(f)
+                by_last[words.rpartition(" ")[2]][words] = f
+            for full in by_last.values():
+                names = sorted(full)
+                for i, x in enumerate(names):
+                    groups += [
+                        (same[full[x]] | same[full[y]], False) for y in names[i + 1 :] if near_names(x, y)
+                    ]
+        seen: set[tuple[str, str]] = set()
+        for ids, same_name in groups:  # equal names first
+            for pair in combinations(sorted(ids - {other}), 2):
+                if pair in seen:
+                    continue
+                seen.add(pair)
+                found = out.setdefault(pair, _Alike())
+                found.same_name = found.same_name or same_name
+                found.common[other] = size
 
 
 # ── command ───────────────────────────────────────────────────────────────
