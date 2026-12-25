@@ -8,7 +8,7 @@ import type { AppEnv, Deps } from '../app.js';
 import type { Tx } from '../db.js';
 import { badRequest } from '../errors.js';
 import { openSpace, type Space } from './access.js';
-import { addCard, board, deleteCards, updateCards } from './cards.js';
+import { addCard, addCards, board, deleteCards, updateCards } from './cards.js';
 import { addEntry, entryPanel, entryPatch, patchEntry, reconcile, removeEntries } from './entries.js';
 import { exportCsv, exportJson } from './export.js';
 import { finishImport, importRows, listImports, preview, startImport, undoImport } from './import.js';
@@ -111,6 +111,10 @@ export function crmRoutes({ db, vocab, writer }: Deps) {
   app.post('/v0/crm/:space/pipelines/:id/cards', async (c) => {
     const body = await json(c);
     return c.json(await within(c, (tx, s) => addCard(tx, s, id(c), body)), 201);
+  });
+  app.post('/v0/crm/:space/pipelines/:id/cards/many', async (c) => {
+    const body = await json(c);
+    return c.json(await within(c, (tx, s) => addCards(tx, s, id(c), body)), 201);
   });
   app.patch('/v0/crm/:space/cards', async (c) => {
     const body = await json(c);

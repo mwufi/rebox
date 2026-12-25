@@ -1,10 +1,13 @@
 /** Every entry of one kind, as a table or a gallery. All of its state is in the address, so a link reopens it. */
-import { Columns3, Download, Ellipsis, LayoutGrid, Link2, Pencil, Rows3, Save, Trash2 } from 'lucide-react';
+import { Columns3, Download, Ellipsis, LayoutGrid, Link2, Pencil, Plus, Rows3, Save, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Filters, canFilter } from '../components/Filters';
 import { Gallery } from '../components/Gallery';
 import { KindGlyph } from '../components/bits';
+import { NewEntry, useMayEdit } from '../components/EditFact';
+import { SaveMany } from '../components/SaveToList';
+import { AddManyTo, useSpaceTable } from '../crm/table';
 import { downloadCsv, toCsv } from '../lib/csv';
 import { kindLabel } from '../lib/format';
 import { useApi, usePredicates, useTitle } from '../lib/hooks';
@@ -62,7 +65,11 @@ function KindTable({ kind }: { kind: string }) {
   const [starting, setStarting] = useState<string | null>(null);
   const [naming, setNaming] = useState<'new' | 'rename' | null>(null);
 
-  const fields = useMemo(() => fieldsFor(preds, kind), [preds, kind]);
+  const [adding, setAdding] = useState(false);
+  const mayAdd = useMayEdit() !== null;
+
+  const team = useSpaceTable(kind);
+  const fields = useMemo(() => [...team.fields, ...fieldsFor(preds, kind)], [team.fields, preds, kind]);
   const filters = useMemo(() => params.getAll('w').flatMap((w) => decodeRow(w) ?? []), [params]);
   const [byName, setByName] = useState(() => sizeless.has(place));
   const fallback = useMemo<TableSort>(() => (byName ? { id: 'name', order: 'asc' } : defaultSort(fields)), [fields, byName]);
@@ -73,11 +80,11 @@ function KindTable({ kind }: { kind: string }) {
   const cols = params.get('cols');
   const asked = useMemo<Field[]>(() => {
     const keys = cols !== null ? cols.split(',') : picked.get(place);
-    return keys ? keys.flatMap((k) => fields.find((f) => f.key === k) ?? []) : fields;
+    return keys ? fields.filter((f) => keys.includes(f.key) || f.key === sort.id) : fields;
     // The next filter or order asks only for the fields picked meanwhile.
   }, [cols, fields, place, filters, sort]);
 
-  const query = useMemo(() => (predsLoading ? null : tableQuery(kind, filters, asked, sort, byId)), [predsLoading, kind, filters, asked, sort, byId]);
+  const query = useMemo(() => (predsLoading || team.loading ? null : tableQuery(kind, filters, asked, sort, byId)), [predsLoading, team.loading, kind, filters, asked, sort, byId]);
   const { rows: results, count, loading, error, hasMore, loadMore } = useRows(query);
 
   const unsized = !loading && !byName && sort === fallback && sort.id !== 'name' && results.length > 0 && filters.length === 0 && asked.slice(0, MAX_FIELDS).some((f) => f.key === sort.id) && !results.some((r) => r.cells?.[sort.id]);
@@ -199,11 +206,16 @@ function KindTable({ kind }: { kind: string }) {
             )}
             <IconButton label="Copy link" icon={<Link2 size={16} />} onClick={() => void copyLink()} />
             <Menu label="More" align="end" items={more} trigger={<IconButton label="More" icon={<Ellipsis size={16} />} tooltip={false} />} />
+            {mayAdd && (
+              <Button variant="primary" size="sm" icon={<Plus size={15} />} onClick={() => setAdding(true)}>
+                Add
+              </Button>
+            )}
           </>
         }
       />
       <div className="table-bar">
-        <Filters kind={kind} rows={filters} preds={preds} byId={byId} onChange={setFilters} valuesOf={valuesOf} starting={starting} onStart={setStarting} />
+        <Filters kind={kind} rows={filters} preds={preds} byId={byId} space={team.space} onChange={setFilters} valuesOf={valuesOf} starting={starting} onStart={setStarting} />
         <span className="spacer" />
         <Popover
           label="Fields"
@@ -272,19 +284,25 @@ function KindTable({ kind }: { kind: string }) {
           hrefOf={hrefOf}
           selected={selected}
           onSelectedChange={setSelected}
-          selectionActions={(ids) => (
-            <Button variant="frame" size="sm" icon={<Download size={15} />} onClick={() => void exportRows(ids)}>
-              Export
-            </Button>
+          onEdit={team.space ? team.save : undefined}
+          selectionActions={(ids, clear) => (
+            <>
+              {team.space && <AddManyTo space={team.space} kind={kind} ids={ids} onDone={clear} />}
+              <SaveMany ids={ids} onDone={clear} />
+              <Button variant="frame" size="sm" icon={<Download size={15} />} onClick={() => void exportRows(ids)}>
+                Export
+              </Button>
+            </>
           )}
           empty={
             <EmptyState
               title={filters.length ? 'Nothing matches these filters' : `No ${kindLabel(kind)} yet`}
-              action={filters.length ? <Button onClick={() => setFilters([])}>Clear filters</Button> : undefined}
+              action={filters.length ? <Button onClick={() => setFilters([])}>Clear filters</Button> : mayAdd ? <Button variant="primary" onClick={() => setAdding(true)}>{`Add a ${kindLabel(kind, 1)}`}</Button> : undefined}
             />
           }
         />
       )}
+      <NewEntry kind={kind} open={adding} onClose={() => setAdding(false)} />
       <NameDialog key={naming} mode={naming} initial={naming === 'rename' ? (view?.name ?? '') : ''} onClose={() => setNaming(null)} onSave={(name) => keep(name, naming === 'rename' && view ? view.id : newViewId())} />
     </div>
   );

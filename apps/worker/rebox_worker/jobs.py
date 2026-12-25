@@ -4,7 +4,8 @@ Lifecycle: ``queued`` -> (claim) ``running`` -> ``done``, or back to ``queued`` 
 ``run_after = now() + backoff`` until ``attempts = max_attempts``, then ``failed``.
 
 ``claim`` uses ``FOR UPDATE SKIP LOCKED`` so concurrent workers never take the same job.
-A job whose worker died stays ``running``; ``requeue_stale`` returns it to the queue after
+A worker told to stop gives its job back (``release``). A job whose worker died stays
+``running``; ``requeue_stale`` returns it to the queue after
 ``stale_after_s`` (run by ``rebox-worker run`` at startup and between jobs).
 """
 
@@ -110,6 +111,16 @@ def mark_failed(db: Db, job: Job, error: str, *, base_s: int = BACKOFF_BASE_S, r
             (error[:4000], backoff_s(job.attempts, base_s), job.id),
         )
     return "queued"
+
+
+def release(db: Db, job: Job) -> None:
+    """Give back a job that was interrupted by a restart, as if it had not been taken."""
+    with db.view() as conn:
+        conn.execute(
+            """update job set status = 'queued', attempts = attempts - 1, locked_at = null, run_after = now()
+                where id = %s and status = 'running'""",
+            (job.id,),
+        )
 
 
 def requeue_stale(db: Db, stale_after_s: int = STALE_AFTER_S) -> int:

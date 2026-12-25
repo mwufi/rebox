@@ -1,11 +1,13 @@
 /** Where a fact comes from: its source's name in the row, the rest one click away. */
 import { ExternalLink } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Fact } from '../api';
-import { dayText, hostOf, plural, scopeOf, sourceName } from '../lib/format';
-import { Popover } from '../ui';
+import { dayText, hostOf, isUrlLike, plural, scopeOf, sourceName } from '../lib/format';
+import { Button, Popover } from '../ui';
 import { workerPath } from './bits';
+import { EditFact } from './EditFact';
+import { useCanChange } from './Editing';
 
 export interface SourceLink {
   url: string;
@@ -24,10 +26,13 @@ interface Shown {
 
 const supportOf = ({ fact, count }: Shown) => count ?? fact.support ?? 1;
 
-function Detail({ fact, label, links, count }: Shown) {
+function Detail({ fact, label, links, count, close }: Shown & { close: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const canChange = useCanChange()(fact) && !links;
   const n = supportOf({ fact, count });
   const cited: (SourceLink & { quote?: string | null; by?: string | null; at?: string | null })[] =
-    links ?? (fact.evidence ?? []).map((e) => ({ url: e.url, quote: e.quote, by: e.author, at: e.observed_at }));
+    (links ?? (fact.evidence ?? []).map((e) => ({ url: e.url, quote: e.quote, by: e.author, at: e.observed_at }))).filter((c) => isUrlLike(c.url));
+  if (editing) return <EditFact entity={fact.subject} fact={fact} onDone={close} />;
   return (
     <section className="source-detail" aria-label={label ?? sourceName(fact.source)}>
       <p className="source-name" title={fact.source_ref}>
@@ -66,12 +71,17 @@ function Detail({ fact, label, links, count }: Shown) {
           <dd>{VISIBLE_TO[scopeOf(fact.layer)] ?? scopeOf(fact.layer)}</dd>
         </div>
       </dl>
+      {canChange && (
+        <Button size="sm" className="source-edit" onClick={() => setEditing(true)}>
+          Edit
+        </Button>
+      )}
     </section>
   );
 }
 
 /** `also` adds the other facts a row stands for, each with its own source. */
-export function SourceButton({ also = [], children, ...shown }: Shown & { also?: Shown[]; children?: ReactNode }) {
+export function SourceButton({ also = [], ...shown }: Shown & { also?: Shown[] }) {
   const all = [shown, ...also];
   const names = [...new Set(all.map((s) => sourceName(s.fact.source)))];
   const more = Math.max(names.length, ...all.map(supportOf)) - 1;
@@ -88,10 +98,7 @@ export function SourceButton({ also = [], children, ...shown }: Shown & { also?:
         </button>
       }
     >
-      {all.map((s, i) => (
-        <Detail key={i} {...s} />
-      ))}
-      {children}
+      {(close) => all.map((s, i) => <Detail key={i} {...s} close={close} />)}
     </Popover>
   );
 }

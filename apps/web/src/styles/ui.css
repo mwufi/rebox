@@ -691,28 +691,28 @@ select.field {
   white-space: nowrap;
 }
 
-.option[data-color='blue'] {
+[data-color='blue'] {
   --o: #2f6fe0;
 }
-.option[data-color='violet'] {
+[data-color='violet'] {
   --o: #7a4fd6;
 }
-.option[data-color='pink'] {
+[data-color='pink'] {
   --o: #cc3f8f;
 }
-.option[data-color='red'] {
+[data-color='red'] {
   --o: #d23c2c;
 }
-.option[data-color='orange'] {
+[data-color='orange'] {
   --o: #d96a16;
 }
-.option[data-color='amber'] {
+[data-color='amber'] {
   --o: #b98500;
 }
-.option[data-color='green'] {
+[data-color='green'] {
   --o: #2b9253;
 }
-.option[data-color='teal'] {
+[data-color='teal'] {
   --o: #13888c;
 }
 

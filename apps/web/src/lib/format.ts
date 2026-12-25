@@ -1,5 +1,3 @@
-import type { Fact } from '../api';
-
 /** Year (or year-month when it is not January 1st) of an ISO timestamp. */
 export function shortDate(iso: string | null): string | null {
   if (!iso) return null;
@@ -66,27 +64,8 @@ export function edgeProps(v: unknown): string {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return '';
   return Object.entries(v as Record<string, unknown>)
     .filter(([, x]) => x !== null && x !== undefined && x !== '')
-    .map(([k, x]) => (k === 'title' || k === 'role' ? valueText(x) : `${k} ${valueText(x)}`))
+    .map(([k, x]) => (k === 'title' || k === 'role' || k === 'note' ? valueText(x) : `${k} ${valueText(x)}`))
     .join(' · ');
-}
-
-const SOURCE_CODES: Record<string, string> = {
-  wikidata: 'WD',
-  hn: 'HN',
-  github: 'GH',
-  x: 'X',
-  manual: 'MN',
-  yc: 'YC',
-  producthunt: 'PH',
-  crunchbase: 'CB',
-  linkedin: 'LI',
-  gmail: 'GM',
-  crm: 'CRM',
-};
-
-/** Short code for a source, readable at a glance in a badge. */
-export function sourceCode(source: string): string {
-  return SOURCE_CODES[source] ?? source.replace(/[^a-z0-9]/gi, '').slice(0, 3).toUpperCase();
 }
 
 const SOURCE_NAMES: Record<string, string> = {
@@ -105,20 +84,7 @@ const SOURCE_NAMES: Record<string, string> = {
 /** A source as a person would name it. */
 export const sourceName = (source: string) => SOURCE_NAMES[source] ?? (source.charAt(0).toUpperCase() + source.slice(1)).replace(/[_-]/g, ' ');
 
-/** Stable hue per source for the badge pip (known sources get fixed hues). */
-export function sourceHue(source: string): number {
-  const fixed: Record<string, number> = { wikidata: 205, hn: 24, github: 265, x: 0, manual: 45, yc: 18 };
-  if (source in fixed) return fixed[source]!;
-  let h = 0;
-  for (const ch of source) h = (h * 31 + ch.charCodeAt(0)) % 360;
-  return h;
-}
-
 export const scopeOf = (layer: string) => layer.split('/')[0] ?? 'public';
-
-export function provenance(f: Pick<Fact, 'layer' | 'source_ref' | 'updated_at'>): string {
-  return `${f.layer}\n${f.source_ref}\nupdated ${f.updated_at.slice(0, 10)}`;
-}
 
 export function isUrlLike(s: string): boolean {
   return /^https?:\/\//i.test(s);

@@ -1,6 +1,6 @@
 import { Dialog as Base } from '@base-ui/react/dialog';
 import { X } from 'lucide-react';
-import type { ReactElement, ReactNode } from 'react';
+import { useRef, type ReactElement, type ReactNode } from 'react';
 import { IconButton } from './Button';
 
 interface Shared {
@@ -46,11 +46,12 @@ export interface SidePanelProps extends Shared {
 
 /** A panel over the right edge; the page behind stays usable. Full screen on a phone. */
 export function SidePanel({ open, onOpenChange, trigger, title, actions, width = 440, children }: SidePanelProps) {
+  const popup = useRef<HTMLDivElement>(null);
   return (
     <Base.Root open={open} onOpenChange={(o) => onOpenChange?.(o)} modal={false} disablePointerDismissal>
       {trigger && <Base.Trigger render={trigger} />}
       <Base.Portal>
-        <Base.Popup className="side-panel" style={{ width }}>
+        <Base.Popup ref={popup} initialFocus={popup} className="side-panel" style={{ width }}>
           <header className="side-panel-head">
             <Base.Title className="side-panel-title">{title}</Base.Title>
             {actions}

@@ -321,6 +321,8 @@ A Rebox server holds one graph with its own vocabulary. An explorer served from 
 - Moving: run the server at its new address with that address in `REBOX_ORIGINS`, and keep something answering `GET /v0/server` at the old address with `REBOX_MOVED_TO` set to the new one, so its card carries `moved_to`. An explorer that sees `moved_to` asks the new address for a proof. It re-points its saved entry (name, token and pin) and reopens the same page there only when the proof is valid and, for a server it has pinned, shows the pinned key. Whoever answers at the old address therefore cannot send a signed-in person anywhere but the real server. Without a valid proof the explorer stays where it is.
 - The explorer saves each server's `id` and, after following a move, the addresses it used to be saved under. An old link (`/s/<old address>/…`) then opens at the new address without asking the old one. Adding a server by hand whose `id` matches a saved one re-points that entry instead of adding a second: a saved sign-in is carried over only when the new address proves the pinned key.
 
+- **What the browser is told.** Every answer carries `X-Content-Type-Options: nosniff`. An answer to a request that carried a token carries `Cache-Control: no-store`, so nothing between the server and the person keeps it for the next caller. The explorer's pages carry `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and a `Content-Security-Policy`: scripts only from this server (plus the inline ones in its own `index.html`, by hash), no plugins, no framing, requests and pictures to any address, because the explorer reads other graphs. The explorer turns a value from a graph into a link only when it is an `http(s)` address.
+
 ## 16. Accounts and personal layers (migration 0009)
 
 An account is a person who signs in to one server with a token. It reads the public graph plus its own `user/<id>/*` layers, and writes those layers: lists, bookmarks, private notes. No other account and no admin token reads them through the API. An owner can still make a way into an account that has no provider, and then read what that person reads; §18 says how the person sees it.
@@ -474,6 +476,7 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 | `POST /pipelines {"name", "kind", "stages?"}`, `PATCH /pipelines/:id {"name?", "stages?", "position?"}`, `DELETE /pipelines/:id` | `stages` is the whole list in order: `[{id?, name, color, type: open\|won\|lost}]`. Leaving out a stage that has cards is a 409 |
 | `GET /pipelines/:id/cards?owner&stage&after&limit` | `{pipeline, stages: [{id, count, total}], cards}`. `limit` is per stage (200); `stage` + `after` page through one |
 | `POST /pipelines/:id/cards {"entity", "stage?", "title?", "value?", "owner?", "values?"}` | one entity can have several cards on a pipeline: one per round |
+| `POST /pipelines/:id/cards/many {"entities", "stage?"}` | up to 500; a card for each one that has none there yet → `{added, already}` |
 | `PATCH /cards {"ids", "patch": {"stage?", "before?", "title?", "value?", "owner?", "values?"}}` | up to 500 cards of one pipeline. `before` is a card id, or null for last |
 | `POST /cards/remove {"ids"}` | |
 | `POST /entries {"entity"}` or `{"kind", "name?", "keys?": {"domain": "acme.com"}}`, plus `"owner?"`, `"values?"` | adds to the space → `{id, created, added}` (`created`: a new private entity) |
@@ -500,7 +503,7 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 **In `POST /v0/query`** (§6), so team knowledge and facts combine in one question. `space` is `team` unless given.
 
 - Filters: `{"crm": {"tracked": bool}}`, `{"crm": {"pipeline", "stages?", "not?"}}`, `{"crm": {"owner": id or null}}`, `{"crm": {"touched_since": date, "not?"}}`, `{"crm": {"field", one or more of "in": [..], "gte", "lte", "contains", "empty": bool}}`. "On the pipeline" is true if any card is.
-- Columns: `{"crm": "owner" | "last_touch" | "pipelines" | <field id>}`; the cell's key is `crm:<name>`. `sort` takes the same, with `order`.
+- Columns: `{"crm": "owner" | "last_touch" | "pipelines" | <field id>}`; the cell's key is `crm:<name>`. A field that holds an entry has it as `entity`. `sort` takes the same, with `order`.
 - A field or pipeline the caller cannot see is a 400, "no such field".
 
 ## 50. Starter templates (migration 0051)

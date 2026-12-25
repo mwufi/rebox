@@ -21,8 +21,10 @@ export function useMayEdit(): 'publish' | 'suggest' | null {
 }
 
 const LONG = new Set(['description']);
-/** Set by bots, or drawn elsewhere. */
-const NOT_OFFERED = new Set(['name', 'avatar', 'x_id', 'x_followers', 'points', 'hn_story']);
+/** Only a bot has these. */
+export const MACHINE_MADE = new Set(['x_id', 'x_followers', 'points', 'hn_story']);
+/** Changed from elsewhere. */
+const NOT_OFFERED = new Set([...MACHINE_MADE, 'name', 'avatar']);
 
 /** What can be said about an entry of this kind on the public graph. */
 export const editable = (list: readonly Predicate[], kind: string) =>
@@ -206,7 +208,7 @@ function FactForm({ entity, predicate, fact, onDone }: { entity: EditFactProps['
       <Source value={source} onChange={setSource} needed={may === 'suggest'} />
       {problem(error)}
       <div className="edit-actions">
-        {fact && !removing && (
+        {fact && !removing && predicate.id !== 'name' && (
           <Button variant="ghost" onClick={() => setRemoving(true)}>
             Remove
           </Button>

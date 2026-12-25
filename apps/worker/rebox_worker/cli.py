@@ -78,14 +78,46 @@ def run_job(job: jobs.Job, deps: Deps) -> Stats:
     raise UnknownJobKind(f"unknown job kind {job.kind!r}")
 
 
-def work_once(deps: Deps) -> bool:
+class Stopping(BaseException):
+    """Raised inside a running job by SIGTERM or SIGINT. A sync can take many minutes; Docker waits 10 s."""
+
+
+class Stop:
+    """Signal handler: ends the job that is running, or lets the worker leave between jobs."""
+
+    requested = False
+    in_job = False
+    client: ClaimsClient | None = None
+
+    def __call__(self, signum: int, _frame: object) -> None:
+        self.requested = True
+        if self.in_job:
+            self.in_job = False
+            if self.client is not None:
+                self.client.max_retries = 0  # the API often restarts at the same moment
+            raise Stopping("the worker was stopped")
+
+    def run(self, job: jobs.Job, deps: Deps) -> Stats:
+        self.in_job, self.client = True, deps.client
+        try:
+            if self.requested:
+                raise Stopping("the worker was stopped")
+            return run_job(job, deps)
+        finally:
+            self.in_job = False
+
+
+def work_once(deps: Deps, stop: Stop | None = None) -> bool:
     """Claim and run one job. False if the queue had nothing ready."""
     job = jobs.claim(deps.db)
     if job is None:
         return False
     log.info("job %d: %s %s (attempt %d/%d)", job.id, job.kind, job.source, job.attempts, job.max_attempts)
     try:
-        stats = run_job(job, deps)
+        stats = (stop or Stop()).run(job, deps)
+    except Stopping:
+        jobs.release(deps.db, job)
+        log.info("job %d: interrupted; it is back in the queue", job.id)
     except (UnknownConnector, UnknownJobKind) as e:  # retrying will not help
         status = jobs.mark_failed(deps.db, job, f"{type(e).__name__}: {e}", retry=False)
         log.error("job %d: %s (%s)", job.id, e, status)
@@ -105,27 +137,21 @@ def work_once(deps: Deps) -> bool:
 
 
 def cmd_run(args: argparse.Namespace, settings: Settings) -> int:
-    stop = False
-
-    def _stop(signum: int, _frame: object) -> None:
-        nonlocal stop
-        stop = True
-        log.info("received signal %d; finishing the current job", signum)
-
-    signal.signal(signal.SIGTERM, _stop)
-    signal.signal(signal.SIGINT, _stop)
+    stop = Stop()
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
     with open_deps(settings) as deps:
         jobs.requeue_stale(deps.db)
         if args.once:
-            while work_once(deps) and not args.single:
+            while work_once(deps, stop) and not args.single and not stop.requested:
                 pass
             return 0
         log.info("worker started; polling every %.0fs", args.poll)
-        while not stop:
-            if not work_once(deps):
+        while not stop.requested:
+            if not work_once(deps, stop):
                 jobs.requeue_stale(deps.db)
                 deadline = time.monotonic() + args.poll
-                while not stop and time.monotonic() < deadline:
+                while not stop.requested and time.monotonic() < deadline:
                     time.sleep(0.2)
     return 0
 

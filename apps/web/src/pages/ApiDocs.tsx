@@ -1,118 +1,162 @@
-/** /api — endpoint list with copyable curl examples against the current host. */
+/** /api: the endpoints programs read this graph through, with examples that work on it. */
+import { ChevronRight, Play } from 'lucide-react';
+import { useState } from 'react';
+import type { Client } from '../api';
 import { CopyButton } from '../components/bits';
-import { useApi, useTitle } from '../lib/hooks';
+import { useApi, useAsync, useTitle } from '../lib/hooks';
+import { useKinds } from '../lib/session';
+import { Button, PageHeader } from '../ui';
+
+/** An entry and a kind of this graph, so the examples find something. */
+export interface Example {
+  id: string;
+  kind: string;
+  word: string;
+}
 
 interface Endpoint {
   method: 'GET' | 'POST';
   path: string;
-  desc: string;
-  auth?: 'admin' | 'ingest';
-  curl: (origin: string) => string;
+  /** What it is for, in a few words. */
+  title: string;
+  more: string;
+  /** Needs the token of a steward. */
+  steward?: boolean;
+  /** The example's path, when it differs from `path`. */
+  try?: (x: Example) => string;
+  body?: (x: Example) => unknown;
 }
 
-const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+const enc = encodeURIComponent;
 
-export const ENDPOINTS: Endpoint[] = [
-  { method: 'GET', path: '/health', desc: 'Liveness and database check.', curl: (o) => `curl -s ${o}/health` },
-  { method: 'GET', path: '/v0/stats', desc: 'Entity counts by kind, claim counts per layer, and the latest change sequence.', curl: (o) => `curl -s ${o}/v0/stats` },
-  { method: 'GET', path: '/v0/predicates', desc: 'The vocabulary: attribute and edge types, their kinds, cardinality and labels.', curl: (o) => `curl -s ${o}/v0/predicates` },
+export const ENDPOINTS: { title: string; list: Endpoint[] }[] = [
   {
-    method: 'GET',
-    path: '/v0/search?q=&kind=&limit=20',
-    desc: 'Fuzzy name search (trigram). Merged entities are excluded.',
-    curl: (o) => `curl -s ${q(`${o}/v0/search?q=quill&kind=company`)}`,
+    title: 'Read',
+    list: [
+      { method: 'GET', path: '/v0/search', title: 'Find entries by name', more: 'Takes q, kind and limit. Close spellings match too.', try: (x) => `/v0/search?q=${enc(x.word)}&kind=${enc(x.kind)}&limit=5` },
+      {
+        method: 'POST',
+        path: '/v0/query',
+        title: 'Filter, sort and count entries',
+        more: 'Every filter must match. Columns add fields to each row, and next is the cursor of the following page.',
+        body: (x) => ({ find: x.kind, where: [{ name: x.word }], columns: [{ predicate: 'description' }], count: true, limit: 20 }),
+      },
+      {
+        method: 'GET',
+        path: '/v0/entities/:id',
+        title: 'One entry with its facts and links',
+        more: 'Each fact names its source. Links come 12 per field, with the totals beside them. The id of a merged entry answers with the entry it became.',
+        try: (x) => `/v0/entities/${enc(x.id)}`,
+      },
+      { method: 'GET', path: '/v0/entities/:id/edges', title: 'All links of an entry', more: 'Takes predicate, dir (out or in), limit and cursor.', try: (x) => `/v0/entities/${enc(x.id)}/edges?limit=20` },
+      { method: 'GET', path: '/v0/entities/:id/timeline', title: 'What happened to an entry', more: 'Newest first, with the sources of each event.', try: (x) => `/v0/entities/${enc(x.id)}/timeline?limit=20` },
+      { method: 'GET', path: '/v0/entities/:id/history', title: 'Who changed an entry', more: 'Every change by a person or a bot, newest first.', try: (x) => `/v0/entities/${enc(x.id)}/history` },
+      { method: 'GET', path: '/v0/entities', title: 'Names for a list of ids', more: 'Up to 200 ids, separated by commas.', try: (x) => `/v0/entities?ids=${enc(x.id)}` },
+      { method: 'GET', path: '/v0/predicates', title: 'The fields this graph has', more: 'Which kinds each field belongs to, and what it holds or links to.' },
+      { method: 'GET', path: '/v0/server', title: 'What this graph is', more: 'Its name, its kinds, who may write, and what your token may do.' },
+      { method: 'GET', path: '/v0/stats', title: 'How much is in it', more: 'Entries by kind, and facts by where they are kept.' },
+      { method: 'GET', path: '/v0/changes', title: 'Everything that changes, in order', more: 'Ask again with after set to the last next to follow along.', try: () => '/v0/changes?after=0&limit=20' },
+    ],
   },
   {
-    method: 'GET',
-    path: '/v0/entities/:id',
-    desc: 'An entity with its effective facts (after the fold) and incoming edges, each with layer, source and source_ref. Each edge predicate carries its first 12 edges per direction; facts_counts and incoming_counts give the totals, and the edges endpoint pages through the rest. A merged id returns {"redirect", "entity"}.',
-    curl: (o) => `curl -s ${o}/v0/entities/rbx:company:quillwork`,
-  },
-  { method: 'GET', path: '/v0/entities?ids=a,b', desc: 'EntityRefs for up to 200 ids, merge-followed.', curl: (o) => `curl -s ${q(`${o}/v0/entities?ids=rbx:company:quillwork,rbx:person:odile-fernsby`)}` },
-  {
-    method: 'GET',
-    path: '/v0/entities/:id/edges?predicate=&dir=out|in&limit=50&cursor=',
-    desc: 'Pages through all edges of one entity, optionally one predicate and direction, ordered by predicate then the other entity id (the entity view carries the first ones).',
-    curl: (o) => `curl -s ${q(`${o}/v0/entities/rbx:company:quillwork/edges?dir=in&predicate=worked_at`)}`,
-  },
-  {
-    method: 'POST',
-    path: '/v0/query',
-    desc: 'AND of filters: name contains, edge (predicate, direction, target, during), attribute (eq, gte, lte, contains). Results say why they matched.',
-    curl: (o) =>
-      `curl -s ${o}/v0/query \\\n  -H 'content-type: application/json' \\\n  -d '${JSON.stringify({ find: 'person', where: [{ edge: { predicate: 'worked_at', dir: 'out', during: { from: '2018-01-01', to: '2021-12-31' } } }], limit: 20 })}'`,
-  },
-  { method: 'GET', path: '/v0/changes?after=0&limit=500', desc: 'The change feed in commit order; follow it with ?after=<next>.', curl: (o) => `curl -s ${q(`${o}/v0/changes?after=0&limit=50`)}` },
-  {
-    method: 'GET',
-    path: '/v0/review?status=open',
-    auth: 'admin',
-    desc: 'Review queue items (possible duplicates) with candidate EntityRefs.',
-    curl: (o) => `curl -s ${o}/v0/review -H "authorization: Bearer $ADMIN_TOKEN"`,
-  },
-  {
-    method: 'POST',
-    path: '/v0/admin/merge',
-    auth: 'admin',
-    desc: 'Merge `from` into `into` (both un-merged, same kind). Optionally resolves a review item. Logged and emitted on the change feed.',
-    curl: (o) =>
-      `curl -s ${o}/v0/admin/merge -H "authorization: Bearer $ADMIN_TOKEN" \\\n  -H 'content-type: application/json' \\\n  -d '{"from":"rbx:company:quillwork-inc","into":"rbx:company:quillwork","review_id":1}'`,
-  },
-  {
-    method: 'POST',
-    path: '/v0/admin/split',
-    auth: 'admin',
-    desc: 'Undo a merge for one entity.',
-    curl: (o) =>
-      `curl -s ${o}/v0/admin/split -H "authorization: Bearer $ADMIN_TOKEN" \\\n  -H 'content-type: application/json' -d '{"id":"rbx:company:quillwork-inc"}'`,
-  },
-  {
-    method: 'POST',
-    path: '/v0/admin/review/:id/dismiss',
-    auth: 'admin',
-    desc: 'Mark a review item as not a duplicate.',
-    curl: (o) => `curl -s -X POST ${o}/v0/admin/review/1/dismiss -H "authorization: Bearer $ADMIN_TOKEN"`,
+    title: 'Duplicates',
+    list: [
+      { method: 'GET', path: '/v0/review', title: 'Pairs that may be the same', more: 'Takes status: open, merged or dismissed.', steward: true, try: () => '/v0/review?status=open' },
+      { method: 'POST', path: '/v0/admin/merge', title: 'Merge one entry into another', more: 'Both must be of the same kind. Add review_id to close the pair it came from.', steward: true, body: () => ({ from: 'ID_TO_FOLD_IN', into: 'ID_TO_KEEP' }) },
+      { method: 'POST', path: '/v0/admin/split', title: 'Undo a merge', more: 'Takes the id that was merged away.', steward: true, body: () => ({ id: 'ID_THAT_WAS_MERGED' }) },
+      { method: 'POST', path: '/v0/admin/review/:id/dismiss', title: 'Say a pair is not the same', more: 'The pair leaves the queue.', steward: true, try: () => '/v0/admin/review/REVIEW_ID/dismiss' },
+    ],
   },
 ];
 
+const pathOf = (e: Endpoint, x: Example) => e.try?.(x) ?? e.path;
+const quoted = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
+export function curlOf(e: Endpoint, origin: string, x: Example): string {
+  const body = e.body?.(x);
+  return [
+    `curl -s ${e.method === 'POST' && !body ? '-X POST ' : ''}${quoted(origin + pathOf(e, x))}`,
+    ...(e.steward ? [`-H "authorization: Bearer $TOKEN"`] : []),
+    ...(body ? [`-H 'content-type: application/json'`, `-d ${quoted(JSON.stringify(body))}`] : []),
+  ].join(' \\\n  ');
+}
+
+async function run(client: Client, e: Endpoint, x: Example): Promise<unknown> {
+  return e.method === 'GET' ? client.request<unknown>('GET', pathOf(e, x)) : client.query(e.body!(x) as Parameters<Client['query']>[0]);
+}
+
+function Row({ e, x, origin }: { e: Endpoint; x: Example; origin: string }) {
+  const client = useApi();
+  const [open, setOpen] = useState(false);
+  const [answer, setAnswer] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const curl = curlOf(e, origin, x);
+  const go = async () => {
+    setBusy(true);
+    try {
+      setAnswer(JSON.stringify(await run(client, e, x), null, 2));
+    } catch (err) {
+      setAnswer((err as Error).message);
+    }
+    setBusy(false);
+  };
+  return (
+    <li>
+      <button type="button" className="endpoint" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <ChevronRight size={15} aria-hidden />
+        <span className="endpoint-title">{e.title}</span>
+        <code>
+          <span className="verb">{e.method}</span> {e.path}
+        </code>
+      </button>
+      {open && (
+        <div className="endpoint-more">
+          <p>
+            {e.more}
+            {e.steward && ' Needs the token of a steward.'}
+          </p>
+          <div className="curl">
+            <pre>{curl}</pre>
+            <div className="curl-actions">
+              {!e.steward && (
+                <Button variant="frame" size="sm" icon={<Play size={14} />} disabled={busy} onClick={go}>
+                  Run
+                </Button>
+              )}
+              <CopyButton text={curl} label="Copy" />
+            </div>
+          </div>
+          {answer !== null && (
+            <pre className="curl-answer" aria-label="Answer">
+              {answer.length > 20_000 ? `${answer.slice(0, 20_000)}\n…` : answer}
+            </pre>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
 export function ApiPage() {
   useTitle('API');
-  const origin = useApi().base || (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000');
+  const client = useApi();
+  const kind = useKinds(['company', 'person'])[0] ?? 'company';
+  const first = useAsync(`api-example:${kind}`, (signal) => client.query({ find: kind, where: [], limit: 1 }, { signal })).data?.results[0];
+  const x: Example = { kind, id: first?.id ?? `rbx:${kind}:example`, word: first?.name?.split(/\s+/)[0] ?? 'example' };
   return (
-    <div className="wrap">
-      <header style={{ paddingTop: 34 }}>
-        <span className="eyebrow">Read API v0</span>
-        <h1 className="page-title" style={{ marginTop: 8 }}>
-          The graph, as JSON
-        </h1>
-        <p className="lede" style={{ marginTop: 10 }}>
-          Everything this explorer shows comes from these endpoints. Reads are public and anonymous unless the server is private, with CORS open to any page. Entities appear as{' '}
-          <code className="mono">{'{id, kind, name}'}</code>; every fact carries <code className="mono">layer</code>, <code className="mono">source</code> and{' '}
-          <code className="mono">source_ref</code>.
-        </p>
-      </header>
-      <ul className="endpoints">
-        {ENDPOINTS.map((e) => {
-          const cmd = e.curl(origin);
-          return (
-            <li className="endpoint" key={`${e.method} ${e.path}`}>
-              <div>
-                <div className="sig">
-                  <span className={`verb ${e.method.toLowerCase()}`}>{e.method}</span>
-                  {e.path}
-                </div>
-                <p className="desc">{e.desc}</p>
-                {e.auth && <span className="chip auth">Bearer {e.auth} token</span>}
-              </div>
-              <pre className="curl">
-                <span className="p">$ </span>
-                {cmd}
-                <CopyButton text={cmd} label={`Copy curl for ${e.method} ${e.path}`} />
-              </pre>
-            </li>
-          );
-        })}
-      </ul>
+    <div className="api-page">
+      <PageHeader title="API" />
+      <p className="api-about">Everything on these pages is also JSON at {client.base || window.location.origin}</p>
+      {ENDPOINTS.map((g) => (
+        <section key={g.title}>
+          <h2>{g.title}</h2>
+          <ul>
+            {g.list.map((e) => (
+              <Row key={`${e.method} ${e.path}`} e={e} x={x} origin={client.base || window.location.origin} />
+            ))}
+          </ul>
+        </section>
+      ))}
     </div>
   );
 }

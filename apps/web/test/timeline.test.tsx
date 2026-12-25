@@ -181,7 +181,7 @@ describe('EntityPage timeline and wiki', () => {
 
 describe('Avatar', () => {
   it('shows the image for http(s) avatars and initials otherwise', async () => {
-    const { Avatar } = await import('../src/components/bits');
+    const { Avatar } = await import('../src/ui');
     const { container, rerender } = render(<Avatar entity={{ id: 'rbx:person:a', kind: 'person', name: 'Ada Lovelace', avatar: 'https://img.example/a.png' }} />);
     const img = container.querySelector('img')!;
     expect(img.getAttribute('src')).toBe('https://img.example/a.png');
