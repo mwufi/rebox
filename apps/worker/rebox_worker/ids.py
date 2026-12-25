@@ -23,8 +23,9 @@ IDENTITY_KEY_ORDER: tuple[str, ...] = (
     "wikidata",
     "domain",
     "github",
+    "x_id",  # before x_handle: a handle can pass to somebody else, an account id cannot
     "x_handle",
-    "x_id",
+    "linkedin",
     "hn_user",
     "hn_story",
     "url",

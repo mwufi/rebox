@@ -18,7 +18,7 @@ How it decides, per entity in the bundle:
    is no minting key, e.g. a company a parser only knows by name).
 
 Two kinds of hint are *not* used for matching: `website` values (a person's website is often
-their employer's; pass `--match-website` to use them) and any value two different entities in
+their employer's; pass `--match-website` to use those of companies) and any value two different entities in
 the bundle share. The claims themselves are always imported.
 
 Re-running an import is safe: claims already on the target are skipped, so a second run writes

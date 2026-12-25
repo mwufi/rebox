@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Callable
+from urllib.parse import unquote
 
 # Both services implement these rules character for character (apps/api/src/normalize.ts); the
 # shared cases in contracts/normalize-cases.json pin them down. Hence no urlsplit (its quirks have
@@ -29,6 +30,11 @@ _WIKIDATA_ENTITY_RE = re.compile(
 _HANDLE_URL_RE = re.compile(
     r"(?:[a-z][a-z0-9+.-]*://)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+/+([^/?#]+)", re.I | re.A
 )
+_LINKEDIN_RE = re.compile(
+    r"(?:(?:[a-z][a-z0-9+.-]*://)?(?:[a-z0-9-]+\.)*linkedin\.com/+)?(in|company|school|showcase)/+([^/?#]+)",
+    re.I | re.A,
+)
+_PERCENT_RE = re.compile(r"%(?![0-9a-f]{2})", re.I)
 _SCHEME_RE = re.compile(r"([a-z][a-z0-9+.-]*)://", re.I | re.A)
 _PORT_RE = re.compile(r"[0-9]*", re.A)
 
@@ -159,6 +165,24 @@ def email(value: object) -> str:
     return s
 
 
+def linkedin(value: object) -> str:
+    """``https://uk.linkedin.com/in/Dana-Li/?trk=x`` -> ``https://linkedin.com/in/dana-li``.
+
+    Country subdomains, tracking parameters, letter case and percent-encoding do not make another
+    profile. Old ``/pub/`` addresses and sales links are refused: they do not hold the profile name.
+    """
+    m = _LINKEDIN_RE.match(_require(value))
+    if not m:
+        raise ValueError(f"not a LinkedIn page: {value!r}")
+    slug = m.group(2)
+    if not _PERCENT_RE.search(slug):
+        slug = unquote(slug, errors="strict")  # UnicodeDecodeError is a ValueError
+    slug = slug.lower()
+    if _HAS_WS.search(slug) or any(ch in slug for ch in "/?#%"):
+        raise ValueError(f"not a LinkedIn page: {value!r}")
+    return f"https://linkedin.com/{m.group(1).lower()}/{slug}"
+
+
 def exact(value: object) -> str:
     if isinstance(value, int) and not isinstance(value, bool):
         value = str(value)  # e.g. an HN story id given as a number
@@ -171,6 +195,7 @@ NORMALIZERS: dict[str, Callable[[object], str]] = {
     "domain": domain,
     "url": url,
     "email": email,
+    "linkedin": linkedin,
     "exact": exact,
 }
 

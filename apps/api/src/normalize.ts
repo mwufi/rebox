@@ -7,7 +7,7 @@
  * only over ASCII (no `u` flag), an explicit whitespace set, and anchored matches. Every normalizer is
  * idempotent: normalize(normalize(x)) === normalize(x).
  */
-export type NormalizerName = 'qid' | 'handle' | 'domain' | 'url' | 'email' | 'exact';
+export type NormalizerName = 'qid' | 'handle' | 'domain' | 'url' | 'email' | 'linkedin' | 'exact';
 
 /** Whitespace trimmed from both ends (the same set as the Python twin, not String#trim's). */
 const WS =
@@ -18,6 +18,8 @@ const QID_RE = /^q([0-9]+)$/i;
 const WIKIDATA_ENTITY_RE = /^(?:https?:\/\/)?(?:www\.)?wikidata\.org\/(?:wiki|entity)\/(q[0-9]+)\/?$/i;
 // "x.com/jack", "https://github.com/octocat/", "twitter.com/@jack?lang=en" (prefix match)
 const HANDLE_URL_RE = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+\/+([^/?#]+)/i;
+const LINKEDIN_RE =
+  /^(?:(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[a-z0-9-]+\.)*linkedin\.com\/+)?(in|company|school|showcase)\/+([^/?#]+)/i;
 const SCHEME_RE = /^([a-z][a-z0-9+.-]*):\/\//i;
 const PORT_RE = /^[0-9]*$/;
 
@@ -142,6 +144,19 @@ const rules: Record<NormalizerName, (raw: unknown) => string> = {
     const s = requireString(raw).toLowerCase();
     if (!s.includes('@')) throw new Invalid('not an email');
     return s;
+  },
+  linkedin: (raw) => {
+    const m = LINKEDIN_RE.exec(requireString(raw));
+    if (!m) throw new Invalid('not a LinkedIn page');
+    let slug = m[2]!;
+    try {
+      slug = decodeURIComponent(slug);
+    } catch {
+      throw new Invalid('not a LinkedIn page');
+    }
+    slug = slug.toLowerCase();
+    if (/[/?#%]/.test(slug) || [...slug].some((ch) => WS_SET.has(ch))) throw new Invalid('not a LinkedIn page');
+    return `https://linkedin.com/${m[1]!.toLowerCase()}/${slug}`;
   },
   exact: (raw) => requireString(typeof raw === 'number' && Number.isSafeInteger(raw) ? String(raw) : raw),
 };

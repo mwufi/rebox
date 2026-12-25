@@ -53,7 +53,7 @@ describe('reading cells', () => {
     for (const bad of ['31/02/2026', '2026-02-30', 'soon', '']) expect([bad, parseDate(bad)]).toEqual([bad, null]);
   });
   it('LinkedIn addresses', async () => {
-    const vocab = { predicates: new Map([['linkedin', { id: 'linkedin', subject_kinds: ['person'], meta: { identity: true, normalize: 'url' } }]]) } as never;
+    const vocab = { predicates: new Map([['linkedin', { id: 'linkedin', subject_kinds: ['person'], meta: { identity: true, normalize: 'linkedin' } }]]) } as never;
     const read = (raw: string) => normalizeKey(vocab, 'person', 'linkedin', raw)?.value ?? null;
     for (const raw of ['linkedin.com/in/Dana-Li/', 'https://uk.linkedin.com/in/dana-li?trk=x', 'http://www.linkedin.com/in/dana-li/details/experience']) expect(read(raw)).toBe('https://linkedin.com/in/dana-li');
     expect(read('dana-li')).toBeNull();

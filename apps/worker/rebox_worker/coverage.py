@@ -4,7 +4,7 @@
 
 Input is a CSV with a header. Recognised columns (case-insensitive, any subset): ``kind``,
 ``name`` (or ``first_name`` + ``last_name``), ``x`` / ``twitter`` / ``x_handle``, ``github``,
-``domain``, ``website`` / ``url``, ``wikidata``, ``linkedin`` (echoed, never matched) and
+``domain``, ``website`` / ``url``, ``wikidata``, ``linkedin`` and
 ``company`` (people: helps disambiguate). Every other column is passed through to the report.
 
 Matching is read-only (the matching transaction is ``read only``) and runs as ``rebox_app`` with
@@ -12,9 +12,10 @@ all public layers visible, like the pipeline:
 
 1. **Hard keys**, normalized with the vocabulary's normalizers exactly as the resolver does, looked
    up in one batched query (``resolve.HARD_KEY_SQL``) and followed through ``merged_into``
-   (``resolve._canonicalize``): ``x_handle``, ``github``, ``domain`` (from ``domain`` or
-   ``website``), ``wikidata``, and ``website`` (URL form). Only entities of the row's kind count;
-   several entities -> the oldest (as the resolver picks), the others listed as candidates.
+   (``resolve._canonicalize``): ``x_handle``, ``github``, ``linkedin``, ``domain`` (from
+   ``domain`` or ``website``), ``wikidata``, and ``website`` (URL form). Only entities of the
+   row's kind count; several entities -> the oldest (as the resolver picks), the others listed as
+   candidates.
 2. **Name**: candidates from ``search_name`` (trigram), scored 1.0 for an equal folded name
    (``normalize.normalize_name``; companies also ignore a trailing legal form; "Name (Alias)"
    tries both) else trigram similarity; kept if >= 0.6. A candidate with a different X handle /
@@ -259,6 +260,8 @@ def _parse_row(
         add("github", v)
     for v in _values(raw, col("wikidata")):
         add("wikidata", v)
+    for v in _values(raw, col("linkedin")):
+        add("linkedin", v)
     for v in domains:
         d = add("domain", v)
         row.domain = row.domain or d
