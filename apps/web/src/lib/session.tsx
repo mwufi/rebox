@@ -110,7 +110,8 @@ export function ServerProvider({
         if (trust === 'changed') return setState({ card, problem: 'changed', loading: false });
         setState({ card, problem: card.you.can_read ? null : 'private', loading: false });
         const known = readServers().find((e) => e.key === serverKey);
-        if (!known || known.name !== card.name || (card.id && known.id !== card.id)) setServers(saveServer({ ...entryFor(serverKey), name: card.name, id: card.id ?? known?.id }));
+        if (!known || known.name !== card.name || known.access !== card.access || (card.id && known.id !== card.id))
+          setServers(saveServer({ ...entryFor(serverKey), name: card.name, access: card.access, id: card.id ?? known?.id }));
       })
       .catch((err: unknown) => {
         if (ctl.signal.aborted) return;
