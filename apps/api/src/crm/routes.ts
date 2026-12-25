@@ -27,6 +27,7 @@ import {
   updateSpace,
 } from './settings.js';
 import { TEMPLATES } from './templates.js';
+import { checkRoom } from './room.js';
 import { entityIdParam, idParam, logEvents, parse } from './util.js';
 
 const removeBody = z.object({ ids: z.array(entityIdParam).min(1).max(500) }).strict();
@@ -39,7 +40,13 @@ export function crmRoutes({ db, vocab, writer }: Deps) {
     c.req.json().catch(() => {
       throw badRequest('body must be JSON');
     });
-  const open = (c: Ctx) => openSpace(db, c.get('principal'), c.req.param('space')!);
+  /** Whether this request can make the space bigger. */
+  const adds = (c: Ctx) => ['POST', 'PATCH', 'PUT'].includes(c.req.method) && !/\/(remove|preview|finish|undo)$/.test(c.req.path);
+  async function open(c: Ctx): Promise<Space> {
+    const s = await openSpace(db, c.get('principal'), c.req.param('space')!);
+    if (adds(c)) await db.withView(s.view, (tx) => checkRoom(tx, s));
+    return s;
+  }
   const id = (c: Ctx) => parse(idParam, c.req.param('id'));
   const entity = (c: Ctx) => parse(entityIdParam, c.req.param('id'));
 

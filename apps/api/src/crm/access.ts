@@ -46,7 +46,7 @@ export async function openSpace(db: Db, p: Principal, id: string): Promise<Space
     canManage: !team || can(p, 'closed').review,
     view: { visible, writable: [layer] },
     idPrefix: team ? TEAM_ID_PREFIX : localIdPrefix(account),
-    actor: { kind: 'user', userId: account, team, visible },
+    actor: { kind: 'user', userId: account, team: can(p, 'closed').team, visible },
   };
 }
 
