@@ -7,8 +7,8 @@ import { KindGlyph, SkelRows, entityPath, graphPath } from '../components/bits';
 import { EntryHeader } from '../components/EntryHeader';
 import { FactList } from '../components/Facts';
 import { GraphCanvas } from '../components/GraphCanvas';
-import { groupFacts, type PredicateIndex } from '../lib/facts';
-import { displayName, kindLabel, valueText } from '../lib/format';
+import { edgeTotal, groupFacts, type PredicateIndex } from '../lib/facts';
+import { displayName, kindLabel, plural, valueText } from '../lib/format';
 import { FIRST, STEP, buildGraph, withoutKinds, type GNode, type More } from '../lib/graph';
 import { primeCache, useApi, useAsync, usePredicates, useTitle } from '../lib/hooks';
 import { usePhone } from '../lib/useMedia';
@@ -68,7 +68,10 @@ function Peek({ node, view, preds, open, onToggle, onClose }: { node: GNode; vie
           <h2>
             <Link to={entityPath(node.id)}>{displayName(node.entity)}</Link>
           </h2>
-          <p className="muted">{kind.charAt(0).toUpperCase() + kind.slice(1)}</p>
+          <p className="muted">
+            {kind.charAt(0).toUpperCase() + kind.slice(1)}
+            {view && `, ${plural(edgeTotal(view), 'link')}`}
+          </p>
         </div>
         <IconButton label="Close" icon={<X size={16} />} onClick={onClose} tooltip={false} />
       </header>

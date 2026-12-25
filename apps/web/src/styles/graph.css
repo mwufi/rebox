@@ -61,7 +61,7 @@
 }
 
 .graph-lines line[data-near] {
-  stroke: #fff;
+  stroke: rgb(255 255 255 / 0.72);
 }
 
 [data-dim] > .graph-lines line:not([data-near]) {
