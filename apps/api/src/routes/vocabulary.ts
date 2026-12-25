@@ -6,6 +6,7 @@ import { requireCan } from '../auth.js';
 import { NO_VIEW } from '../db.js';
 import { badRequest, conflict, validation, type ErrorDetail } from '../errors.js';
 import { isNormalizerName } from '../normalize.js';
+import { FORMATS, type Format } from '../vocab.js';
 
 const MAX_PREDICATES = 200;
 /** What every kind of entry can say about itself, where the graph has the field. */
@@ -21,11 +22,15 @@ const meta = z
     normalize: z.string().refine(isNormalizerName, 'must be a normalizer name (qid, handle, domain, url, email, exact)').optional(),
     filterable: z.boolean().optional(),
     private: z.boolean().optional(),
+    format: z.enum(FORMATS).optional(),
+    currency: z.string().regex(/^[A-Z]{3}$/, 'must be a code such as USD').optional(),
     options: z.array(z.string().trim().min(1).max(100)).min(1).max(200).optional(),
     hidden: z.boolean().optional(),
     props: z.record(z.string().regex(/^[a-z][a-z0-9_]*$/), z.string().max(30)).optional(),
   })
   .strict();
+const NUMBERS = ['int', 'number'];
+const FORMATTED: Record<Format, string[]> = { percent: NUMBERS, rating: NUMBERS, currency: NUMBERS, email: ['text'], phone: ['text'] };
 const predicate = z
   .object({
     id: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/, 'must match [a-z][a-z0-9_]*'),
@@ -37,7 +42,9 @@ const predicate = z
   .strict()
   .refine((p) => !p.meta?.identity || p.object_kind == null, 'an identity predicate must be an attribute')
   .refine((p) => !p.meta?.identity || p.meta.normalize !== undefined, 'an identity predicate needs meta.normalize')
-  .refine((p) => !p.meta?.options || (p.object_kind == null && (p.meta.value_type ?? 'text') === 'text'), 'only a text attribute can be one of a list');
+  .refine((p) => !p.meta?.options || (p.object_kind == null && (p.meta.value_type ?? 'text') === 'text'), 'only a text attribute can be one of a list')
+  .refine((p) => !p.meta?.format || (p.object_kind == null && !p.meta.options && FORMATTED[p.meta.format].includes(p.meta.value_type ?? 'text')), 'meta.format does not fit this value_type')
+  .refine((p) => (p.meta?.format === 'currency') === (p.meta?.currency !== undefined), 'meta.format currency and meta.currency go together');
 const body = z.object({ predicates: z.array(z.unknown()).min(1).max(MAX_PREDICATES) }).strict();
 
 const title = z.string().trim().min(1).max(60);

@@ -39,6 +39,8 @@ export function ageText(iso: string, now = Date.now()): string {
   return `${Math.floor(days / 365)}y`;
 }
 
+export const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'CHF', 'INR', 'JPY', 'SGD', 'BRL', 'ILS', 'SEK'];
+
 export function moneyText(n: number, currency: string, compact = false): string {
   const small = !compact || Math.abs(n) < 10_000;
   const cents = Number.isInteger(n) ? 0 : 2;

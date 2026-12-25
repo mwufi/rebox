@@ -9,5 +9,5 @@ export { Tabs, type Tab } from './Tabs';
 export { Toaster, toast, type ToastOptions } from './Toast';
 export { Tooltip, TooltipProvider } from './Tooltip';
 export { DataTable, type DataTableProps } from './table/DataTable';
-export { ListEditor, MemberChip, cellPhrase, cellText, contactHref } from './table/cells';
+export { ListEditor, MemberChip, cellPhrase, cellText, isNumeric } from './table/cells';
 export type { CellType, DataColumn, DataRow, Member, Records, TableSort } from './table/types';

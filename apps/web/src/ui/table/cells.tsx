@@ -1,7 +1,7 @@
 import { Check, Plus, Search } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { EntityRef } from '../../api';
-import { dayText, displayName, initials, isUrlLike, relativeTime, valueText } from '../../lib/format';
+import { contactHref, dayText, displayName, initials, isUrlLike, money, relativeTime, valueText } from '../../lib/format';
 import { Avatar, EntityChip, OptionTag } from '../Entity';
 import { Checkbox, Rating } from '../Field';
 import type { CellType, DataColumn, Member, Records } from './types';
@@ -9,19 +9,9 @@ import type { CellType, DataColumn, Member, Records } from './types';
 const isRecords = (v: unknown): v is Records => typeof v === 'object' && v !== null && Array.isArray((v as Records).items);
 const isBlank = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0) || (isRecords(v) && v.items.length === 0);
 
-const money = (n: number, currency = 'USD') => {
-  try {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: Number.isInteger(n) ? 0 : 2 }).format(n);
-  } catch {
-    return `${n.toLocaleString('en-US')} ${currency}`;
-  }
-};
-
 const host = (url: string) => url.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
 
 export const isNumeric = (type: CellType) => type === 'number' || type === 'currency' || type === 'percent' || type === 'rating';
-/** Where a contact detail leads. */
-export const contactHref = (type: 'email' | 'phone', value: string) => (type === 'email' ? `mailto:${value}` : `tel:${value.replace(/[^+\d]/g, '')}`);
 
 /** A number as it reads in a cell. */
 function amount(column: DataColumn, n: number): string {

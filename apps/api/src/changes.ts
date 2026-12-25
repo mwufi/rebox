@@ -1,6 +1,7 @@
 /** Changes people make to the public graph, by hand or as a suggestion (CONTRACTS §19). */
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
+import { parseFormat } from './crm/values.js';
 import type { Db, Tx } from './db.js';
 import { isIsoDate } from './dates.js';
 import { PEOPLE_LAYER, type EditMeta } from './edits.js';
@@ -90,6 +91,12 @@ export function prepare(body: Changes, vocab: Vocab): Changes {
     }
     const p = vocab.predicates.get(c.predicate);
     if (p?.meta.options && c.op === 'set' && !p.meta.options.includes(c.value as string)) details.push({ index, message: `${p.meta.label ?? p.id} is one of: ${p.meta.options.join(', ')}` });
+    if (p?.meta.format && c.op === 'set') {
+      const r = parseFormat(p.meta, p.meta.label ?? p.id, c.value);
+      if (r.ok && r.value !== null) return { ...c, value: r.value };
+      details.push({ index, message: r.ok ? `${p.meta.label ?? p.id} needs a value` : r.error });
+      return c;
+    }
     const normalize = p?.meta.identity && isNormalizerName(p.meta.normalize) ? normalizers[p.meta.normalize] : null;
     if (!normalize || typeof c.value !== 'string') return c;
     const value = normalize(c.value);

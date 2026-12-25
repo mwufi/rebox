@@ -1,4 +1,4 @@
-import type { ServerCard } from '../api';
+import type { Predicate, ServerCard } from '../api';
 
 /** Year (or year-month when it is not January 1st) of an ISO timestamp. */
 export function shortDate(iso: string | null): string | null {
@@ -62,6 +62,32 @@ export function valueText(v: unknown): string {
 }
 
 /** Edge props ({"title": "CTO"}) as short text. */
+export function money(n: number, currency = 'USD'): string {
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: Number.isInteger(n) ? 0 : 2 }).format(n);
+  } catch {
+    return `${n.toLocaleString('en-US')} ${currency}`;
+  }
+}
+
+/** Where a contact detail leads. */
+export const contactHref = (type: 'email' | 'phone', value: string) => (type === 'email' ? `mailto:${value}` : `tel:${value.replace(/[^+\d]/g, '')}`);
+
+/** A value the way its field says it reads; null when the field says nothing about it. */
+export function formatText(meta: Predicate['meta'] | undefined, value: unknown): string | null {
+  if (typeof value !== 'number') return null;
+  switch (meta?.format) {
+    case 'percent':
+      return `${value.toLocaleString('en-US', { maximumFractionDigits: 20 })}%`;
+    case 'rating':
+      return `${value} of 5`;
+    case 'currency':
+      return money(value, meta.currency);
+    default:
+      return null;
+  }
+}
+
 export function edgeProps(v: unknown): string {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return '';
   return Object.entries(v as Record<string, unknown>)

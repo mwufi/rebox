@@ -14,13 +14,13 @@ import { entityRefs, type EntityRef } from '../entities.js';
 import { badRequest, conflict, notFound } from '../errors.js';
 import { foldFacts } from '../fold.js';
 import { namesakes, removedIdentities } from '../removal.js';
-import type { Vocab } from '../vocab.js';
+import type { PredicateMeta, Vocab } from '../vocab.js';
 import type { Writer } from '../writer.js';
 import type { Space } from './access.js';
 import { addRecords, findByKeys, findByName, makeEntries, normalizeKey, placeOf, removeEntries, type Fact, type Key, type MadeEntry, type Place } from './entries.js';
 import { createField, getPipeline, loadFields, loadSettings, peopleIndex, spacePeople, type Pipeline } from './settings.js';
 import { ensureSpace, entityIdParam, idParam, label, logEvents, newId, oneLine, parse } from './util.js';
-import { entryKey, FIELD_TYPES, holdsEntries, inOtherCurrency, parseDate, parseNumber, parseValue, saveValues, type Field, type ValueChange } from './values.js';
+import { entryKey, FIELD_TYPES, holdsEntries, inOtherCurrency, parseDate, parseFormat, parseNumber, parseValue, saveValues, type Field, type ValueChange } from './values.js';
 
 export const MAX_ROWS = 500;
 
@@ -182,7 +182,7 @@ export function readRow(cx: RowContext, row: readonly string[]): ParsedRow {
             continue;
           }
           const { options } = p.meta;
-          const value = options ? options.find((o) => o.toLowerCase() === v.toLowerCase()) : factValue(p.meta.value_type, v, sp.options.date_order);
+          const value = options ? options.find((o) => o.toLowerCase() === v.toLowerCase()) : factValue(p.meta, v, sp.options.date_order);
           if (value === undefined) out.problems.push(`${p.meta.label ?? p.id}: ${JSON.stringify(v.slice(0, 60))} is not one of its choices`);
           else if (value === null) out.problems.push(`${p.meta.label ?? p.id}: ${JSON.stringify(v.slice(0, 60))} cannot be read`);
           else out.facts.push({ predicate: p.id, value, many: p.cardinality === 'many' });
@@ -241,8 +241,12 @@ export function readRow(cx: RowContext, row: readonly string[]): ParsedRow {
   return out;
 }
 
-function factValue(type: string | undefined, raw: string, order: 'mdy' | 'dmy'): unknown {
-  switch (type) {
+function factValue(meta: PredicateMeta, raw: string, order: 'mdy' | 'dmy'): unknown {
+  if (meta.format) {
+    const r = parseFormat(meta, '', raw);
+    return r.ok ? r.value : null;
+  }
+  switch (meta.value_type) {
     case 'int': {
       const n = parseNumber(raw);
       return n === null ? null : Math.round(n);

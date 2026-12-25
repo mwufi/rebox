@@ -1,7 +1,7 @@
 /** A kind as a table: which fields it can show, which it shows first, and its rows from the query API. */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Cell, ColumnRef, EntityRef, Predicate, Query, QueryRow } from '../api';
-import type { CellType, DataColumn, DataRow, Records, TableSort } from '../ui';
+import { isNumeric, type CellType, type DataColumn, type DataRow, type Records, type TableSort } from '../ui';
 import { spaceOfLayer, type PrivateSpace } from './audience';
 import { YEARLIKE, valueText } from './format';
 import { KEY_ATTRS, incomingLabel, labelOf } from './facts';
@@ -29,6 +29,7 @@ const isShown = (p: Predicate) => p.id !== 'name' && p.id !== 'avatar' && !p.met
 
 const typeOf = (p: Predicate): CellType => {
   if (p.object_kind) return 'record';
+  if (p.meta.format) return p.meta.format;
   const t = p.meta.value_type;
   return t === 'int' || t === 'number' ? 'number' : t === 'url' ? 'url' : t === 'date' ? 'date' : t === 'bool' ? 'checkbox' : p.id === 'domain' ? 'url' : 'text';
 };
@@ -51,8 +52,8 @@ function weight(f: Field): number {
   if (f.key === 'description' || f.key === 'headline') return 0;
   if (f.predicate.meta.identity) return f.key === 'domain' ? 5 : 7;
   if (f.type === 'record') return f.key.startsWith('in:') ? 3 : 2;
-  if (f.type === 'number' || f.type === 'date') return 4;
-  if (f.type === 'url') return 6;
+  if (isNumeric(f.type) || f.type === 'date') return 4;
+  if (f.type === 'url' || f.type === 'email' || f.type === 'phone') return 6;
   return (KEY_ATTRS as readonly string[]).includes(f.key) ? 1.5 : 1;
 }
 
@@ -69,7 +70,7 @@ export function defaultKeys(fields: Field[], rows: QueryRow[], order: TableSort)
 
 /** Biggest first when the kind has a size to go by (not a year), else by name. */
 export function defaultSort(fields: Field[]): TableSort {
-  const size = fields.find((f) => f.type === 'number' && f.predicate?.meta.filterable && !YEARLIKE.test(f.key));
+  const size = fields.find((f) => (f.type === 'number' || f.type === 'currency') && f.predicate?.meta.filterable && !YEARLIKE.test(f.key));
   return size ? { id: size.key, order: 'desc' } : { id: 'name', order: 'asc' };
 }
 
@@ -109,8 +110,9 @@ export const toColumn = (f: Field, width?: number): DataColumn => ({
   label: f.label,
   type: f.type,
   plain: YEARLIKE.test(f.key),
+  currency: f.predicate?.meta.currency,
   ...f.column,
-  width: width ?? f.column?.width ?? (f.key === 'description' || f.key === 'headline' ? 300 : f.type === 'record' ? 200 : f.type === 'number' ? 120 : 150),
+  width: width ?? f.column?.width ?? (f.key === 'description' || f.key === 'headline' ? 300 : f.type === 'record' ? 200 : isNumeric(f.type) ? 120 : 150),
 });
 
 export function tableQuery(kind: string, filters: Row[], fields: Field[], sort: TableSort, preds: ReadonlyMap<string, Predicate>): Query {

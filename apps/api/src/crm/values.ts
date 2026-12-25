@@ -2,6 +2,7 @@
 import type { Tx } from '../db.js';
 import { canonicalIds } from '../entities.js';
 import { badRequest } from '../errors.js';
+import type { PredicateMeta } from '../vocab.js';
 import type { Space } from './access.js';
 import { oneLine } from './util.js';
 
@@ -199,6 +200,10 @@ export function parseValue(field: Field, raw: unknown, ctx: ParseContext = {}): 
     }
   }
 }
+
+/** A public field's value in the stored form of its format. */
+export const parseFormat = (meta: PredicateMeta, name: string, raw: unknown): Parsed<unknown> =>
+  parseValue({ id: '', kind: null, pipeline_id: null, name, type: meta.format!, options: [], target_kind: null, inverse_name: null, position: 0 }, raw, { currency: meta.currency });
 
 /** An entry by its id, or by name where `ctx.entries` knows it. */
 function parseEntry(field: Field, raw: string, ctx: ParseContext): Parsed<string> {
