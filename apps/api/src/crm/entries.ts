@@ -345,7 +345,7 @@ export async function patchEntry(tx: Tx, s: Space, rawId: string, patch: { owner
  * Takes entries out of the space with everything kept about them. An entity the space created goes
  * too, unless something else still points at it.
  */
-export async function removeEntries(tx: Tx, s: Space, ids: readonly string[]): Promise<number> {
+export async function removeEntries(tx: Tx, s: Pick<Space, 'layer'>, ids: readonly string[]): Promise<number> {
   const list = [...ids];
   const gone = await tx`delete from crm_record where layer_id = ${s.layer} and entity_id = any(${list}::text[])`;
   await tx`
@@ -367,6 +367,14 @@ export async function removeEntries(tx: Tx, s: Space, ids: readonly string[]): P
       and not exists (select 1 from claim c where c.subject = e.id or c.object_id = e.id)
       and not exists (select 1 from entity m where m.merged_into = e.id)`;
   return gone.count;
+}
+
+/** For a takedown: every space forgets these entities. The caller can write to every layer. */
+export async function forgetEverywhere(tx: Tx, ids: readonly string[]): Promise<void> {
+  for (const { layer_id } of await tx<{ layer_id: string }[]>`select layer_id from crm_space`) await removeEntries(tx, { layer: layer_id }, ids);
+  await tx`
+    delete from crm_value v using crm_field f
+    where f.id = v.field_id and f.type = 'entry' and v.value #>> '{}' = any(${[...ids]}::text[])`;
 }
 
 const RECONCILE_EVERY_S = 60;

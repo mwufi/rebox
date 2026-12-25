@@ -10,6 +10,7 @@ import { forbidden, localIdPrefix, TEAM_ID_PREFIX } from './auth.js';
 import { claimStates, PEOPLE_WORKER, recordEdits, type ClaimKey, type EditMeta } from './edits.js';
 import { ApiError, validation, type ErrorDetail } from './errors.js';
 import { checkNormalized, isNormalizerName } from './normalize.js';
+import { removedClaims } from './removal.js';
 import { isEdge, type Predicate, type Vocab, type VocabCache } from './vocab.js';
 
 export const MAX_BATCH = 1000;
@@ -106,6 +107,8 @@ type ClaimIn = z.infer<typeof claimSchema>;
 export interface WriteResult {
   written: number;
   minted: number;
+  /** Claims left out because they are about something that was removed on request (§20). */
+  removed?: number;
 }
 
 export interface ParsedLayer {
@@ -318,6 +321,20 @@ function checkMints(actor: AccountActor, body: ParsedBody): ErrorDetail[] {
   return details;
 }
 
+/** Leaves out what was removed on request: silently for a bot, which will keep finding it; with an answer for a person. */
+async function withoutRemoved(tx: Tx, actor: Actor, claims: ClaimIn[], newIds: string[], vocab: Vocab): Promise<ClaimIn[]> {
+  const gone = await removedClaims(
+    tx,
+    claims.map((c) => ({ subject: refId(c.subject), object: c.object ? refId(c.object) : null, predicate: c.predicate, value: c.value })),
+    newIds,
+    vocab,
+  );
+  if (byPerson(actor) && gone.includes(true)) {
+    throw new ApiError(409, 'removed', 'this was removed from the graph on request, so it cannot be added again');
+  }
+  return claims.filter((_, i) => !gone[i]);
+}
+
 interface MintRequest {
   id: string;
   kind: string;
@@ -408,9 +425,10 @@ interface ClaimRow {
  * The rows to upsert, one per claim_identity_uq key. Duplicate keys within one batch keep the last
  * occurrence (latest write wins) since ON CONFLICT cannot touch a row twice in one statement.
  */
-function claimRows(claims: ClaimIn[]): ClaimRow[] {
+function claimRows(claims: ClaimIn[], request: ClaimIn[] = claims): ClaimRow[] {
   const byKey = new Map<string, ClaimRow>();
-  claims.forEach((c, index) => {
+  claims.forEach((c, i) => {
+    const index = request === claims ? i : request.indexOf(c);
     const subject = refId(c.subject);
     const object = c.object ? refId(c.object) : null;
     const key = JSON.stringify([c.source_ref, subject, c.predicate, object ?? '']);
@@ -498,8 +516,7 @@ export function createWriter(db: Db, vocabCache: VocabCache): Writer {
       claims.forEach((c, index) => {
         for (const message of validateClaim(c, vocab, layer)) details.push({ index, message });
       });
-      const { mints, details: mintDetails } = collectMints(claims);
-      details.push(...mintDetails);
+      details.push(...collectMints(claims).details);
       if (details.length) throw validation(details.sort((a, b) => a.index - b.index));
 
       // CONTRACTS §2: the ingest token sees all public layers (read fresh, inside the same
@@ -507,13 +524,22 @@ export function createWriter(db: Db, vocabCache: VocabCache): Writer {
       // A Team claim may point only at what the whole team can see, so personal layers stay out.
       const own = actor.kind !== 'user' ? [] : layer.scope === 'user' ? actor.visible : actor.visible.filter((id) => !id.startsWith('user/'));
       const view = { visible: [...new Set([layer.id, ...own])], writable: [layer.id], allPublic: true };
-      const rows = claimRows(claims);
+      let kept = claims;
+      let { mints } = collectMints(claims);
+      let rows = claimRows(claims);
       try {
         const result = await db.withView(view, async (tx) => {
           await checkProvenance(tx, actor, parsed);
+          if (layer.scope !== 'user') {
+            kept = await withoutRemoved(tx, actor, claims, [...mints.keys()], vocab);
+            if (kept.length < claims.length) {
+              ({ mints } = collectMints(kept));
+              rows = claimRows(kept, claims);
+            }
+          }
           const created = await ensureLayer(tx, layer, actor);
           const minted = await mintEntities(tx, layer.id, mints);
-          await checkReferences(tx, claims);
+          await checkReferences(tx, kept);
           const written =
             byPerson(actor) ? await upsertPersonClaims(tx, layer, actor, rows) : await upsertClaims(tx, layer.id, parsed.worker, parsed.runId, rows);
           if (byPerson(actor)) await tx`update account set last_seen_at = now() where id = ${actor.userId}`;
@@ -521,11 +547,12 @@ export function createWriter(db: Db, vocabCache: VocabCache): Writer {
           return { written, minted, created };
         });
         if (result.created) db.invalidatePublicLayers();
-        return { written: result.written, minted: result.minted };
+        const removed = claims.length - kept.length;
+        return { written: result.written, minted: result.minted, ...(removed ? { removed } : {}) };
       } catch (err) {
         if (err instanceof ApiError) throw err;
         if (isClaimDataError(err)) {
-          const details = await attributeClaimErrors(db, view, actor, parsed, mints, rows);
+          const details = await attributeClaimErrors(db, view, actor, { ...parsed, claims: kept }, mints, rows);
           if (details.length) throw validation(details);
         }
         throw mapDbError(err);

@@ -3,7 +3,7 @@ import { Dialog as Base } from '@base-ui/react/dialog';
 import { Menu as MenuIcon, Search } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
-import { MovedNotice } from '../components/Notices';
+import { MovedNotice, StaleNotice } from '../components/Notices';
 import { ServerGate } from '../components/Servers';
 import { graphColors } from '../lib/graphColor';
 import { kindLooks, kindStyles } from '../lib/kinds';
@@ -67,6 +67,7 @@ export function Layout() {
   const page = (
     <main id="main" ref={sheet} className={`sheet${pathname === '/' && !problem ? ' on-frame' : ''}`}>
       <MovedNotice />
+      <StaleNotice />
       {problem ? <ServerGate /> : <Outlet />}
     </main>
   );

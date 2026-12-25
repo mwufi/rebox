@@ -136,7 +136,7 @@ Query (AND of filters; v0):
 → `{"results": [{ "id", "kind", "name", "reasons": ["worked_at Stripe 2019–2021"] }], "next": cursor|null}`
 - `edge.to` optional (any object); `dir: "in"` matches edges pointing at the result entity; `during` = validity overlaps the range.
 - `attr` supports `eq`, `gte`, `lte`, `contains` (text, case-insensitive).
-- `crm` filters by what a private space keeps: pipeline, owner, custom fields (§20).
+- `crm` filters by what a private space keeps: pipeline, owner, custom fields (§21).
 - Result rows are EntityRefs, so they carry `avatar` when there is one.
 
 Columns and sorting (all optional), so one request fills a page of a table:
@@ -163,6 +163,11 @@ Columns and sorting (all optional), so one request fills a page of a table:
 | `POST /v0/admin/predicates {"predicates": [{id, subject_kinds, object_kind, cardinality, meta}]}` | adds or replaces up to 200 predicates → `{"created", "updated"}`. A kind exists once a predicate names it. An attribute cannot become an edge or the reverse (409) |
 
 Reads follow `merged_into` chains: facts of merged-away entities appear on the target; search and query return only un-merged entities.
+
+**Merge map** (migration 0011). `entity_merge(member, root)` stores, for every merged-away entity, the un-merged entity its chain ends at. Triggers on `entity` keep it in step in the same transaction, whoever sets `merged_into`; nothing else writes it.
+- Any read that needs a canonical id does `left join entity_merge m on m.member = x.id` and takes `coalesce(m.root, x.id)`; a root's group is `where m.root = <root>` plus the root itself. Never walk `merged_into` over the whole graph.
+- A viewer sees a row only when both ends are visible, so a private entity merged into a public one is invisible to everybody else.
+- A merge that would make a cycle, or whose target the session cannot see, is refused. Merges wait for each other until commit, so keep transactions that set `merged_into` short.
 
 ## 8. Worker contracts
 
@@ -410,9 +415,25 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 - `current` on each change of a suggestion is what the public graph says at that moment.
 - **History** events have a `type`: `edit` (`id`, `by`, `approved_by`, `note`, `layer`, `undoes`, `undone`, `changes: [{subject, predicate, object, before, after}]`), `merge` / `split` (`from`, `into`, `by`), and `bot` (`worker`, `source`, `layer`, `facts` first written that day). Row-level security applies: Team edits show only to the Team.
 - **Undo** puts back every fact the action changed, as a new action. It is refused while a newer change to any of them stands. On the public graph a steward may undo anything, and a person who may publish their own; in the Team space anyone in the Team. Undoing the change that created a page removes the page if nothing else mentions it.
-- `you.waiting` on the card of a steward counts open suggestions and open review items.
+- `you.waiting` on the card of a steward counts open suggestions, review items and removal requests.
 
-## 20. The CRM (migration 0030)
+## 20. Removal on request (migration 0023)
+
+| Method + path | Effect |
+| --- | --- |
+| `POST /v0/entities/:id/removal-request {"reason"}` | anyone signed in: asks for an entry to be taken down → 201 `{id}`. People without an account use the card's `contact` |
+| `GET /v0/removals?status=open` | stewards: `[{id, entity, status, requested_by, requested_at, reason, decided_by, decided_at}]`; `status` is `open`, `done`, `dismissed` or `lifted` |
+| `POST /v0/removals/:id/dismiss` | steward |
+| `POST /v0/entities/:id/remove {"reason"}` | owner: takes the entry down → `{removal_id, entities, claims}`. It cannot be undone |
+| `POST /v0/removals/:id/lift` | owner: allows it to be added again. It does not bring anything back |
+
+- A takedown deletes the entity, everything merged into it and every claim about it in **every** layer, the Team's and people's own included. It also clears what other tables say about it: edits, suggestions, review items, the merge and resolution logs, the frontier, and generated articles about it and its neighbours, and everything the CRM keeps about it (§21). The change feed carries the deletes, so copies can follow.
+- It stays down. `removed_key` holds the entity's ids and a sha256 of each identity it had (handle, domain, email…), except a website, which people share with their employer, and any value another entity also has. A write to `public/*` or `firm/*` that names one is left out: a bot gets `removed: n` next to `written`, a person a 409 `removed`. A new entity that arrives with a removed identity is blocked whatever its id.
+- The reason an owner gives is kept with the opaque id. Do not write the person's name in it.
+- What it does not reach: files in the raw store (`RAW_STORE`), backups, copies on other servers, and the text of other entries' facts, such as a milestone that names the person. Someone known only by name, with no handle or site, can be collected again under a new id.
+
+
+## 21. The CRM (migration 0030)
 
 Private working notes on top of the graph: owners, custom fields, pipelines, notes, tasks and who knows whom, about any entity, public or private. Code: `apps/api/src/crm/`.
 
@@ -423,7 +444,7 @@ Private working notes on top of the graph: owners, custom fields, pipelines, not
 - Working in Team, the caller's own `user/*` layers are out of sight, so nothing personal can end up in a row the team reads.
 - An entry is found by its identity keys (domain, LinkedIn, X, ...) among everything the space can see. Only when nothing matches does the space mint a `local:` id, derived from the strongest key, so two people adding one company at once make one entry. A name alone never merges anything by itself.
 - When a public entity later appears with the same key, the space's own entity gets `merged_into` and the space's rows move to the public one. This happens on reads, at most once a minute per space. Nobody outside the space can see that it did.
-- `entity_id` has no foreign key. If a public entity disappears, the notes stay, with `crm_record.label` as the last known name.
+- `entity_id` has no foreign key. If a public entity disappears, the notes stay, with `crm_record.label` as the last known name. A takedown on request (§20) removes them too, and an import leaves out rows about anything taken down.
 - Editors write entries, cards, notes, tasks, ties and imports. Stewards also change fields, pipelines, templates and currency, other people's notes, and undo other people's imports. In `me` the caller may do everything.
 
 All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 without an account, 403 without the ability. Removing many things is a `POST …/remove`, because a DELETE body is dropped by some proxies.

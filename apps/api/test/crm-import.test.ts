@@ -158,6 +158,19 @@ describe('importing people', () => {
     expect(await again(true)).toEqual(['update', 'update']);
   });
 
+  it('leaves out a person taken off the graph on request, and imports the rest of the file', async () => {
+    const owner = await sign(`owner_${tag}`, 'Owner', 'owner');
+    const gone = uid('person');
+    await t.write('public/test', [nameClaim(gone, 'Asked To Go'), { subject: ref(gone), predicate: 'x_handle', value: `gone${process.pid}`, source_ref: gone }]);
+    await ok(t.post(`/v0/entities/${gone}/remove`, { reason: 'asked' }, owner));
+    const spec = { kind: 'person', mapping: [{ to: 'name' }, { to: 'fact', predicate: 'x_handle' }] };
+    const rows = [['Asked To Go', `@gone${process.pid}`], [`Still Here ${tag}`, `@here${process.pid}`]];
+    const { rows: seen } = await ok(t.post(`${T}/imports/preview`, { ...spec, rows }, lead));
+    expect(seen.map((r: { action: string }) => r.action)).toEqual(['skip', 'create']);
+    const { id } = await start(spec);
+    expect(await send(id, rows)).toMatchObject({ created: 1, skipped: 1, problems: [{ row: 0, message: 'This was removed from the graph on request' }] });
+  });
+
   it('refuses a mapping that cannot say who a row is about', async () => {
     const say = async (body: object) => (await t.post(`${T}/imports`, body, lead)).body.details[0].message;
     expect(await say({ kind: 'person', mapping: [{ to: 'note' }] })).toContain('match one column to a name');

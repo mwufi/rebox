@@ -1,5 +1,5 @@
 /**
- * CSV import (CONTRACTS §20). The browser reads the file and sends rows in batches, so a large file
+ * CSV import (CONTRACTS §21). The browser reads the file and sends rows in batches, so a large file
  * needs no large request, shows real progress and can stop half way.
  *
  *   preview          what each row would do; writes nothing
@@ -12,6 +12,7 @@ import { forbidden } from '../auth.js';
 import type { Db, Tx } from '../db.js';
 import { entityRefs, type EntityRef } from '../entities.js';
 import { badRequest, conflict, notFound } from '../errors.js';
+import { removedIdentities } from '../removal.js';
 import type { Vocab } from '../vocab.js';
 import type { Writer } from '../writer.js';
 import type { Space } from './access.js';
@@ -229,6 +230,18 @@ function factValue(type: string | undefined, raw: string, order: 'mdy' | 'dmy'):
 
 type Match = { by: 'key' | 'name'; entity: string } | null;
 
+/** Rows, or what they link to, that were taken off this graph on request: such a row is left out, such a link too. */
+async function withoutRemoved(tx: Tx, { s, spec: sp, vocab }: Context, rows: readonly ParsedRow[]): Promise<ParsedRow[]> {
+  // What a person keeps for themselves is their own; the Team's space follows the graph's removals.
+  if (s.id !== 'team') return [...rows];
+  const links = rows.flatMap((r) => r.links);
+  const gone = await removedIdentities(tx, vocab, [...rows.map((r) => ({ kind: sp.kind, keys: r.keys })), ...links]);
+  const goneLinks = new Set(links.filter((_, i) => gone[rows.length + i]));
+  return rows.map((r, i) =>
+    gone[i] ? { ...r, name: null, keys: [], problems: ['This was removed from the graph on request'] } : { ...r, links: r.links.filter((l) => !goneLinks.has(l)) },
+  );
+}
+
 interface Resolved {
   match: Match;
   /** Entries that could be meant instead: the same name, or found by another of the row's keys. */
@@ -276,7 +289,7 @@ export interface PreviewRow {
 export async function preview(tx: Tx, s: Space, vocab: Vocab, body: unknown): Promise<{ rows: PreviewRow[] }> {
   const { rows, ...sp } = parse(previewInput, body);
   const cx = await context(tx, s, vocab, sp);
-  const parsed = rows.map((r) => readRow(cx, r));
+  const parsed = await withoutRemoved(tx, cx, rows.map((r) => readRow(cx, r)));
   parsed.forEach((r) => {
     for (const v of r.values) {
       const m = sp.mapping[v.target]!;
@@ -295,7 +308,7 @@ export async function preview(tx: Tx, s: Space, vocab: Vocab, body: unknown): Pr
   return {
     rows: parsed.map((r, i) => {
       const { match, others } = resolved[i]!;
-      if (!usable(r)) return { key: `row-${i}`, name: null, action: 'skip', match: null, others: [], problems: ['Nothing here says which entry this is', ...r.problems] };
+      if (!usable(r)) return { key: `row-${i}`, name: null, action: 'skip', match: null, others: [], problems: r.problems.length ? r.problems : ['Nothing here says which entry this is'] };
       return {
         key: match?.entity ?? rowKey(cx, r, 'preview', i),
         name: r.name,
@@ -374,7 +387,7 @@ export async function importRows(db: Db, writer: Writer, s: Space, vocab: Vocab,
     const imp = await loadImport(tx, s, id);
     if (imp.status !== 'open') throw conflict('this import is already finished');
     const cx = await context(tx, s, vocab, imp.spec);
-    const parsed = rows.map((r) => readRow(cx, r));
+    const parsed = await withoutRemoved(tx, cx, rows.map((r) => readRow(cx, r)));
     const resolved = await resolveRows(tx, imp.spec, parsed);
     const chosen = Object.values(decisions).filter((d) => d !== 'new' && d !== 'skip');
     const visible = new Set((await tx<{ id: string }[]>`select id from entity where id = any(${chosen}::text[])`).map((r) => r.id));

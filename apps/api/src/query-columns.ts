@@ -6,7 +6,6 @@ import { z } from 'zod';
 import type { Frag, Tx } from './db.js';
 import { entityRefs, type EntityRef } from './entities.js';
 import { foldEdgeGroups, foldFacts, UNATTRIBUTED_TRUST, type Dir, type FoldedRow } from './fold.js';
-import { canonCte } from './sqlfrag.js';
 import { isEdge, type Predicate, type Vocab } from './vocab.js';
 
 export const MAX_COLUMNS = 20;
@@ -67,7 +66,6 @@ const isNumeric = (p: Predicate) => p.meta.value_type === 'int' || p.meta.value_
 /**
  * CTE body `sorted(id, v)`: each entity's value to sort by. An attribute sorts by its folded value
  * (numbers as numbers, text without case), an edge predicate by how many edges the entity has.
- * Needs the `canon` CTE.
  */
 export function sortCte(tx: Tx, s: Sort): Frag {
   if (isEdge(s.p)) {
@@ -75,8 +73,8 @@ export function sortCte(tx: Tx, s: Sort): Frag {
     return tx`sorted(id, v) as materialized (
       select coalesce(a.root, ${anchor}), count(distinct coalesce(o.root, ${other}))::numeric
       from claim c
-      left join canon a on a.member = ${anchor}
-      left join canon o on o.member = ${other}
+      left join entity_merge a on a.member = ${anchor}
+      left join entity_merge o on o.member = ${other}
       where c.predicate = ${s.p.id} and not c.retract
         and exists (select 1 from entity oe where oe.id = coalesce(o.root, ${other}))
       group by 1)`;
@@ -91,7 +89,7 @@ export function sortCte(tx: Tx, s: Sort): Frag {
                c.updated_at, a.root is null as direct, c.id as claim_id
         from claim c join layer l on l.id = c.layer_id
         left join worker wk on wk.id = c.worker_id
-        left join canon a on a.member = c.subject
+        left join entity_merge a on a.member = c.subject
         where c.predicate = ${s.p.id} and c.object_id is null
       ) x
       order by id, scope desc, trust desc, updated_at desc, direct desc, claim_id desc
@@ -171,11 +169,10 @@ export async function readCells(tx: Tx, ids: readonly string[], columns: readonl
 async function hubRoots(tx: Tx, ids: readonly string[], dir: Dir, predicates: string[]): Promise<Set<string>> {
   const anchor = dir === 'out' ? tx`c.subject` : tx`c.object_id`;
   const rows = await tx<{ id: string }[]>`
-    with recursive ${canonCte(tx)},
-    grp(root, member) as (
+    with grp(root, member) as (
       select id, id from unnest(${[...ids]}::text[]) as t(id)
       union all
-      select cn.root, cn.member from canon cn where cn.root = any(${[...ids]}::text[])
+      select cn.root, cn.member from entity_merge cn where cn.root = any(${[...ids]}::text[])
     )
     select g.root as id
     from grp g cross join lateral (
