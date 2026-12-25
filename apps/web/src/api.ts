@@ -185,7 +185,17 @@ export interface Predicate {
     filterable?: boolean;
     private?: boolean;
     props?: Record<string, string>;
+    /** The values it can have, when it is one of a list. */
+    options?: string[];
+    /** Kept, and no longer shown or offered. */
+    hidden?: boolean;
   };
+}
+
+export interface KindName {
+  one: string;
+  many: string;
+  hidden?: boolean;
 }
 
 export interface SearchHit extends EntityRef {
@@ -335,6 +345,8 @@ export interface ServerCard {
   /** Set by a server at an address it has left: the address it lives at now. */
   moved_to?: string;
   kinds: string[];
+  /** What a kind is called where that is not its id. */
+  kind_names?: Record<string, KindName>;
   /** §17 and §18; absent on a server from before roles. */
   licence?: string | null;
   contact?: string | null;
@@ -619,6 +631,8 @@ export function createClient(opts: ClientOptions = {}) {
     renameMe: (name: string) => call<Me>('PATCH', '/v0/me', { body: { name } }),
     settings: (o: Sig = {}) => call<GraphSettings>('GET', '/v0/settings', o),
     saveSettings: (body: Partial<Omit<GraphSettings, 'access_locked'>>) => call<GraphSettings>('PATCH', '/v0/settings', { body }),
+    savePredicates: (predicates: Predicate[]) => call<unknown>('POST', '/v0/admin/predicates', { body: { predicates } }),
+    saveKind: (kind: KindName & { id: string }) => call<unknown>('POST', '/v0/admin/kinds', { body: kind }),
     accounts: (o: Sig = {}) => call<Account[]>('GET', '/v0/admin/users', o),
     changeAccount: (id: string, body: { role?: GraphRole; status?: Account['status'] }) =>
       call<Omit<Account, 'sign_ins'>>('PATCH', `/v0/admin/users/${enc(id)}`, { body }),

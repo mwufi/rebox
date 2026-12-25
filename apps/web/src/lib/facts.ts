@@ -129,7 +129,8 @@ export function groupFacts(
   view: Pick<EntityView, 'facts' | 'incoming' | 'facts_counts' | 'incoming_counts' | 'counts_capped'>,
   preds?: PredicateIndex,
 ): GroupedFacts {
-  const visible = view.facts.filter((f) => !HIDDEN.has(f.predicate));
+  const shown = (f: Fact) => !preds?.get(f.predicate)?.meta.hidden;
+  const visible = view.facts.filter((f) => !HIDDEN.has(f.predicate) && shown(f));
   const attrs = visible.filter((f) => !isEdgeFact(f));
   const edges = visible.filter(isEdgeFact);
   const label = (p: string) => labelOf(p, preds);
@@ -147,7 +148,7 @@ export function groupFacts(
   const outgoing = group(edges, label, view.facts_counts, view.counts_capped)
     .map((g) => ({ ...g, facts: [...g.facts].sort((a, b) => compareEdges(a, b, 'object')) }))
     .sort(bySizeThenLabel);
-  const incoming = group(view.incoming, (p) => incomingLabel(p, preds), view.incoming_counts, view.counts_capped)
+  const incoming = group(view.incoming.filter(shown), (p) => incomingLabel(p, preds), view.incoming_counts, view.counts_capped)
     .map((g) => ({ ...g, facts: [...g.facts].sort((a, b) => compareEdges(a, b, 'subject')) }))
     .sort(bySizeThenLabel);
 

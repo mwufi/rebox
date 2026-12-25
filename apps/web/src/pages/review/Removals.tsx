@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Removal } from '../../api';
 import { TakeDown } from '../../components/EntryActions';
-import { relativeTime } from '../../lib/format';
+import { oneKind, relativeTime, titled } from '../../lib/format';
 import { useApi } from '../../lib/hooks';
 import { sentence } from '../../lib/signin';
 import { Button, EmptyState, EntityChip, toast } from '../../ui';
@@ -66,7 +66,7 @@ export function Removals({ items, error, canRemove, onItems, onDecided }: { item
             {past.data.map((r) => (
               <li key={r.id}>
                 <span className="grow">
-                  A {r.entity.kind} <span className="muted">{[r.reason, r.decided_at && relativeTime(r.decided_at)].filter(Boolean).join(' · ')}</span>
+                  {titled(oneKind(r.entity.kind))} <span className="muted">{[r.reason, r.decided_at && relativeTime(r.decided_at)].filter(Boolean).join(' · ')}</span>
                 </span>
                 <Button size="sm" variant="ghost" onClick={() => void lift(r)}>
                   Allow again

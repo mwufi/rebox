@@ -19,7 +19,7 @@ export function serverRoutes(deps: RouteDeps) {
 
   app.get(SERVER_PATH, async (c) => {
     const p = c.get('principal');
-    const { kinds } = await vocab.get();
+    const { kinds, names } = await vocab.get();
     const s = await settings.get();
     const canRead = s.access === 'public' || p.role !== 'anonymous';
     const you: Record<string, unknown> = { role: p.role, can_read: canRead, can: can(p, s.writes) };
@@ -52,6 +52,7 @@ export function serverRoutes(deps: RouteDeps) {
       ...((await needsTemplate(vocab)) ? { needs_template: true } : {}),
       ...(config.movedTo ? { moved_to: config.movedTo } : {}),
       kinds: canRead ? [...kinds].filter((k) => k !== '*').sort() : [],
+      kind_names: canRead ? Object.fromEntries(names) : {},
       you,
     });
   });

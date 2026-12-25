@@ -64,7 +64,7 @@ function Results({ close }: { close: () => void }) {
         key: `${g.server.key}|${h.id}`,
         icon: <Avatar entity={h} size={24} />,
         label: displayName(h),
-        hint: h.kind,
+        hint: kindLabel(h.kind, 1),
         go: () => {
           const path = `/e/${encodeURIComponent(h.id)}`;
           if (g.server.key === server.key) return go(path)();

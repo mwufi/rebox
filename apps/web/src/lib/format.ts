@@ -1,3 +1,5 @@
+import type { ServerCard } from '../api';
+
 /** Year (or year-month when it is not January 1st) of an ISO timestamp. */
 export function shortDate(iso: string | null): string | null {
   if (!iso) return null;
@@ -131,17 +133,36 @@ export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocal
 
 export const KINDS = ['person', 'company', 'launch', 'event', 'place'] as const;
 
-export const kindLabel = (k: string, n = 2) =>
-  n === 1 ? k : ({ person: 'people', company: 'companies', launch: 'launches', series: 'series' } as Record<string, string>)[k] ?? (/[^aeiou]y$/.test(k) ? `${k.slice(0, -1)}ies` : `${k}s`);
+const PLURALS: Record<string, string> = { person: 'people', series: 'series' };
+export function pluralOf(word: string): string {
+  const known = PLURALS[word.toLowerCase()];
+  if (known) return /^[A-Z]/.test(word) ? titled(known) : known;
+  if (/[^aeiou]y$/i.test(word)) return `${word.slice(0, -1)}ies`;
+  return word && `${word}${/(s|x|z|ch|sh)$/i.test(word) ? 'es' : 's'}`;
+}
+/** Lower case inside a sentence, unless the word is an abbreviation. */
+const inSentence = (s: string) => (/^.[A-Z]/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
+
+let kindNames: ServerCard['kind_names'] = {};
+/** What the graph on the page calls its kinds. A page shows one graph for as long as it is open. */
+export const nameKinds = (names: ServerCard['kind_names']) => void (kindNames = names);
+
+export const kindLabel = (k: string, n = 2): string => {
+  const named = kindNames?.[k];
+  return named ? inSentence(n === 1 ? named.one : named.many) : n === 1 ? k : pluralOf(k);
+};
 
 export const titled = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** "a company", "an author" */
-export const oneKind = (k: string) => `${/^[aeiou]/.test(k) ? 'an' : 'a'} ${kindLabel(k, 1)}`;
+export function oneKind(k: string): string {
+  const name = kindLabel(k, 1);
+  return `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
+}
 
 /** "a person, company or launch" / "people, companies and launches" from the first three kinds. */
 export function kindPhrase(kinds: readonly string[], join: 'or' | 'and'): string {
-  const words = kinds.slice(0, 3).map((k) => (join === 'or' ? k : kindLabel(k)));
+  const words = kinds.slice(0, 3).map((k) => kindLabel(k, join === 'or' ? 1 : 2));
   if (words.length === 0) return join === 'or' ? 'an entity' : 'entities';
   const list = words.length > 1 ? `${words.slice(0, -1).join(', ')} ${join} ${words[words.length - 1]}` : words[0]!;
   return join === 'or' ? `${/^[aeiou]/.test(list) ? 'an' : 'a'} ${list}` : list;

@@ -12,6 +12,16 @@ export interface PredicateMeta {
   filterable?: boolean;
   private?: boolean;
   props?: Record<string, string>;
+  /** The values it can have, when it is one of a list. */
+  options?: string[];
+  /** Kept, and no longer shown or offered. */
+  hidden?: boolean;
+}
+
+export interface KindName {
+  one: string;
+  many: string;
+  hidden?: true;
 }
 
 export interface Predicate {
@@ -26,6 +36,8 @@ export interface Vocab {
   predicates: ReadonlyMap<string, Predicate>;
   /** Every entity kind the vocabulary mentions. */
   kinds: ReadonlySet<string>;
+  /** What a kind is called where that is not its id. */
+  names: ReadonlyMap<string, KindName>;
 }
 
 export const isEdge = (p: Predicate): boolean => p.object_kind !== null;
@@ -44,10 +56,10 @@ export function createVocabCache(db: Db): VocabCache {
   let cache: { at: number; vocab: Promise<Vocab> } | null = null;
 
   async function load(): Promise<Vocab> {
-    const rows = await db.withView(
-      NO_VIEW,
-      (tx) => tx<Predicate[]>`select id, subject_kinds, object_kind, cardinality, meta from predicate order by id`,
-    );
+    const [rows, named] = await db.withView(NO_VIEW, async (tx) => [
+      await tx<Predicate[]>`select id, subject_kinds, object_kind, cardinality, meta from predicate order by id`,
+      await tx<{ id: string; one: string; many: string; hidden: boolean }[]>`select id, one, many, hidden from kind order by id`,
+    ] as const);
     const predicates = new Map<string, Predicate>();
     const kinds = new Set<string>();
     for (const r of rows) {
@@ -57,7 +69,8 @@ export function createVocabCache(db: Db): VocabCache {
       p.subject_kinds.forEach((k) => kinds.add(k));
       if (p.object_kind) kinds.add(p.object_kind);
     }
-    return { predicates, kinds };
+    const names = new Map(named.map(({ id, one, many, hidden }) => [id, { one, many, ...(hidden ? { hidden } : {}) } as KindName]));
+    return { predicates, kinds, names };
   }
 
   return {

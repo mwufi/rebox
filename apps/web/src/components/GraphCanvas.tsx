@@ -249,7 +249,7 @@ export function GraphCanvas({
                   data-selected={selected === n.id || undefined}
                   aria-busy={busy.has(n.more?.key ?? n.id) || undefined}
                   aria-expanded={n.more ? undefined : opened.has(n.id)}
-                  aria-label={n.more ? `${rest} more ${kindLabel(n.more.kind)}` : `${displayName(n.entity)}, ${n.entity.kind}`}
+                  aria-label={n.more ? `${rest} more ${kindLabel(n.more.kind)}` : `${displayName(n.entity)}, ${kindLabel(n.entity.kind, 1)}`}
                   style={{ transform: `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)` }}
                   onClick={() => !held.current.moved && onPick(n)}
                   onKeyDown={() => (held.current.moved = false)}

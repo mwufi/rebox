@@ -475,7 +475,7 @@ export function ImportPage() {
         {hasName(mapping) && (
           <label className="crm-check">
             <Checkbox checked={byName} onChange={setByName} label="Match by name" />
-            Match rows that have only a name, when exactly one {kind} here has that name
+            Match rows that have only a name, when exactly one {kindLabel(kind, 1)} here has that name
           </label>
         )}
         {job.progress ? (

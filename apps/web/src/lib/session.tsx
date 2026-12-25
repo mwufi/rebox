@@ -2,6 +2,7 @@ import { Fragment, createContext, useContext, useEffect, useMemo, useState, type
 import { ApiError, createClient, type Client, type ServerCard } from '../api';
 import { syncGraphs, unfollow } from './follow';
 import { ApiContext } from './hooks';
+import { nameKinds } from './format';
 import { OWN_KINDS, kindLooks, lookOf, type Look } from './kinds';
 import { HOME, entryFor, moveServer, readServers, removeServer, saveServer, serverHref, successorOf, type ServerEntry } from './servers';
 import { checkServer, followMove, noteMove, proveServer, type Trust } from './trust';
@@ -52,7 +53,7 @@ export function useKinds(fallback: readonly string[]): string[] {
   return useMemo(() => {
     if (!card) return [...fallback];
     const rank = (k: string) => (fallback.indexOf(k) + 1 || fallback.length + 1);
-    return card.kinds.filter((k) => !OWN_KINDS.has(k)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+    return card.kinds.filter((k) => !OWN_KINDS.has(k) && !card.kind_names?.[k]?.hidden).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
   }, [card, fallback]);
 }
 
@@ -116,6 +117,7 @@ export function ServerProvider({
         const moved = given ? null : await followMove(entryFor(serverKey), card.moved_to, window.location.origin);
         if (ctl.signal.aborted) return;
         if (moved) return go(pageAt(serverKey, moved.key));
+        nameKinds(card.kind_names);
         if (trust === 'changed') return setState({ card, problem: 'changed', loading: false });
         setState({ card, problem: card.you.can_read ? null : refused ? 'denied' : 'private', loading: false });
         const known = readServers().find((e) => e.key === serverKey);
@@ -156,7 +158,10 @@ export function ServerProvider({
       },
       refresh() {
         client.server().then(
-          (card) => setState((s) => ({ ...s, card })),
+          (card) => {
+            nameKinds(card.kind_names);
+            setState((s) => ({ ...s, card }));
+          },
           () => {},
         );
       },

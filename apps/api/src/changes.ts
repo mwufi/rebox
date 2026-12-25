@@ -84,6 +84,7 @@ export function prepare(body: Changes, vocab: Vocab): Changes {
       if (t && 'new' in t && !Object.hasOwn(body.new, t.new)) details.push({ index, message: `"${t.new}" is not listed under new` });
     }
     const p = vocab.predicates.get(c.predicate);
+    if (p?.meta.options && c.op === 'set' && !p.meta.options.includes(c.value as string)) details.push({ index, message: `${p.meta.label ?? p.id} is one of: ${p.meta.options.join(', ')}` });
     const normalize = p?.meta.identity && isNormalizerName(p.meta.normalize) ? normalizers[p.meta.normalize] : null;
     if (!normalize || typeof c.value !== 'string') return c;
     const value = normalize(c.value);

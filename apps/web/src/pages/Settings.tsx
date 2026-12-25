@@ -5,6 +5,7 @@ import { useTitle } from '../lib/hooks';
 import { useSession } from '../lib/session';
 import { EmptyState, PageHeader, Tabs, type Tab } from '../ui';
 import { AccountSettings } from './settings/Account';
+import { FieldSettings } from './settings/Fields';
 import { GraphSettingsForm } from './settings/Graph';
 import { PeopleSettings } from './settings/People';
 import { SampleEntries } from './settings/Sample';
@@ -24,6 +25,7 @@ export function SettingsPage() {
           { id: 'people', label: 'People', content: <PeopleSettings /> },
         ]
       : []),
+    ...(you?.can?.vocabulary ? [{ id: 'fields', label: 'Kinds and fields', content: <FieldSettings /> }] : []),
   ];
   if (!tabs.length)
     return (

@@ -1,7 +1,7 @@
 /** Adding to a pipeline: find or name it, then stage, owner, value, a first note and a reminder, in one go. */
 import { useState, type FormEvent } from 'react';
 import type { EntityRef } from '../api';
-import { displayName } from '../lib/format';
+import { displayName, kindLabel, oneKind } from '../lib/format';
 import { Avatar, Button, Dialog, Input, Labeled, Select, TextArea, toast } from '../ui';
 import { FindEntry, readNew } from './FindEntry';
 import { parseMoney } from './format';
@@ -56,7 +56,7 @@ export function AddCard({ pipeline: id, stage: startStage, entity: given, onClos
           <div className="crm-chosen">
             {entity && <Avatar entity={entity} size={28} />}
             <strong>{entity ? displayName(entity) : text}</strong>
-            {!entity && <span className="muted">New {pipeline.kind}</span>}
+            {!entity && <span className="muted">New {kindLabel(pipeline.kind, 1)}</span>}
             {!given && (
               <Button
                 size="sm"
@@ -71,7 +71,7 @@ export function AddCard({ pipeline: id, stage: startStage, entity: given, onClos
             )}
           </div>
         ) : (
-          <FindEntry label={`Find or add a ${pipeline.kind}`} kind={pipeline.kind} placeholder={pipeline.kind === 'company' ? 'Name or web address' : 'Name, LinkedIn or email'} onPick={setEntity} onNew={setText} />
+          <FindEntry label={`Find or add ${oneKind(pipeline.kind)}`} kind={pipeline.kind} placeholder={pipeline.kind === 'company' ? 'Name or web address' : 'Name, LinkedIn or email'} onPick={setEntity} onNew={setText} />
         )}
         {chosen && (
           <>

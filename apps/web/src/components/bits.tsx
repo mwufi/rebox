@@ -15,7 +15,7 @@ export function KindTag({ kind, plural }: { kind: string; plural?: boolean }) {
   return (
     <span className="kind" data-kind={kind}>
       <KindGlyph kind={kind} />
-      {plural ? kindLabel(kind) : kind}
+      {kindLabel(kind, plural ? 2 : 1)}
     </span>
   );
 }
