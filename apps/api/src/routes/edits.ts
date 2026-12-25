@@ -246,9 +246,10 @@ export function editRoutes(deps: RouteDeps) {
   return app;
 }
 
-/** How many decisions wait for a steward: suggestions, and entries that may be the same. */
+/** How many decisions wait for a steward: suggestions, entries that may be the same, removal requests. */
 export async function waiting(tx: Tx): Promise<number> {
   const [row] = await tx<{ n: number }[]>`
-    select ((select count(*) from suggestion where status = 'open') + (select count(*) from review_item where status = 'open'))::int as n`;
+    select ((select count(*) from suggestion where status = 'open') + (select count(*) from review_item where status = 'open')
+            + (select count(*) from removal where status = 'open'))::int as n`;
   return row!.n;
 }

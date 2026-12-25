@@ -163,6 +163,11 @@ Columns and sorting (all optional), so one request fills a page of a table:
 
 Reads follow `merged_into` chains: facts of merged-away entities appear on the target; search and query return only un-merged entities.
 
+**Merge map** (migration 0011). `entity_merge(member, root)` stores, for every merged-away entity, the un-merged entity its chain ends at. Triggers on `entity` keep it in step in the same transaction, whoever sets `merged_into`; nothing else writes it.
+- Any read that needs a canonical id does `left join entity_merge m on m.member = x.id` and takes `coalesce(m.root, x.id)`; a root's group is `where m.root = <root>` plus the root itself. Never walk `merged_into` over the whole graph.
+- A viewer sees a row only when both ends are visible, so a private entity merged into a public one is invisible to everybody else.
+- A merge that would make a cycle, or whose target the session cannot see, is refused. Merges wait for each other until commit, so keep transactions that set `merged_into` short.
+
 ## 8. Worker contracts
 
 **RawRecord** (JSON file in the raw store):
@@ -409,7 +414,22 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 - `current` on each change of a suggestion is what the public graph says at that moment.
 - **History** events have a `type`: `edit` (`id`, `by`, `approved_by`, `note`, `layer`, `undoes`, `undone`, `changes: [{subject, predicate, object, before, after}]`), `merge` / `split` (`from`, `into`, `by`), and `bot` (`worker`, `source`, `layer`, `facts` first written that day). Row-level security applies: Team edits show only to the Team.
 - **Undo** puts back every fact the action changed, as a new action. It is refused while a newer change to any of them stands. On the public graph a steward may undo anything, and a person who may publish their own; in the Team space anyone in the Team. Undoing the change that created a page removes the page if nothing else mentions it.
-- `you.waiting` on the card of a steward counts open suggestions and open review items.
+- `you.waiting` on the card of a steward counts open suggestions, review items and removal requests.
+
+## 20. Removal on request (migration 0023)
+
+| Method + path | Effect |
+| --- | --- |
+| `POST /v0/entities/:id/removal-request {"reason"}` | anyone signed in: asks for an entry to be taken down → 201 `{id}`. People without an account use the card's `contact` |
+| `GET /v0/removals?status=open` | stewards: `[{id, entity, status, requested_by, requested_at, reason, decided_by, decided_at}]`; `status` is `open`, `done`, `dismissed` or `lifted` |
+| `POST /v0/removals/:id/dismiss` | steward |
+| `POST /v0/entities/:id/remove {"reason"}` | owner: takes the entry down → `{removal_id, entities, claims}`. It cannot be undone |
+| `POST /v0/removals/:id/lift` | owner: allows it to be added again. It does not bring anything back |
+
+- A takedown deletes the entity, everything merged into it and every claim about it in **every** layer, the Team's and people's own included. It also clears what other tables say about it: edits, suggestions, review items, the merge and resolution logs, the frontier, and generated articles about it and its neighbours. The change feed carries the deletes, so copies can follow.
+- It stays down. `removed_key` holds the entity's ids and a sha256 of each identity it had (handle, domain, email…), except a website, which people share with their employer, and any value another entity also has. A write to `public/*` or `firm/*` that names one is left out: a bot gets `removed: n` next to `written`, a person a 409 `removed`. A new entity that arrives with a removed identity is blocked whatever its id.
+- The reason an owner gives is kept with the opaque id. Do not write the person's name in it.
+- What it does not reach: files in the raw store (`RAW_STORE`), backups, copies on other servers, and the text of other entries' facts, such as a milestone that names the person. Someone known only by name, with no handle or site, can be collected again under a new id.
 
 
 ## 50. Starter templates (migration 0051)

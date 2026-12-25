@@ -3,7 +3,7 @@
  * to, and can hold things from that server (`includes` edges) and from any other (`includes_remote`).
  */
 import { useCallback, useEffect, useState } from 'react';
-import { createClient, type Client, type MyClaim, type ServerCard } from '../api';
+import { ApiError, createClient, type Client, type MyClaim, type ServerCard } from '../api';
 import { useApi } from './hooks';
 import { HOME, parseServerUrl, readServers, serverOfItem, type ServerEntry } from './servers';
 import { useSession } from './session';
@@ -64,21 +64,34 @@ async function openShelf(server: ServerEntry, hops = 1): Promise<Shelf | null> {
   return trusted ? shelfOf(server, client, card) : null;
 }
 
-/** Every server with a saved token that answers as an account; a server that no longer proves its key is not sent the token. */
-export async function openShelves(servers: ServerEntry[], current: { key: string; client: Client; card?: ServerCard }): Promise<Shelf[]> {
+/** A signed-in server whose lists could not be read: no answer, the token was refused, or the address no longer proves its key. */
+export interface Missed {
+  server: ServerEntry;
+  why: 'unreachable' | 'denied' | 'changed';
+}
+
+/** Every server with a saved token that answers as an account, and the ones that should have but did not. */
+export async function openAll(servers: ServerEntry[], current: { key: string; client: Client; card?: ServerCard }): Promise<{ shelves: Shelf[]; missed: Missed[] }> {
+  const missed: Missed[] = [];
   const found = await Promise.all(
     servers.map(async (server) => {
       if (server.key === current.key) return current.card ? shelfOf(server, current.client, current.card) : null;
       if (!server.token) return null;
       try {
-        return await openShelf(server);
-      } catch {
+        const shelf = await openShelf(server);
+        if (!shelf && (await checkServer(server)) === 'changed') missed.push({ server, why: 'changed' });
+        return shelf;
+      } catch (err) {
+        missed.push({ server, why: err instanceof ApiError && err.status === 401 ? 'denied' : 'unreachable' });
         return null;
       }
     }),
   );
-  return found.filter((s): s is Shelf => s !== null);
+  return { shelves: found.filter((s): s is Shelf => s !== null), missed };
 }
+
+/** A server that no longer proves its key is not sent the token. */
+export const openShelves = async (servers: ServerEntry[], current: { key: string; client: Client; card?: ServerCard }) => (await openAll(servers, current)).shelves;
 
 export async function readLists(shelf: Shelf, homeOrigin: string, servers: ServerEntry[] = readServers()): Promise<MyList[]> {
   const found = await shelf.client.query({ find: 'list', where: [], limit: 100 });
@@ -185,6 +198,7 @@ export function removeItem(list: MyList, t: Pick<Target, 'server' | 'id'>, serve
 
 export interface Lists {
   shelves: Shelf[];
+  missed: Missed[];
   lists: MyList[];
   loading: boolean;
   error: Error | undefined;
@@ -196,7 +210,7 @@ export interface Lists {
 export function useLists(enabled = true): Lists {
   const { servers, server, card, loading: cardLoading } = useSession();
   const client = useApi();
-  const [state, setState] = useState<{ shelves: Shelf[]; lists: MyList[]; loading: boolean; error?: Error }>({ shelves: [], lists: [], loading: true });
+  const [state, setState] = useState<{ shelves: Shelf[]; missed: Missed[]; lists: MyList[]; loading: boolean; error?: Error }>({ shelves: [], missed: [], lists: [], loading: true });
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
@@ -204,9 +218,9 @@ export function useLists(enabled = true): Lists {
     let live = true;
     setState((s) => ({ ...s, loading: true, error: undefined }));
     (async () => {
-      const shelves = await openShelves(servers, { key: server.key, client, card });
+      const { shelves, missed } = await openAll(servers, { key: server.key, client, card });
       const perShelf = await Promise.all(shelves.map((s) => readLists(s, window.location.origin, servers)));
-      return { shelves, lists: perShelf.flat().sort((a, b) => a.name.localeCompare(b.name)) };
+      return { shelves, missed, lists: perShelf.flat().sort((a, b) => a.name.localeCompare(b.name)) };
     })()
       .then((r) => live && setState({ ...r, loading: false }))
       .catch((error: Error) => live && setState((s) => ({ ...s, loading: false, error })));
@@ -217,5 +231,5 @@ export function useLists(enabled = true): Lists {
 
   const reload = useCallback(() => setVersion((v) => v + 1), []);
   const setLists = useCallback((next: (lists: MyList[]) => MyList[]) => setState((s) => ({ ...s, lists: next(s.lists) })), []);
-  return { shelves: state.shelves, lists: state.lists, loading: state.loading, error: state.error, reload, setLists };
+  return { shelves: state.shelves, missed: state.missed, lists: state.lists, loading: state.loading, error: state.error, reload, setLists };
 }
