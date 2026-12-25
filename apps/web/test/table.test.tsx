@@ -1,10 +1,10 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient, type Query } from '../src/api';
 import { toCsv } from '../src/lib/csv';
 import { ApiContext, clearCache } from '../src/lib/hooks';
-import { clearTableCache, defaultKeys, defaultSort, fieldsFor } from '../src/lib/kindTable';
+import { defaultKeys, defaultSort, fieldsFor } from '../src/lib/kindTable';
 import { readKept } from '../src/lib/views';
 import { QueryRedirect, TablePage, forgetPicked } from '../src/pages/Table';
 import { DataTable, Toaster, type DataColumn, type DataRow } from '../src/ui';
@@ -42,7 +42,6 @@ function open(path: string, answer: (q: Query) => unknown) {
 
 beforeEach(() => {
   clearCache();
-  clearTableCache();
   forgetPicked();
 });
 
@@ -122,6 +121,35 @@ describe('a kind as a table', () => {
     const t = open('/t/company', (q) => (q.cursor ? { results: page(31), next: null } : { results: page(1), next: 'more', count: 60 }));
     await waitFor(() => expect(t.queries().some((q) => q.cursor === 'more')).toBe(true));
     await waitFor(() => expect(screen.getByRole('link', { name: 'Company 31' })).toBeTruthy());
+  });
+
+  it('drops the rows that are gone when it is opened again', async () => {
+    let left = 4;
+    const answer = () => ({ results: [1, 2, 3, 4].slice(0, left).map((n) => company(n)), next: null, count: left });
+    open('/t/company?cols=yc_batch', answer);
+    await screen.findByRole('link', { name: 'Company 4' });
+    cleanup();
+    left = 1;
+    open('/t/company?cols=yc_batch', answer);
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Company 4' })).toBeNull());
+    expect(screen.getByRole('link', { name: 'Company 1' })).toBeTruthy();
+  });
+
+  it('reads every page again after a change, on screen or not', async () => {
+    const page = (from: number) => Array.from({ length: 30 }, (_, i) => company(from + i));
+    let gone = 0;
+    const answer = (q: Query) => (q.cursor ? { results: page(31), next: null } : { results: page(1).slice(gone), next: 'more', count: 60 - gone });
+    open('/t/company?cols=yc_batch', answer);
+    await screen.findByRole('link', { name: 'Company 31' });
+    gone = 1;
+    act(() => clearCache());
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Company 1' })).toBeNull());
+    cleanup();
+    gone = 2;
+    clearCache();
+    open('/t/company?cols=yc_batch', answer);
+    await screen.findByRole('link', { name: 'Company 3' });
+    expect(screen.queryByRole('link', { name: 'Company 2' })).toBeNull();
   });
 
   it('says so when the graph has no such kind', async () => {
