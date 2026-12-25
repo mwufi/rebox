@@ -515,7 +515,7 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 
 ## 22. Importing a CSV into the public graph
 
-Editors and up, and members of a graph whose public editing is open: whoever may publish (§17). Rows are read and matched as in §21, but against the public graph only, and `mapping` has none of the Team's targets (`stage`, `value`, `owner`, `note`, fields). A private predicate is refused.
+Editors and up. A member may not, even where public editing is open (§17): a file is too much at once for the stewards to watch. Rows are read and matched as in §21, but against the public graph only, and `mapping` has none of the Team's targets (`stage`, `value`, `owner`, `note`, fields). A private predicate is refused.
 
 | Route | |
 | --- | --- |
