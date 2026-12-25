@@ -26,13 +26,20 @@ describe('ops and static', () => {
     expect(line).toMatchObject({ method: 'GET', path: '/health', status: 200, ms: expect.any(Number) });
   });
 
-  it('CORS * on GET /v0/* only', async () => {
+  it('CORS * on /v0/* for every method, and never on /internal', async () => {
     const r = await t.get('/v0/predicates', { origin: 'https://example.com' });
     expect(r.headers.get('access-control-allow-origin')).toBe('*');
     const w = await t.post('/internal/claims', {}, { origin: 'https://example.com' });
     expect(w.headers.get('access-control-allow-origin')).toBeNull();
     const q = await t.post('/v0/query', { find: 'person' }, { origin: 'https://example.com' });
-    expect(q.headers.get('access-control-allow-origin')).toBeNull();
+    expect(q.headers.get('access-control-allow-origin')).toBe('*');
+    const preflight = await t.app.request('/v0/query', {
+      method: 'OPTIONS',
+      headers: { origin: 'https://example.com', 'access-control-request-method': 'POST', 'access-control-request-headers': 'authorization,content-type' },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('access-control-allow-methods')).toContain('POST');
+    expect(preflight.headers.get('access-control-allow-headers')).toBe('authorization,content-type');
   });
 
   it('GET /v0/predicates and /v0/stats', async () => {

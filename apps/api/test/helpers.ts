@@ -12,10 +12,20 @@ export const ADMIN = 'test-admin-token';
 export const TEST_WORKER = 'test-connector-000001';
 
 /** In-process app on the APP url (rebox_app; RLS applies), plus an owner connection for setup. */
-export function setupApp(opts: { env?: 'dev' | 'prod'; publicDir?: string } = {}) {
+export function setupApp(opts: { env?: 'dev' | 'prod'; publicDir?: string; config?: Partial<Config> } = {}) {
   const appUrl = inject('appUrl');
   const ownerUrl = inject('ownerUrl');
-  const config: Config = { databaseUrl: appUrl, port: 0, ingestToken: INGEST, adminToken: ADMIN, env: opts.env ?? 'dev' };
+  const config: Config = {
+    databaseUrl: appUrl,
+    port: 0,
+    ingestToken: INGEST,
+    adminToken: ADMIN,
+    env: opts.env ?? 'dev',
+    name: 'Rebox',
+    description: null,
+    access: 'public',
+    ...opts.config,
+  };
   const db = createDb(appUrl, { max: 4 });
   const vocab = createVocabCache(db);
   const writer = createWriter(db, vocab);

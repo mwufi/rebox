@@ -7,13 +7,14 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { requestId, type RequestIdVariables } from 'hono/request-id';
-import { authenticate, type Principal } from './auth.js';
+import { authenticate, unauthorized, type Principal } from './auth.js';
 import type { Config } from './config.js';
 import type { Db } from './db.js';
 import { ApiError, notFound } from './errors.js';
 import { adminRoutes } from './routes/admin.js';
 import { internalRoutes } from './routes/internal.js';
 import { readRoutes } from './routes/read.js';
+import { SERVER_PATH, serverRoutes } from './routes/server.js';
 import { timelineRoutes } from './routes/timeline.js';
 import { wikiRoutes } from './routes/wiki.js';
 import { workerRoutes } from './routes/workers.js';
@@ -56,21 +57,20 @@ export function createApp(deps: Deps) {
       ms: Math.round((performance.now() - start) * 10) / 10,
     });
   });
-  // CORS * for GET /v0/* (and its preflight); other methods stay same-origin.
-  const corsGet = cors({ origin: '*', allowMethods: ['GET'], maxAge: 600 });
-  app.use('/v0/*', (c, next) => (c.req.method === 'GET' || c.req.method === 'OPTIONS' ? corsGet(c, next) : next()));
+  // CORS * for /v0/* (CONTRACTS §15).
+  app.use('/v0/*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'PATCH'], maxAge: 600 }));
   app.use('/internal/*', bodyLimit({ maxSize: 16 * 1024 * 1024 }));
   app.use('/v0/*', bodyLimit({ maxSize: 256 * 1024 }));
   app.use('*', async (c, next) => {
     if (isApiPath(c.req.path)) {
-      c.set(
-        'principal',
-        await authenticate(
-          deps.config,
-          { authorization: c.req.header('authorization'), viewer: c.req.header('x-rebox-viewer') },
-          deps.db,
-        ),
+      const principal = await authenticate(
+        deps.config,
+        { authorization: c.req.header('authorization'), viewer: c.req.header('x-rebox-viewer') },
+        deps.db,
       );
+      c.set('principal', principal);
+      const open = c.req.path === '/health' || c.req.path === SERVER_PATH;
+      if (deps.config.access === 'private' && principal.role === 'anonymous' && !open) throw unauthorized();
     }
     await next();
   });
@@ -79,6 +79,7 @@ export function createApp(deps: Deps) {
     const ok = await deps.db.ping();
     return c.json({ ok, db: ok }, ok ? 200 : 503);
   });
+  app.route('/', serverRoutes(deps));
   app.route('/', readRoutes(deps));
   app.route('/', timelineRoutes(deps));
   app.route('/', wikiRoutes({ ...deps, log }));

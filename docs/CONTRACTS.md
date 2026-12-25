@@ -28,6 +28,7 @@ Schema: `db/migrations/0001_core.sql` (+ `0004_rls_indexes.sql`, see §2a). Oper
   - anonymous: visible = all `public/*` layers; writable = none.
   - ingest token (worker): visible = all `public/*`; writable = the one layer named in the request.
   - admin token: visible = all `public/*`; writable = all `public/*` (merge/split only).
+  - `REBOX_ACCESS=private`: an anonymous caller reads nothing except `/health` and `/v0/server` (401). Any valid token reads as above.
   - `REBOX_ENV=dev` only: header `X-Rebox-Viewer: <user id>` adds `user/<id>/*` and their teams' layers (for testing private layers).
 - Compute "all public layers" as `select id from layer where scope = 'public'`.
 
@@ -196,6 +197,9 @@ Every decision writes `resolution_log`. Batch-local cache so one batch resolves 
 | `API_URL` | worker | `http://localhost:3000` |
 | `RAW_STORE` | worker | `file:///abs/.data/raw` or `s3://bucket/raw` |
 | `REBOX_ENV` | api, worker | `dev` \| `prod` |
+| `REBOX_NAME` | api | `Rebox` (the name on the server card, §15) |
+| `REBOX_DESCRIPTION` | api | one line saying what this graph holds (optional) |
+| `REBOX_ACCESS` | api | `public` (default) \| `private` (every read needs a token, §2) |
 | `USER_AGENT` | worker | `rebox-bot/0.1 (+https://rebox.example)` |
 | `GITHUB_TOKEN` | worker (optional) | enables live GitHub connector |
 | `X_BEARER_TOKEN` | worker (optional) | enables live X connectors |
@@ -256,3 +260,15 @@ Spiders record what they have discovered but not yet indexed in `frontier (sourc
 | `POST /v0/entities/:id/wiki` | generates (or regenerates if stale) from the entity's public facts + 1-hop neighbors; admin token required unless `WIKI_PUBLIC=true`; returns the wiki |
 
 Grafana reads operational tables directly as role `rebox_metrics` (no access to `claim`/`entity`).
+
+## 15. Many servers, one explorer
+
+A Rebox server holds one graph with its own vocabulary. An explorer served from anywhere can connect to any server by its URL.
+
+| Method + path | Returns |
+| --- | --- |
+| `GET /v0/server` | `{"rebox": "v0", "name", "description", "access": "public"\|"private", "kinds": [kind], "you": {"role", "can_read"}}` |
+
+- `GET /v0/server` and `/health` answer without a token on every server, so an explorer can tell a private server from a missing one. A token that is not valid is still a 401.
+- `kinds` is every entity kind the vocabulary mentions, and empty for a caller who cannot read. `you.role` is `anonymous`, `ingest`, `admin` or `worker`.
+- CORS: `/v0/*` answers any origin for every method. Callers authenticate with a `Bearer` token and never a cookie, so a page on another origin can do nothing a script outside a browser cannot. `/internal/*` sends no CORS headers.

@@ -37,7 +37,7 @@ export function tokenEquals(given: string, expected: string): boolean {
   return timingSafeEqual(digest(given), digest(expected));
 }
 
-const unauthorized = () => new ApiError(401, 'unauthorized', 'invalid or missing credentials');
+export const unauthorized = () => new ApiError(401, 'unauthorized', 'invalid or missing credentials');
 export const forbidden = (message = 'forbidden') => new ApiError(403, 'forbidden', message);
 
 /**
