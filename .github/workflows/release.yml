@@ -38,6 +38,7 @@ jobs:
         run: |
           docker build -f "infra/docker/$APP.Dockerfile" --build-arg "REBOX_VERSION=$TAG" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.licenses=Apache-2.0" \
             -t "$IMAGE-$APP:$TAG-$ARCH" .
       - name: Push
         if: github.event_name == 'push'

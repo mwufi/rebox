@@ -63,6 +63,7 @@ COPY --from=build /app/apps/api/dist ./apps/api/dist
 # Explorer build output, present only when the web app was built.
 COPY --from=build /app/apps/api/publi[c] ./apps/api/public/
 COPY db/ ./db/
+COPY LICENSE ./
 COPY infra/docker/migrate.sh ./infra/docker/migrate.sh
 WORKDIR /app/apps/api
 # uid/gid 1000 = the image's `node` user
