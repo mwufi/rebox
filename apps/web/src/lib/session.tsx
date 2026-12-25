@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ApiError, createClient, type Client, type ServerCard } from '../api';
 import { syncGraphs, unfollow } from './follow';
 import { ApiContext } from './hooks';
@@ -175,7 +175,7 @@ export function ServerProvider({
 
   return (
     <SessionContext.Provider value={session}>
-      <ApiContext.Provider value={client}>{trust === null || successor ? null : children}</ApiContext.Provider>
+      <ApiContext.Provider value={client}>{trust === null || successor ? null : <Fragment key={refused ? 'visitor' : 'member'}>{children}</Fragment>}</ApiContext.Provider>
     </SessionContext.Provider>
   );
 }

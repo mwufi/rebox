@@ -1,10 +1,11 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient, type ServerCard } from '../src/api';
 import { MissedShelves, StaleNotice } from '../src/components/Notices';
 import { ServerGate } from '../src/components/Servers';
-import { clearCache } from '../src/lib/hooks';
+import { clearCache, useApi } from '../src/lib/hooks';
 import { openAll } from '../src/lib/lists';
 import { HOME, entryFor, saveServer } from '../src/lib/servers';
 import { ServerProvider, useSession } from '../src/lib/session';
@@ -15,9 +16,18 @@ const CARD: ServerCard = { rebox: 'v0', name: 'SF Startups', description: null, 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const authOf = (init: RequestInit = {}) => (init.headers as Record<string, string> | undefined)?.authorization;
 
+/** Like a real page: it asks for its data once, with whatever client it is given when it mounts. */
+function Body() {
+  const client = useApi();
+  const [text, setText] = useState('loading');
+  useEffect(() => {
+    client.stats().then(() => setText('the page'), (err: Error) => setText(`Could not load: ${err.message}`));
+  }, []);
+  return <p>{text}</p>;
+}
 function Page() {
-  const { problem, loading } = useSession();
-  return loading ? null : problem ? <ServerGate /> : <p>the page</p>;
+  const { problem } = useSession();
+  return problem ? <ServerGate /> : <Body />;
 }
 const open = (key = HOME) =>
   render(
@@ -45,7 +55,8 @@ describe('a server that refuses a saved token', () => {
     open();
     expect(await screen.findByText('the page')).toBeTruthy();
     expect(screen.getByRole('status').textContent).toContain('SF Startups no longer accepts your sign-in, so you are reading it as a visitor.');
-    expect(seen).toEqual(['Bearer rbxu_ada_old', undefined]);
+    expect(seen.filter(Boolean)).toEqual(['Bearer rbxu_ada_old', 'Bearer rbxu_ada_old']);
+    expect(seen.slice(2)).toEqual([undefined, undefined]);
     expect(entryFor(HOME).token).toBe('rbxu_ada_old');
     await userEvent.click(screen.getByRole('button', { name: 'Forget the sign-in' }));
     expect(entryFor(HOME).token).toBeUndefined();
