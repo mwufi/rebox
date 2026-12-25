@@ -277,6 +277,8 @@ class Resolver:
         self.source = source
         self.layer = layer
         self.public_layer = layer.startswith("public/")
+        # A private layer resolves against the public graph and itself, never another private one.
+        self.also_visible = () if self.public_layer else (layer,)
         if predicates is None:
             with db.view() as conn:
                 predicates = load_predicates(conn)
@@ -291,7 +293,7 @@ class Resolver:
         ``source_ref`` is used instead.
         """
         pairs = [(c.source_ref, c) if isinstance(c, ClaimInput) else c for c in items]
-        with self.db.view() as conn:
+        with self.db.view(also=self.also_visible) as conn:
             batch = _Batch(conn=conn)
             self._prefetch(batch, (c for _, c in pairs))
             for record, claim in pairs:
@@ -642,7 +644,7 @@ class Resolver:
         if r.mints_by_name:
             identity[NAME_KEY] = [r.folded]
         ref_key = f"{record}#{r.kind}:{r.name_key}"
-        entity_id = mint_id(r.kind, identity, self.source, ref_key)
+        entity_id = mint_id(r.kind, identity, self.source, ref_key, layer=self.layer)
 
         existing = self._canonicalize(batch, [entity_id]).get(entity_id)
         if existing is not None:

@@ -45,7 +45,8 @@ Under RLS, Postgres uses an index only when the operator is leakproof. `value #>
 
 ## 3. Entity ids (deterministic minting)
 
-- Format: `rbx:<kind>:<id>` where `<id>` matches `[a-z0-9-]+`. Private, unshared entities use `local:<kind>:<id>` (not used in v0).
+- Format: `rbx:<kind>:<id>` where `<id>` matches `[a-z0-9-]+`. Entities first written in a private layer use `local:<kind>:<prefix><id>`.
+- **Private ids.** A private layer mints only `local:` ids that carry its prefix: `t-` for `firm/*`, `u` + the first 10 hex of sha256(owner) + `-` for `user/<owner>/*`, `g` + the same for `team/<owner>/*`. The writer refuses anything else, for bots too (a bot may still name an entity that already exists and that it can see). So a private layer never takes an id a public source would mint, and no refusal tells anyone what a private layer tracks. If an older private layer did mint an `rbx:` id, the first public write that mints it takes the entity over (`rebox_publish_entities`): its home becomes the public layer, and the private claims stay private.
 - Ids are minted by the **worker resolver** and are deterministic, so retries never create duplicates:
   - `id = base32_lower_nopad(sha256(f"{kind}|{key}|{normalized_value}"))[:20]`, using the entity's strongest identity key in this order: `wikidata`, `domain`, `github`, `x_handle`, `x_id`, `hn_user`, `hn_story`, `url`, `website`, `email`, then — for minting only — `name`.
   - `name` applies only to a `company` with no identity key whose folded name is not a placeholder ("stealth", "self-employed", …) and has ≥ 2 tokens or ≥ 6 characters; value = the folded name. `name` is never an identity key.

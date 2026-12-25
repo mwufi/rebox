@@ -51,6 +51,12 @@ export function localIdPrefix(userId: string): string {
 /** The prefix every id minted in the Team space must carry. */
 export const TEAM_ID_PREFIX = 't-';
 
+/** What follows `local:<kind>:` in every id minted in a private layer, so layers never share one. */
+export function mintPrefix(layer: { scope: string; owner: string | null }): string {
+  if (layer.scope === 'firm') return TEAM_ID_PREFIX;
+  return layer.scope === 'team' ? `g${localIdPrefix(layer.owner!).slice(1)}` : localIdPrefix(layer.owner!);
+}
+
 function digest(s: string): Buffer {
   return createHash('sha256').update(s).digest();
 }
