@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { createClient, type HistoryEvent, type ServerCard } from '../src/api';
 import { EditFact, NewEntry, readDate } from '../src/components/EditFact';
@@ -170,6 +170,19 @@ describe('History', () => {
     await userEvent.click(within(items[0]!).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(onChange).toHaveBeenCalled());
     expect(m.calls.some((c) => c.url === '/v0/edits/a1/undo')).toBe(true);
+  });
+
+  it('goes to the table when the undo removed the entry itself', async () => {
+    const at = () => screen.getByTestId('at').textContent;
+    const Where = () => <span data-testid="at">{useLocation().pathname}</span>;
+    let there = true;
+    show(PUBLISHER, <><History id={quill.id} /><Where /></>, {
+      [`GET ${page}`]: () => ({ events: [edit('a1', 'ada')], next: null }),
+      'GET /v0/entities/rbx%3Acompany%3Aquillwork': () => (there ? ODILE : new Response('{"error":"not_found"}', { status: 404 })),
+      'POST /v0/edits/a1/undo': () => ((there = false), { action: 'a2' }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(at()).toBe('/t/company'));
   });
 
   it('lets a steward take back a merge that still stands', async () => {

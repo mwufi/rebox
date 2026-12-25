@@ -1,6 +1,7 @@
 /** Everything that happened to one entry, newest first (CONTRACTS §19), with a way to take a change back. */
 import { useCallback, useEffect, useState } from 'react';
-import type { HistoryEvent } from '../api';
+import { useNavigate } from 'react-router-dom';
+import { ApiError, type HistoryEvent } from '../api';
 import { relativeTime, sourceName } from '../lib/format';
 import { clearCache, useAgain, useApi } from '../lib/hooks';
 import { useSession } from '../lib/session';
@@ -15,6 +16,7 @@ const isImport = (e: HistoryEvent) => e.type === 'edit' && e.id.startsWith('impo
 
 export function History({ id, onChange }: { id: string; onChange?: () => void }) {
   const client = useApi();
+  const navigate = useNavigate();
   const you = useSession().card?.you;
   const [events, setEvents] = useState<HistoryEvent[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
@@ -55,6 +57,12 @@ export function History({ id, onChange }: { id: string; onChange?: () => void })
     try {
       if (e.type === 'edit') await client.undo(e.id);
       else if (e.type === 'merge') await client.split(e.from.id);
+      // Undoing what made this entry can remove it; its table is a better place to be than its empty page.
+      const gone = await client.entity(id).then(
+        () => false,
+        (err) => err instanceof ApiError && err.status === 404,
+      );
+      if (gone) navigate(`/t/${id.split(':')[1]}`, { replace: true });
       clearCache();
       onChange?.();
       toast('Undone');
