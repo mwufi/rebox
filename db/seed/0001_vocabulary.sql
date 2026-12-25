@@ -20,6 +20,7 @@ insert into predicate (id, subject_kinds, object_kind, cardinality, meta) values
   ('wikidata',    '{person,company,place}',              null, 'one',  '{"label":"Wikidata","value_type":"text","identity":true,"normalize":"qid"}'),
   ('x_handle',    '{person,company}',                    null, 'many', '{"label":"X","value_type":"text","identity":true,"normalize":"handle"}'),
   ('github',      '{person,company}',                    null, 'many', '{"label":"GitHub","value_type":"text","identity":true,"normalize":"handle"}'),
+  ('linkedin',    '{person,company}',                    null, 'many', '{"label":"LinkedIn","value_type":"url","identity":true,"normalize":"url"}'),
   -- people
   ('headline',    '{person}',  null, 'one',  '{"label":"Headline","value_type":"text"}'),
   ('location',    '{person}',  null, 'one',  '{"label":"Location","value_type":"text","filterable":true}'),

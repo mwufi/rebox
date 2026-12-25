@@ -9,6 +9,7 @@ import { cors } from 'hono/cors';
 import { requestId, type RequestIdVariables } from 'hono/request-id';
 import { authenticate, unauthorized, type Principal } from './auth.js';
 import type { Config } from './config.js';
+import { crmRoutes } from './crm/routes.js';
 import type { Db } from './db.js';
 import { ApiError, notFound } from './errors.js';
 import { accountRoutes } from './routes/accounts.js';
@@ -68,7 +69,7 @@ export function createApp(given: Deps) {
     });
   });
   // CORS * for /v0/* (CONTRACTS §15).
-  app.use('/v0/*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'PATCH'], maxAge: 600 }));
+  app.use('/v0/*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], maxAge: 600 }));
   app.use('/internal/*', bodyLimit({ maxSize: 16 * 1024 * 1024 }));
   app.use('/v0/*', bodyLimit({ maxSize: 256 * 1024 }));
   app.use('*', async (c, next) => {
@@ -99,6 +100,7 @@ export function createApp(given: Deps) {
   app.route('/', vocabularyRoutes(deps));
   app.route('/', accountRoutes(deps));
   app.route('/', workerRoutes(deps));
+  app.route('/', crmRoutes(deps));
 
   const dir = deps.publicDir;
   if (dir && existsSync(dir) && statSync(dir).isDirectory()) {

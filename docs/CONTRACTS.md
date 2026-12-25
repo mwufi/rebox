@@ -136,6 +136,7 @@ Query (AND of filters; v0):
 → `{"results": [{ "id", "kind", "name", "reasons": ["worked_at Stripe 2019–2021"] }], "next": cursor|null}`
 - `edge.to` optional (any object); `dir: "in"` matches edges pointing at the result entity; `during` = validity overlaps the range.
 - `attr` supports `eq`, `gte`, `lte`, `contains` (text, case-insensitive).
+- `crm` filters by what a private space keeps: pipeline, owner, custom fields (§18).
 - Result rows are EntityRefs, so they carry `avatar` when there is one.
 
 Columns and sorting (all optional), so one request fills a page of a table:
@@ -351,3 +352,57 @@ An account has one role on the graph. It is read on every request, so a change o
 - `access`: `public` or `private` (members only). A server started with `REBOX_ACCESS=private` stays private: `access_locked` is true and opening it is a 409. Otherwise the setting decides, and is public until an owner changes it.
 - `writes`: `open` (members publish directly), `reviewed` (members suggest, stewards decide; the default) or `closed` (only editors and bots write).
 - `name` and `description` fall back to `REBOX_NAME` and `REBOX_DESCRIPTION`. Other API instances see a change within two seconds.
+
+## 18. The CRM (migration 0030)
+
+Private working notes on top of the graph: owners, custom fields, pipelines, notes, tasks and who knows whom, about any entity, public or private. Code: `apps/api/src/crm/`.
+
+**A space is one layer.** `team` is `firm/crm`, shared by everyone with `you.can.team`; `me` is `user/<id>/crm`, for any account. There is one Team space per graph.
+
+- Names, domains, links and other facts are ordinary claims in that layer, so they appear on entity pages, in search and in queries for the people who may read it. What a team keeps *about* an entity is in the `crm_*` tables: predicates are readable by everyone, so a team's field names could not be predicates.
+- Every `crm_*` table has `layer_id` and the row-level security of `claim`. Ids are random and say nothing about other spaces.
+- Working in Team, the caller's own `user/*` layers are out of sight, so nothing personal can end up in a row the team reads.
+- An entry is found by its identity keys (domain, LinkedIn, X, ...) among everything the space can see. Only when nothing matches does the space mint a `local:` id, derived from the strongest key, so two people adding one company at once make one entry. A name alone never merges anything by itself.
+- When a public entity later appears with the same key, the space's own entity gets `merged_into` and the space's rows move to the public one. This happens on reads, at most once a minute per space. Nobody outside the space can see that it did.
+- `entity_id` has no foreign key. If a public entity disappears, the notes stay, with `crm_record.label` as the last known name.
+- Editors write entries, cards, notes, tasks, ties and imports. Stewards also change fields, pipelines, templates and currency, other people's notes, and undo other people's imports. In `me` the caller may do everything.
+
+All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 without an account, 403 without the ability. Removing many things is a `POST …/remove`, because a DELETE body is dropped by some proxies.
+
+| Method + path | Effect |
+| --- | --- |
+| `GET /` | `{space, can_manage, currency, fields, pipelines, people, former_people, templates}` |
+| `PATCH / {"currency"}` | three-letter code, for display |
+| `POST /templates {"template"}` | adds a template's fields and pipelines; ones already there by name are left alone |
+| `POST /fields {"kind" or "pipeline_id", "name", "type", "options?"}`, `PATCH /fields/:id {"name?", "options?", "position?"}`, `DELETE /fields/:id` | a field on every entry of a kind, or on every card of a pipeline. Types: `text`, `number`, `currency`, `date`, `checkbox`, `select`, `multi_select`, `member`, `entry`, `url`. The type cannot change |
+| `POST /pipelines {"name", "kind", "stages?"}`, `PATCH /pipelines/:id {"name?", "stages?", "position?"}`, `DELETE /pipelines/:id` | `stages` is the whole list in order: `[{id?, name, color, type: open\|won\|lost}]`. Leaving out a stage that has cards is a 409 |
+| `GET /pipelines/:id/cards?owner&stage&after&limit` | `{pipeline, stages: [{id, count, total}], cards}`. `limit` is per stage (200); `stage` + `after` page through one |
+| `POST /pipelines/:id/cards {"entity", "stage?", "title?", "value?", "owner?", "values?"}` | one entity can have several cards on a pipeline: one per round |
+| `PATCH /cards {"ids", "patch": {"stage?", "before?", "title?", "value?", "owner?", "values?"}}` | up to 500 cards of one pipeline. `before` is a card id, or null for last |
+| `POST /cards/remove {"ids"}` | |
+| `POST /entries {"entity"}` or `{"kind", "name?", "keys?": {"domain": "acme.com"}}`, plus `"owner?"`, `"values?"` | adds to the space → `{id, created, added}` (`created`: a new private entity) |
+| `GET /entries/:id` | `{id, in_space, owner, added_by, added_at, last_touch, values, cards, notes, tasks, known_by}`; works for any visible entity |
+| `PATCH /entries/:id {"owner?", "values?"}` | adds the entity to the space if needed. A value may be an option's label, `"$1.2M"` or `"3/14/2026"`; null clears it |
+| `POST /entries/remove {"ids"}` | takes entries out with everything kept about them, and deletes an entity that only the space knew |
+| `PUT /entries/:id/tie {"strength": 0-3, "context?"}` | how well the caller knows this person |
+| `GET /notes?entity&cursor&limit`, `POST /notes {"type?", "body", "happened_at?", "entries"}`, `PATCH`, `DELETE /notes/:id` | `type`: `note`, `call`, `meeting` or `email`. The newest one that has happened sets the entry's last touch |
+| `GET /tasks?entity&assignee&status`, `POST /tasks {"title", "due_on?", "assignee?", "entries?"}`, `PATCH /tasks/:id {"done?", ...}`, `DELETE /tasks/:id` | assigned to the caller unless `assignee` says otherwise (null = nobody) |
+| `GET /activity?entity&cursor&limit` | who changed what, newest first |
+| `GET /export.csv?kind` or `?pipeline`, `GET /export.json` | one table, or everything in the space |
+
+**Imports.** The client reads the file and sends rows, at most 500 per request.
+
+1. `POST /imports/preview {"kind", "pipeline_id?", "mapping", "options?", "rows"}` writes nothing → per row `{key, name, action: create|update|skip, match, others, problems}`. Rows with the same `key` become one entry. `others` are entities that could be meant, such as one with the same name.
+2. `POST /imports` with the same body, `filename?` instead of `rows` → `{id, ...}`; creates the new fields the mapping asks for (stewards only).
+3. `POST /imports/:id/rows {"offset", "rows", "decisions?"}` for each batch → `{created, updated, skipped, problems}`. `decisions` maps a row number to an entity id, `"new"` or `"skip"`. Sending a batch again changes nothing more.
+4. `POST /imports/:id/finish`. `POST /imports/:id/undo` takes back what it added and puts back values it replaced; an entry someone has worked on since stays, and `kept` counts those.
+
+- `mapping` has one item per column, or null to leave it out: `{to: name}`, `first_name`, `last_name`, `{to: fact, predicate}`, `{to: field, field}`, `{to: new_field, name, type}`, `owner`, `stage`, `value`, `note`, `{to: link, predicate, by: "name" or an identity predicate}`, `{to: link_prop, predicate, prop}`.
+- `options`: `overwrite` (default false: only empty values are filled), `match_names` (default false: an exact, unique name is a suggestion, not a match), `date_order` (`mdy` or `dmy`).
+- A CSV cell that a spreadsheet would run as a formula is exported with a leading `'`, which an import takes off again.
+
+**In `POST /v0/query`** (§6), so team knowledge and facts combine in one question. `space` is `team` unless given.
+
+- Filters: `{"crm": {"tracked": bool}}`, `{"crm": {"pipeline", "stages?", "not?"}}`, `{"crm": {"owner": id or null}}`, `{"crm": {"touched_since": date, "not?"}}`, `{"crm": {"field", one or more of "in": [..], "gte", "lte", "contains", "empty": bool}}`. "On the pipeline" is true if any card is.
+- Columns: `{"crm": "owner" | "last_touch" | "pipelines" | <field id>}`; the cell's key is `crm:<name>`. `sort` takes the same, with `order`.
+- A field or pipeline the caller cannot see is a 400, "no such field".

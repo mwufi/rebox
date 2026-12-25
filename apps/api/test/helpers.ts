@@ -79,6 +79,8 @@ export function setupApp(opts: { env?: 'dev' | 'prod'; publicDir?: string; confi
     get: (path: string, headers?: Record<string, string>) => req('GET', path, { headers }),
     post: (path: string, body: unknown, headers?: Record<string, string>) => req('POST', path, { body, headers }),
     patch: (path: string, body: unknown, headers?: Record<string, string>) => req('PATCH', path, { body, headers }),
+    put: (path: string, body: unknown, headers?: Record<string, string>) => req('PUT', path, { body, headers }),
+    delete: (path: string, headers?: Record<string, string>) => req('DELETE', path, { headers }),
     /** POST /internal/claims with the ingest token, as TEST_WORKER (registered for the layer) or `opts.worker`. */
     write: async (layer: string, claims: unknown[], opts: { worker?: string; run_id?: number } = {}) => {
       if (!opts.worker && !registered.has(layer)) {

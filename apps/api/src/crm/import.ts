@@ -1,0 +1,601 @@
+/**
+ * CSV import (CONTRACTS §18). The browser reads the file and sends rows in batches, so a large file
+ * needs no large request, shows real progress and can stop half way.
+ *
+ *   preview          what each row would do; writes nothing
+ *   start            stores the mapping, creates the new fields it asks for
+ *   rows             writes one batch; sending a batch again changes nothing more
+ *   finish / undo
+ */
+import { z } from 'zod';
+import { forbidden } from '../auth.js';
+import type { Db, Tx } from '../db.js';
+import { entityRefs, type EntityRef } from '../entities.js';
+import { badRequest, conflict, notFound } from '../errors.js';
+import type { Vocab } from '../vocab.js';
+import type { Writer } from '../writer.js';
+import type { Space } from './access.js';
+import { addRecords, findByKeys, findByName, localId, makeEntries, normalizeKey, removeEntries, type Fact, type Key } from './entries.js';
+import { createField, getPipeline, loadFields, peopleIndex, spacePeople, type Pipeline } from './settings.js';
+import { ensureSpace, entityIdParam, idParam, label, logEvents, newId, parse } from './util.js';
+import { FIELD_TYPES, parseDate, parseNumber, parseValue, saveValues, type Field, type ValueChange } from './values.js';
+
+export const MAX_ROWS = 500;
+
+const target = z.discriminatedUnion('to', [
+  z.object({ to: z.literal('name') }).strict(),
+  z.object({ to: z.literal('first_name') }).strict(),
+  z.object({ to: z.literal('last_name') }).strict(),
+  z.object({ to: z.literal('fact'), predicate: z.string() }).strict(),
+  z.object({ to: z.literal('field'), field: idParam }).strict(),
+  z.object({ to: z.literal('new_field'), name: label(100), type: z.enum(FIELD_TYPES) }).strict(),
+  z.object({ to: z.literal('owner') }).strict(),
+  z.object({ to: z.literal('note') }).strict(),
+  z.object({ to: z.literal('stage') }).strict(),
+  z.object({ to: z.literal('value') }).strict(),
+  /** A link to another entry, found by a key or else by name: a person's company. */
+  z.object({ to: z.literal('link'), predicate: z.string(), by: z.string() }).strict(),
+  z.object({ to: z.literal('link_prop'), predicate: z.string(), prop: z.string() }).strict(),
+]);
+type Target = z.infer<typeof target>;
+
+const spec = z
+  .object({
+    kind: z.string(),
+    pipeline_id: idParam.nullish(),
+    mapping: z.array(target.nullable()).min(1).max(200),
+    options: z
+      .object({
+        /** Replace values the space already has; otherwise only fill empty ones. */
+        overwrite: z.boolean().default(false),
+        /** Use an existing entry when the name is the same and there is no key to go by. */
+        match_names: z.boolean().default(false),
+        date_order: z.enum(['mdy', 'dmy']).default('mdy'),
+      })
+      .strict()
+      .prefault({}),
+  })
+  .strict();
+type Spec = z.infer<typeof spec>;
+
+const cells = z.array(z.array(z.string().max(50_000)).max(200)).min(1).max(MAX_ROWS);
+const previewInput = spec.extend({ rows: cells });
+const startInput = spec.extend({ filename: z.string().max(300).nullish() });
+const rowsInput = z
+  .object({
+    /** Row number in the file of the first row here. */
+    offset: z.number().int().min(0),
+    rows: cells,
+    /** Per row number: an entry to use, "new" to create one anyway, or "skip". */
+    decisions: z.record(z.string(), z.union([z.enum(['new', 'skip']), entityIdParam])).default({}),
+  })
+  .strict();
+
+interface LinkCell {
+  predicate: string;
+  kind: string;
+  name: string | null;
+  keys: Key[];
+  props: Record<string, unknown>;
+}
+
+interface ParsedRow {
+  name: string | null;
+  keys: Key[];
+  facts: Fact[];
+  owner: string | null;
+  note: string | null;
+  stage: string | null;
+  value: number | null;
+  links: LinkCell[];
+  values: { target: number; raw: string }[];
+  problems: string[];
+}
+
+interface Context {
+  s: Space;
+  vocab: Vocab;
+  spec: Spec;
+  pipeline: Pipeline | null;
+  fields: Field[];
+  people: Map<string, string>;
+}
+
+const NAMED = 'name';
+
+function checkSpec(vocab: Vocab, sp: Spec, pipeline: Pipeline | null, fields: readonly Field[]): void {
+  if (!vocab.kinds.has(sp.kind)) throw badRequest(`kind: unknown kind ${JSON.stringify(sp.kind)}`);
+  if (pipeline && pipeline.kind !== sp.kind) throw badRequest(`pipeline_id: ${pipeline.name} is a pipeline of ${pipeline.kind} entries`);
+  const has = (t: Target['to']) => sp.mapping.some((m) => m?.to === t);
+  if ((has('stage') || has('value')) && !pipeline) throw badRequest('mapping: stage and value need a pipeline');
+  let identifies = has('name') || has('first_name') || has('last_name');
+  sp.mapping.forEach((m, i) => {
+    const fail = (message: string) => badRequest(`mapping.${i}: ${message}`);
+    if (!m) return;
+    if (m.to === 'fact') {
+      const p = vocab.predicates.get(m.predicate);
+      if (!p || p.object_kind !== null || !p.subject_kinds.includes(sp.kind) || p.meta.value_type === 'json') throw fail(`${m.predicate} is not a field of ${sp.kind}`);
+      if (p.meta.identity) identifies = true;
+    } else if (m.to === 'field') {
+      const f = fields.find((x) => x.id === m.field);
+      if (!f || (f.kind !== sp.kind && (!pipeline || f.pipeline_id !== pipeline.id))) throw fail('no such field');
+    } else if (m.to === 'link' || m.to === 'link_prop') {
+      const p = vocab.predicates.get(m.predicate);
+      if (!p || p.object_kind === null || p.object_kind === '*' || !p.subject_kinds.includes(sp.kind)) throw fail(`${m.predicate} is not a link from ${sp.kind}`);
+      if (m.to === 'link' && m.by !== NAMED && !vocab.predicates.get(m.by)?.meta.identity) throw fail(`cannot find entries by ${m.by}`);
+    }
+  });
+  if (!identifies) throw badRequest('mapping: match one column to a name, or to something that identifies the entry');
+}
+
+function readRow(cx: Context, row: readonly string[]): ParsedRow {
+  const { vocab, spec: sp } = cx;
+  const out: ParsedRow = { name: null, keys: [], facts: [], owner: null, note: null, stage: null, value: null, links: [], values: [], problems: [] };
+  const parts = { first_name: '', last_name: '' };
+  const link = (predicate: string): LinkCell => {
+    let l = out.links.find((x) => x.predicate === predicate);
+    if (!l) out.links.push((l = { predicate, kind: vocab.predicates.get(predicate)!.object_kind!, name: null, keys: [], props: {} }));
+    return l;
+  };
+  sp.mapping.forEach((m, i) => {
+    // A spreadsheet export guards cells that start like a formula with a quote mark.
+    const raw = (row[i] ?? '').trim().replace(/^'(?=[=+\-@])/, '');
+    if (!m || !raw) return;
+    switch (m.to) {
+      case 'name':
+        out.name = raw.slice(0, 300);
+        break;
+      case 'first_name':
+      case 'last_name':
+        parts[m.to] = raw;
+        break;
+      case 'fact': {
+        const p = vocab.predicates.get(m.predicate)!;
+        const values = p.cardinality === 'many' ? raw.split(/[;,\n]/).map((x) => x.trim()).filter(Boolean) : [raw];
+        for (const v of values) {
+          if (p.meta.identity) {
+            const key = normalizeKey(vocab, sp.kind, p.id, v);
+            if (key) out.keys.push(key);
+            else out.problems.push(`${JSON.stringify(v.slice(0, 60))} is not a valid ${p.meta.label ?? p.id}`);
+            continue;
+          }
+          const value = factValue(p.meta.value_type, v, sp.options.date_order);
+          if (value === null) out.problems.push(`${p.meta.label ?? p.id}: ${JSON.stringify(v.slice(0, 60))} cannot be read`);
+          else out.facts.push({ predicate: p.id, value, many: p.cardinality === 'many' });
+        }
+        break;
+      }
+      case 'field':
+      case 'new_field':
+        out.values.push({ target: i, raw });
+        break;
+      case 'owner': {
+        const id = cx.people.get(raw.toLowerCase());
+        if (id) out.owner = id;
+        else out.problems.push(`Owner: ${JSON.stringify(raw.slice(0, 60))} is not someone in this space`);
+        break;
+      }
+      case 'note':
+        out.note = raw;
+        break;
+      case 'stage': {
+        const stage = cx.pipeline!.stages.find((x) => x.name.toLowerCase() === raw.toLowerCase());
+        if (stage) out.stage = stage.id;
+        else out.problems.push(`Stage: ${cx.pipeline!.name} has no stage ${JSON.stringify(raw.slice(0, 60))}`);
+        break;
+      }
+      case 'value': {
+        const n = parseNumber(raw);
+        if (n !== null) out.value = n;
+        else out.problems.push(`Value: ${JSON.stringify(raw.slice(0, 60))} is not a number`);
+        break;
+      }
+      case 'link': {
+        const l = link(m.predicate);
+        if (m.by === NAMED) l.name = raw.slice(0, 300);
+        else {
+          const key = normalizeKey(vocab, l.kind, m.by, raw);
+          if (key) l.keys.push(key);
+          else out.problems.push(`${JSON.stringify(raw.slice(0, 60))} is not a valid ${vocab.predicates.get(m.by)!.meta.label ?? m.by}`);
+        }
+        break;
+      }
+      case 'link_prop':
+        link(m.predicate).props[m.prop] = raw;
+        break;
+    }
+  });
+  out.name ??= [parts.first_name, parts.last_name].filter(Boolean).join(' ').slice(0, 300) || null;
+  out.links = out.links.filter((l) => l.name || l.keys.length);
+  return out;
+}
+
+function factValue(type: string | undefined, raw: string, order: 'mdy' | 'dmy'): unknown {
+  switch (type) {
+    case 'int': {
+      const n = parseNumber(raw);
+      return n === null ? null : Math.round(n);
+    }
+    case 'number':
+      return parseNumber(raw);
+    case 'date':
+      return parseDate(raw, order);
+    case 'bool':
+      return /^(true|yes|1)$/i.test(raw) ? true : /^(false|no|0)$/i.test(raw) ? false : null;
+    default:
+      return raw.slice(0, 10_000);
+  }
+}
+
+type Match = { by: 'key' | 'name'; entity: string } | null;
+
+interface Resolved {
+  match: Match;
+  /** Entries that could be meant instead: the same name, or found by another of the row's keys. */
+  others: string[];
+}
+
+async function resolveRows(tx: Tx, sp: Spec, rows: readonly ParsedRow[]): Promise<Resolved[]> {
+  const byKey = await findByKeys(tx, rows.map((r) => ({ kind: sp.kind, keys: r.keys })));
+  const byName = await findByName(tx, rows.map((r) => ({ kind: sp.kind, name: r.name ?? '' })));
+  return rows.map((r, i) => {
+    const [first, ...rest] = byKey[i]!;
+    if (first) return { match: { by: 'key', entity: first }, others: rest };
+    const named = r.name ? byName[i]! : [];
+    // A name alone is only trusted when asked to, when it is the only one, and when no key says otherwise.
+    if (sp.options.match_names && named.length === 1 && r.keys.length === 0) return { match: { by: 'name', entity: named[0]! }, others: [] };
+    return { match: null, others: named.slice(0, 5) };
+  });
+}
+
+const usable = (r: ParsedRow) => r.name !== null || r.keys.length > 0;
+
+/** Rows of one file that mean the same new entry share this. */
+function rowKey(cx: Context, r: ParsedRow, importId: string, row: number): string {
+  const seed = r.name && cx.spec.options.match_names ? `${cx.spec.kind}|name|${r.name.toLowerCase()}` : `import|${importId}|${row}`;
+  return localId(cx.s, cx.spec.kind, r.keys, seed);
+}
+
+async function context(tx: Tx, s: Space, vocab: Vocab, sp: Spec): Promise<Context> {
+  const pipeline = sp.pipeline_id ? await getPipeline(tx, s, sp.pipeline_id) : null;
+  const fields = await loadFields(tx, s);
+  checkSpec(vocab, sp, pipeline, fields);
+  return { s, vocab, spec: sp, pipeline, fields, people: peopleIndex(await spacePeople(tx, s)) };
+}
+
+export interface PreviewRow {
+  /** Rows with the same key become one entry. */
+  key: string;
+  name: string | null;
+  action: 'create' | 'update' | 'skip';
+  match: { by: 'key' | 'name'; entity: EntityRef; in_space: boolean } | null;
+  others: EntityRef[];
+  problems: string[];
+}
+
+export async function preview(tx: Tx, s: Space, vocab: Vocab, body: unknown): Promise<{ rows: PreviewRow[] }> {
+  const { rows, ...sp } = parse(previewInput, body);
+  const cx = await context(tx, s, vocab, sp);
+  const parsed = rows.map((r) => readRow(cx, r));
+  parsed.forEach((r) => {
+    for (const v of r.values) {
+      const m = sp.mapping[v.target]!;
+      const f = m.to === 'field' ? cx.fields.find((x) => x.id === m.field)! : m.to === 'new_field' ? { id: '', kind: sp.kind, pipeline_id: null, options: [], position: 0, name: m.name, type: m.type } : null;
+      const read = parseValue(f!, v.raw, { people: cx.people, dateOrder: sp.options.date_order, addOption: () => 'new' });
+      if (!read.ok) r.problems.push(read.error);
+    }
+  });
+  const resolved = await resolveRows(tx, sp, parsed);
+  const ids = resolved.flatMap((r) => [...(r.match ? [r.match.entity] : []), ...r.others]);
+  const [refs, tracked] = await Promise.all([
+    entityRefs(tx, ids),
+    tx<{ entity_id: string }[]>`select entity_id from crm_record where layer_id = ${s.layer} and entity_id = any(${ids}::text[])`,
+  ]);
+  const inSpace = new Set(tracked.map((t) => t.entity_id));
+  return {
+    rows: parsed.map((r, i) => {
+      const { match, others } = resolved[i]!;
+      if (!usable(r)) return { key: `row-${i}`, name: null, action: 'skip', match: null, others: [], problems: ['Nothing here says which entry this is', ...r.problems] };
+      return {
+        key: match?.entity ?? rowKey(cx, r, 'preview', i),
+        name: r.name,
+        action: match ? 'update' : 'create',
+        match: match && { by: match.by, entity: refs.get(match.entity)!, in_space: inSpace.has(match.entity) },
+        others: others.flatMap((id) => refs.get(id) ?? []),
+        problems: r.problems,
+      };
+    }),
+  };
+}
+
+export interface ImportInfo {
+  id: string;
+  kind: string;
+  pipeline_id: string | null;
+  filename: string | null;
+  status: 'open' | 'done' | 'undone';
+  counts: Record<string, number>;
+  created_by: string;
+  created_at: string;
+}
+
+interface ImportRow extends Omit<ImportInfo, 'created_at'> {
+  spec: Spec;
+  created_at: Date;
+}
+
+const present = ({ spec: _spec, ...r }: ImportRow): ImportInfo => ({ ...r, created_at: r.created_at.toISOString() });
+
+async function loadImport(tx: Tx, s: Space, id: string, lock = false): Promise<ImportRow> {
+  const [row] = await tx<ImportRow[]>`
+    select id, kind, pipeline_id, filename, status, counts, created_by, created_at, spec from crm_import
+    where layer_id = ${s.layer} and id = ${id} ${lock ? tx`for update` : tx``}`;
+  if (!row) throw notFound('no such import');
+  return row;
+}
+
+export async function listImports(tx: Tx, s: Space): Promise<{ imports: ImportInfo[] }> {
+  const rows = await tx<ImportRow[]>`
+    select id, kind, pipeline_id, filename, status, counts, created_by, created_at, spec from crm_import
+    where layer_id = ${s.layer} order by created_at desc limit 100`;
+  return { imports: rows.map(present) };
+}
+
+export async function startImport(tx: Tx, s: Space, vocab: Vocab, body: unknown): Promise<ImportInfo> {
+  const { filename, ...sp } = parse(startInput, body);
+  await context(tx, s, vocab, sp);
+  await ensureSpace(tx, s);
+  const id = newId();
+  // New fields exist from here on, so every batch can point at them by id.
+  const mapping: Spec['mapping'] = [];
+  for (const m of sp.mapping) {
+    if (m?.to !== 'new_field') mapping.push(m);
+    else mapping.push({ to: 'field', field: (await createField(tx, s, vocab, { kind: sp.kind, name: m.name, type: m.type }, id)).id });
+  }
+  await tx`
+    insert into crm_import (id, layer_id, kind, pipeline_id, filename, spec, created_by)
+    values (${id}, ${s.layer}, ${sp.kind}, ${sp.pipeline_id ?? null}, ${filename ?? null}, ${tx.json({ ...sp, mapping } as never)}, ${s.account})`;
+  return present(await loadImport(tx, s, id));
+}
+
+export interface BatchResult {
+  created: number;
+  updated: number;
+  skipped: number;
+  /** Cells that were left out, by row number in the file. */
+  problems: { row: number; message: string }[];
+}
+
+export async function importRows(db: Db, writer: Writer, s: Space, vocab: Vocab, id: string, body: unknown): Promise<BatchResult> {
+  const { offset, rows, decisions } = parse(rowsInput, body);
+  const problems: BatchResult['problems'] = [];
+
+  const plan = await db.withView(s.view, async (tx) => {
+    const imp = await loadImport(tx, s, id);
+    if (imp.status !== 'open') throw conflict('this import is already finished');
+    const cx = await context(tx, s, vocab, imp.spec);
+    const parsed = rows.map((r) => readRow(cx, r));
+    const resolved = await resolveRows(tx, imp.spec, parsed);
+    const chosen = Object.values(decisions).filter((d) => d !== 'new' && d !== 'skip');
+    const visible = new Set((await tx<{ id: string }[]>`select id from entity where id = any(${chosen}::text[])`).map((r) => r.id));
+    const items = parsed.flatMap((r, i) => {
+      const row = offset + i;
+      const decision = decisions[String(row)];
+      r.problems.forEach((message) => problems.push({ row, message }));
+      if (decision === 'skip' || !usable(r)) return [];
+      if (decision && decision !== 'new' && !visible.has(decision)) throw badRequest(`decisions.${row}: no such entry`);
+      const entity = decision === 'new' ? null : (decision ?? resolved[i]!.match?.entity ?? null);
+      return [{ row, r, entity, seed: decision === 'new' ? `import|${id}|${row}` : rowKey(cx, r, id, row) }];
+    });
+    return { cx, items };
+  });
+  const { cx, items } = plan;
+  const { spec: sp } = cx;
+
+  const made = await makeEntries(
+    db,
+    writer,
+    s,
+    items.map(({ r, entity, seed }) => ({ kind: sp.kind, name: r.name, keys: r.keys, facts: r.facts, entity, seed })),
+  );
+  await importLinks(db, writer, cx, items.map(({ r }, i) => ({ from: made[i]!.id, links: r.links })));
+
+  return db.withView(s.view, async (tx) => {
+    const imp = await loadImport(tx, s, id, true);
+    if (imp.status !== 'open') throw conflict('this import is already finished');
+    const refs = await entityRefs(tx, made.map((m) => m.id));
+    const added = await addRecords(
+      tx,
+      s,
+      items.map(({ r }, i) => ({ id: made[i]!.id, kind: sp.kind, label: refs.get(made[i]!.id)?.name ?? r.name, owner: cx.pipeline ? null : r.owner })),
+      id,
+    );
+    await logEvents(tx, s, [...added].map((entity) => ({ entity, verb: 'imported', data: { import: id } })));
+    if (!cx.pipeline) await importOwners(tx, cx, items.map(({ r }, i) => ({ id: made[i]!.id, owner: r.owner })));
+    const cards = cx.pipeline ? await importCards(tx, cx, id, items.map(({ row, r }, i) => ({ row, entity: made[i]!.id, r }))) : new Map<number, string>();
+    await importValues(tx, cx, id, items.map(({ row, r }, i) => ({ row, entity: made[i]!.id, card: cards.get(row) ?? null, r })), problems);
+    await importNotes(tx, s, id, items.flatMap(({ row, r }, i) => (r.note ? [{ row, entity: made[i]!.id, body: r.note }] : [])));
+    const result = { created: made.filter((m, i) => m.created && made.findIndex((o) => o.id === m.id) === i).length, updated: 0, skipped: rows.length - items.length };
+    result.updated = items.length - result.created;
+    const counts = { ...imp.counts };
+    for (const [k, n] of Object.entries(result)) counts[k] = (counts[k] ?? 0) + n;
+    counts.rows = (counts.rows ?? 0) + rows.length;
+    await tx`update crm_import set counts = ${tx.json(counts)} where id = ${id}`;
+    return { ...result, problems: problems.sort((a, b) => a.row - b.row) };
+  });
+}
+
+/** Finds or creates what each row links to (a person's company) and writes the links. */
+async function importLinks(db: Db, writer: Writer, cx: Context, rows: { from: string; links: LinkCell[] }[]): Promise<void> {
+  const { s } = cx;
+  const flat = rows.flatMap((r) => r.links.map((l) => ({ from: r.from, ...l })));
+  if (flat.length === 0) return;
+  // A company named in a person's row has no key as often as not, so an exact and only name will do.
+  const named = await db.withView(s.view, (tx) => findByName(tx, flat.map((l) => ({ kind: l.kind, name: l.keys.length ? '' : l.name! }))));
+  const made = await makeEntries(
+    db,
+    writer,
+    s,
+    flat.map((l, i) => ({ kind: l.kind, name: l.name, keys: l.keys, entity: named[i]!.length === 1 ? named[i]![0] : null, seed: `${l.kind}|name|${l.name?.toLowerCase()}` })),
+  );
+  await db.withView(s.view, (tx) => addRecordsQuietly(tx, s, flat.map((l, i) => ({ id: made[i]!.id, kind: l.kind, label: l.name })), made.map((m) => m.created)));
+  const claims = flat.map((l, i) => ({
+    subject: { id: l.from },
+    predicate: l.predicate,
+    object: { id: made[i]!.id },
+    value: Object.keys(l.props).length ? l.props : null,
+    source_ref: 'crm:import',
+  }));
+  for (let i = 0; i < claims.length; i += 1000) await writer.write({ layer: s.layer, claims: claims.slice(i, i + 1000) }, s.actor);
+}
+
+/** A company created only because a person works there is in the space too, or nobody would find it again. */
+async function addRecordsQuietly(tx: Tx, s: Space, records: { id: string; kind: string; label: string | null }[], created: boolean[]) {
+  await addRecords(tx, s, records.filter((_, i) => created[i]));
+}
+
+async function importOwners(tx: Tx, cx: Context, rows: { id: string; owner: string | null }[]) {
+  const set = rows.filter((r) => r.owner);
+  if (set.length === 0) return;
+  await tx`
+    update crm_record r set owner = x.owner from jsonb_to_recordset(${tx.json(set as never)}::jsonb) as x(id text, owner text)
+    where r.layer_id = ${cx.s.layer} and r.entity_id = x.id ${cx.spec.options.overwrite ? tx`` : tx`and r.owner is null`}`;
+}
+
+/** One card per entry and pipeline: an entry already on the pipeline keeps its card. Returns row → card. */
+async function importCards(tx: Tx, cx: Context, importId: string, rows: { row: number; entity: string; r: ParsedRow }[]): Promise<Map<number, string>> {
+  const { s, pipeline } = cx;
+  const existing = await tx<{ id: string; entity_id: string }[]>`
+    select distinct on (entity_id) id, entity_id from crm_card
+    where layer_id = ${s.layer} and pipeline_id = ${pipeline!.id} and entity_id = any(${rows.map((r) => r.entity)}::text[]) order by entity_id, created_at desc`;
+  const cardOf = new Map(existing.map((c) => [c.entity_id, c.id]));
+  const [edge] = await tx<{ hi: number }[]>`select coalesce(max(position), 0) as hi from crm_card where pipeline_id = ${pipeline!.id}`;
+  const fresh: Record<string, unknown>[] = [];
+  const out = new Map<number, string>();
+  for (const { row, entity, r } of rows) {
+    let card = cardOf.get(entity);
+    if (!card) {
+      card = newId();
+      cardOf.set(entity, card);
+      fresh.push({ id: card, entity_id: entity, stage_id: r.stage ?? pipeline!.stages[0]!.id, value: r.value, owner: r.owner, position: edge!.hi + fresh.length + 1 });
+    } else if (cx.spec.options.overwrite) {
+      await tx`
+        update crm_card set stage_id = coalesce(${r.stage}, stage_id), value = coalesce(${r.value}, value), owner = coalesce(${r.owner}, owner),
+          stage_since = case when ${r.stage}::text is null or ${r.stage} = stage_id then stage_since else now() end
+        where id = ${card}`;
+    }
+    out.set(row, card);
+  }
+  if (fresh.length) {
+    await tx`
+      insert into crm_card (id, layer_id, pipeline_id, stage_id, entity_id, value, owner, position, import_id, created_by)
+      select x.id, ${s.layer}, ${pipeline!.id}, x.stage_id, x.entity_id, x.value, x.owner, x.position, ${importId}, ${s.account}
+      from jsonb_to_recordset(${tx.json(fresh as never)}::jsonb) as x(id text, stage_id text, entity_id text, value numeric, owner text, position double precision)`;
+  }
+  return out;
+}
+
+async function importValues(
+  tx: Tx,
+  cx: Context,
+  importId: string,
+  rows: { row: number; entity: string; card: string | null; r: ParsedRow }[],
+  problems: BatchResult['problems'],
+): Promise<void> {
+  const { s, spec: sp } = cx;
+  // Two batches may add the same new option at once: lock the fields, then read their options again.
+  const used = [...new Set(sp.mapping.flatMap((m) => (m?.to === 'field' ? [m.field] : [])))];
+  if (used.length === 0) return;
+  await tx`select 1 from crm_field where id = any(${used}::text[]) order by id for update`;
+  const fields = new Map((await loadFields(tx, s)).map((f) => [f.id, f]));
+  const grown = new Set<Field>();
+  const addOption = (f: Field, text: string) => {
+    const option = { id: newId(), label: text.slice(0, 100), color: 'gray' };
+    f.options.push(option);
+    grown.add(f);
+    return option.id;
+  };
+  const changes = new Map<string, ValueChange>();
+  for (const { row, entity, card, r } of rows) {
+    for (const v of r.values) {
+      const m = sp.mapping[v.target]!;
+      if (m.to !== 'field') continue;
+      const field = fields.get(m.field)!;
+      if (field.options.length >= 500 && (field.type === 'select' || field.type === 'multi_select')) {
+        problems.push({ row, message: `${field.name}: has too many different options` });
+        continue;
+      }
+      const read = parseValue(field, v.raw, { people: cx.people, dateOrder: sp.options.date_order, addOption });
+      if (!read.ok) problems.push({ row, message: read.error });
+      else if (read.value !== null) {
+        const subject = field.pipeline_id ? card! : entity;
+        changes.set(`${field.id} ${subject}`, { field, subject, value: read.value });
+      }
+    }
+  }
+  for (const f of grown) await tx`update crm_field set options = ${tx.json(f.options as never)} where id = ${f.id}`;
+  let list = [...changes.values()];
+  if (!sp.options.overwrite && list.length) {
+    const keys = list.map((c) => ({ f: c.field.id, s: c.subject }));
+    const have = await tx<{ k: string }[]>`
+      select v.field_id || ' ' || v.subject as k from jsonb_to_recordset(${tx.json(keys)}::jsonb) as x(f text, s text)
+      join crm_value v on v.field_id = x.f and v.subject = x.s`;
+    const taken = new Set(have.map((h) => h.k));
+    list = list.filter((c) => !taken.has(`${c.field.id} ${c.subject}`));
+  }
+  await saveValues(tx, s, list, importId);
+}
+
+async function importNotes(tx: Tx, s: Space, importId: string, notes: { row: number; entity: string; body: string }[]): Promise<void> {
+  if (notes.length === 0) return;
+  // The id comes from the import and the row, so sending a batch twice adds each note once.
+  const rows = notes.map((n) => ({ id: noteId(importId, n.row), entity_id: n.entity, body: n.body }));
+  await tx`
+    insert into crm_note (id, layer_id, body, author, import_id, happened_at)
+    select x.id, ${s.layer}, x.body, ${s.account}, ${importId}, date_trunc('milliseconds', now())
+    from jsonb_to_recordset(${tx.json(rows)}::jsonb) as x(id text, body text) on conflict (id) do nothing`;
+  await tx`
+    insert into crm_note_entry (layer_id, note_id, entity_id)
+    select ${s.layer}, x.id, x.entity_id from jsonb_to_recordset(${tx.json(rows)}::jsonb) as x(id text, entity_id text) on conflict do nothing`;
+}
+
+const noteId = (importId: string, row: number) => `${importId.slice(0, 11)}${row.toString(32).padStart(5, '0').replace(/[01]/g, (d) => (d === '0' ? 'y' : 'z')).replace(/[89]/g, (d) => (d === '8' ? 'w' : 'x'))}`;
+
+export async function finishImport(tx: Tx, s: Space, id: string): Promise<ImportInfo> {
+  const imp = await loadImport(tx, s, id, true);
+  if (imp.status === 'open') await tx`update crm_import set status = 'done', finished_at = now() where id = ${id}`;
+  return present(await loadImport(tx, s, id));
+}
+
+/**
+ * Takes back what the import did: entries it added (and created), cards, notes and fields it made,
+ * and values it set that nobody has changed since. An entry someone has since written a note, task or
+ * card about stays, without the imported values.
+ */
+export async function undoImport(tx: Tx, s: Space, id: string): Promise<ImportInfo & { kept: number }> {
+  const imp = await loadImport(tx, s, id, true);
+  if (imp.created_by !== s.account && !s.canManage) throw forbidden('only the person who ran an import, or a steward, may undo it');
+  if (imp.status === 'undone') throw conflict('this import is already undone');
+  await tx`delete from crm_note where layer_id = ${s.layer} and import_id = ${id}`;
+  await tx`delete from crm_value where layer_id = ${s.layer} and import_id = ${id} and prev is null`;
+  await tx`update crm_value set value = prev, prev = null, import_id = null where layer_id = ${s.layer} and import_id = ${id}`;
+  const cards = await tx<{ id: string }[]>`
+    delete from crm_card c where c.layer_id = ${s.layer} and c.import_id = ${id}
+      and not exists (select 1 from crm_value v where v.layer_id = c.layer_id and v.subject = c.id) returning c.id`;
+  await tx`delete from crm_event where layer_id = ${s.layer} and card_id = any(${cards.map((c) => c.id)}::text[])`;
+  const busy = tx`
+    exists (select 1 from crm_card c where c.layer_id = r.layer_id and c.entity_id = r.entity_id)
+    or exists (select 1 from crm_note_entry x where x.layer_id = r.layer_id and x.entity_id = r.entity_id)
+    or exists (select 1 from crm_task_entry x where x.layer_id = r.layer_id and x.entity_id = r.entity_id)
+    or exists (select 1 from crm_tie t where t.layer_id = r.layer_id and t.entity_id = r.entity_id)
+    or exists (select 1 from crm_value v where v.layer_id = r.layer_id and v.subject = r.entity_id)`;
+  const drop = await tx<{ entity_id: string }[]>`
+    select r.entity_id from crm_record r where r.layer_id = ${s.layer} and r.import_id = ${id} and not (${busy})`;
+  const [stay] = await tx<{ n: number }[]>`select count(*)::int as n from crm_record r where r.layer_id = ${s.layer} and r.import_id = ${id} and (${busy})`;
+  await removeEntries(tx, s, drop.map((d) => d.entity_id));
+  await tx`update crm_record set import_id = null where layer_id = ${s.layer} and import_id = ${id}`;
+  await tx`delete from crm_field f where f.layer_id = ${s.layer} and f.import_id = ${id} and not exists (select 1 from crm_value v where v.field_id = f.id)`;
+  await tx`update crm_import set status = 'undone', finished_at = now() where id = ${id}`;
+  await logEvents(tx, s, [{ verb: 'import_undone', data: { import: id, filename: imp.filename } }]);
+  return { ...present(await loadImport(tx, s, id)), kept: stay!.n };
+}

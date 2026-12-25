@@ -1,0 +1,212 @@
+/**
+ * The CRM (CONTRACTS §18): `/v0/crm/team/…` for the Team space, `/v0/crm/me/…` for the caller's own.
+ * Every route opens the space first, which is the access check; row-level security backs it up.
+ */
+import { Hono, type Context } from 'hono';
+import { z } from 'zod';
+import type { AppEnv, Deps } from '../app.js';
+import type { Tx } from '../db.js';
+import { badRequest } from '../errors.js';
+import { openSpace, type Space } from './access.js';
+import { addCard, board, deleteCards, updateCards } from './cards.js';
+import { addEntry, entryPanel, entryPatch, patchEntry, reconcile, removeEntries } from './entries.js';
+import { exportCsv, exportJson } from './export.js';
+import { finishImport, importRows, listImports, preview, startImport, undoImport } from './import.js';
+import { addNote, addTask, deleteNote, deleteTask, listActivity, listNotes, listTasks, setTie, updateNote, updateTask } from './notes.js';
+import {
+  applyTemplate,
+  createField,
+  createPipeline,
+  deleteField,
+  deletePipeline,
+  formerPeople,
+  loadSettings,
+  spacePeople,
+  updateField,
+  updatePipeline,
+  updateSpace,
+} from './settings.js';
+import { TEMPLATES } from './templates.js';
+import { entityIdParam, idParam, logEvents, parse } from './util.js';
+
+const removeBody = z.object({ ids: z.array(entityIdParam).min(1).max(500) }).strict();
+const cardIds = z.object({ ids: z.array(idParam).min(1).max(500) }).strict();
+
+export function crmRoutes({ db, vocab, writer }: Deps) {
+  const app = new Hono<AppEnv>();
+  type Ctx = Context<AppEnv>;
+  const json = (c: Ctx): Promise<unknown> =>
+    c.req.json().catch(() => {
+      throw badRequest('body must be JSON');
+    });
+  const open = (c: Ctx) => openSpace(db, c.get('principal'), c.req.param('space')!);
+  const id = (c: Ctx) => parse(idParam, c.req.param('id'));
+  const entity = (c: Ctx) => parse(entityIdParam, c.req.param('id'));
+
+  /** One transaction in the space. `sync` first follows public entities that replaced the space's own. */
+  async function within<T>(c: Ctx, fn: (tx: Tx, s: Space) => Promise<T>, sync = false): Promise<T> {
+    const s = await open(c);
+    return db.withView(s.view, async (tx) => {
+      if (sync) await reconcile(tx, s);
+      return fn(tx, s);
+    });
+  }
+
+  app.get('/v0/crm/:space', async (c) => {
+    const { kinds } = await vocab.get();
+    return c.json(
+      await within(
+        c,
+        async (tx, s) => {
+          const people = await spacePeople(tx, s);
+          return {
+            space: s.id,
+            can_manage: s.canManage,
+            ...(await loadSettings(tx, s)),
+            people,
+            former_people: await formerPeople(tx, s, people),
+            templates: TEMPLATES.filter((t) => t.kinds.every((k) => kinds.has(k))).map(({ id, name, description }) => ({ id, name, description })),
+          };
+        },
+        true,
+      ),
+    );
+  });
+  app.patch('/v0/crm/:space', async (c) => {
+    const body = await json(c);
+    return c.json(await within(c, (tx, s) => updateSpace(tx, s, body)));
+  });
+  app.post('/v0/crm/:space/templates', async (c) => {
+    const [body, v] = [await json(c), await vocab.get()];
+    return c.json(await within(c, (tx, s) => applyTemplate(tx, s, v, body)), 201);
+  });
+
+  app.post('/v0/crm/:space/fields', async (c) => {
+    const [body, v] = [await json(c), await vocab.get()];
+    return c.json(await within(c, (tx, s) => createField(tx, s, v, body)), 201);
+  });
+  app.patch('/v0/crm/:space/fields/:id', async (c) => {
+    const body = await json(c);
+    return c.json(await within(c, (tx, s) => updateField(tx, s, id(c), body)));
+  });
+  app.delete('/v0/crm/:space/fields/:id', async (c) => {
+    await within(c, (tx, s) => deleteField(tx, s, id(c)));
+    return c.json({ deleted: 1 });
+  });
+
+  app.post('/v0/crm/:space/pipelines', async (c) => {
+    const [body, v] = [await json(c), await vocab.get()];
+    return c.json(await within(c, (tx, s) => createPipeline(tx, s, v, body)), 201);
+  });
+  app.patch('/v0/crm/:space/pipelines/:id', async (c) => {
+    const body = await json(c);
+    return c.json(await within(c, (tx, s) => updatePipeline(tx, s, id(c), body)));
+  });
+  app.delete('/v0/crm/:space/pipelines/:id', async (c) => {
+    await within(c, (tx, s) => deletePipeline(tx, s, id(c)));
+    return c.json({ deleted: 1 });
+  });
+  app.get('/v0/crm/:space/pipelines/:id/cards', async (c) => c.json(await within(c, (tx, s) => board(tx, s, id(c), c.req.query()), true)));
+
+  app.post('/v0/crm/:space/pipelines/:id/cards', async (c) => {
+    const body = await json(c);
+    return c.json(await within(c, (tx, s) => addCard(tx, s, id(c), body)), 201);
+  });
+  app.patch('/v0/crm/:space/cards', async (c) => {
+    const body = await json(c);
+    return c.json({ cards: await within(c, (tx, s) => updateCards(tx, s, body)) });
+  });
+  app.post('/v0/crm/:space/cards/remove', async (c) => {
+    const body = await json(c);
+    return c.json({ deleted: await within(c, (tx, s) => deleteCards(tx, s, parse(cardIds, body).ids)) });
+  });
+
+  app.post('/v0/crm/:space/entries', async (c) => {
+    const [s, body, v] = [await open(c), await json(c), await vocab.get()];
+    const made = await addEntry(db, writer, v, s, body);
+    return c.json(made, made.added ? 201 : 200);
+  });
+  app.post('/v0/crm/:space/entries/remove', async (c) => {
+    const body = await json(c);
+    const deleted = await within(c, async (tx, s) => {
+      const n = await removeEntries(tx, s, parse(removeBody, body).ids);
+      if (n) await logEvents(tx, s, [{ verb: 'removed', data: { entries: n } }]);
+      return n;
+    });
+    return c.json({ deleted });
+  });
+  app.get('/v0/crm/:space/entries/:id', async (c) => c.json(await within(c, (tx, s) => entryPanel(tx, s, entity(c)), true)));
+  app.patch('/v0/crm/:space/entries/:id', async (c) => {
+    const body = await json(c);
+    return c.json(
+      await within(c, async (tx, s) => {
+        await patchEntry(tx, s, entity(c), parse(entryPatch, body));
+        return entryPanel(tx, s, entity(c));
+      }),
+    );
+  });
+  app.put('/v0/crm/:space/entries/:id/tie', async (c) => {
+    const body = await json(c);
+    return c.json(
+      await within(c, async (tx, s) => {
+        await setTie(tx, s, entity(c), body);
+        return { known_by: (await entryPanel(tx, s, entity(c))).known_by };
+      }),
+    );
+  });
+
+  app.get('/v0/crm/:space/notes', async (c) => c.json(await within(c, (tx, s) => listNotes(tx, s, c.req.query()))));
+  app.post('/v0/crm/:space/notes', async (c) => {
+    const body = await json(c);
+    return c.json(await within(c, (tx, s) => addNote(tx, s, body)), 201);
+  });
+  app.patch('/v0/crm/:space/notes/:id', async (c) => {
+    const body = await json(c);
+    return c.json(await within(c, (tx, s) => updateNote(tx, s, id(c), body)));
+  });
+  app.delete('/v0/crm/:space/notes/:id', async (c) => {
+    await within(c, (tx, s) => deleteNote(tx, s, id(c)));
+    return c.json({ deleted: 1 });
+  });
+
+  app.get('/v0/crm/:space/tasks', async (c) => c.json(await within(c, (tx, s) => listTasks(tx, s, c.req.query()))));
+  app.post('/v0/crm/:space/tasks', async (c) => {
+    const body = await json(c);
+    return c.json(await within(c, (tx, s) => addTask(tx, s, body)), 201);
+  });
+  app.patch('/v0/crm/:space/tasks/:id', async (c) => {
+    const body = await json(c);
+    return c.json(await within(c, (tx, s) => updateTask(tx, s, id(c), body)));
+  });
+  app.delete('/v0/crm/:space/tasks/:id', async (c) => {
+    await within(c, (tx, s) => deleteTask(tx, s, id(c)));
+    return c.json({ deleted: 1 });
+  });
+
+  app.get('/v0/crm/:space/activity', async (c) => c.json(await within(c, (tx, s) => listActivity(tx, s, c.req.query()))));
+
+  app.get('/v0/crm/:space/imports', async (c) => c.json(await within(c, listImports)));
+  app.post('/v0/crm/:space/imports', async (c) => {
+    const [body, v] = [await json(c), await vocab.get()];
+    return c.json(await within(c, (tx, s) => startImport(tx, s, v, body), true), 201);
+  });
+  app.post('/v0/crm/:space/imports/preview', async (c) => {
+    const [body, v] = [await json(c), await vocab.get()];
+    return c.json(await within(c, (tx, s) => preview(tx, s, v, body)));
+  });
+  app.post('/v0/crm/:space/imports/:id/rows', async (c) => {
+    const [s, body, v] = [await open(c), await json(c), await vocab.get()];
+    return c.json(await importRows(db, writer, s, v, id(c), body));
+  });
+  app.post('/v0/crm/:space/imports/:id/finish', async (c) => c.json(await within(c, (tx, s) => finishImport(tx, s, id(c)))));
+  app.post('/v0/crm/:space/imports/:id/undo', async (c) => c.json(await within(c, (tx, s) => undoImport(tx, s, id(c)))));
+
+  app.get('/v0/crm/:space/export.csv', async (c) => {
+    const v = await vocab.get();
+    const { filename, csv } = await within(c, (tx, s) => exportCsv(tx, s, v, c.req.query()), true);
+    return c.body(csv, 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${filename}"` });
+  });
+  app.get('/v0/crm/:space/export.json', async (c) => c.json(await within(c, exportJson)));
+
+  return app;
+}
