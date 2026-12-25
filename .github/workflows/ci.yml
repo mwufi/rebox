@@ -30,14 +30,14 @@ jobs:
     env:
       PG_ADMIN_URL: postgres://postgres@localhost:54329/postgres
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check for apps/api
         id: has
         run: |
           if [ -f apps/api/package.json ]; then echo "api=true" >> "$GITHUB_OUTPUT"; else echo "apps/api not present; skipping"; fi
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         if: steps.has.outputs.api == 'true'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: steps.has.outputs.api == 'true'
         with:
           node-version: 22
@@ -75,13 +75,13 @@ jobs:
       run:
         working-directory: apps/worker
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check for apps/worker
         id: has
         working-directory: .
         run: |
           if [ -f apps/worker/pyproject.toml ]; then echo "worker=true" >> "$GITHUB_OUTPUT"; else echo "apps/worker not present; skipping"; fi
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         if: steps.has.outputs.worker == 'true'
       - name: Install
         if: steps.has.outputs.worker == 'true'
@@ -101,8 +101,8 @@ jobs:
       run:
         working-directory: infra/terraform
     steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: 1.16.7
       - name: terraform fmt
@@ -121,7 +121,7 @@ jobs:
   images:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build api image
         if: hashFiles('apps/api/package.json') != ''
         run: docker build -f infra/docker/api.Dockerfile -t rebox-api:ci .
@@ -135,5 +135,5 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: scripts/test-selfhost.sh
