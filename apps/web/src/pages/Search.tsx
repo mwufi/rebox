@@ -134,7 +134,7 @@ export function SearchPage() {
         {r.error && <p className="empty">Search failed: {r.error.message}</p>}
         {r.data && flat.length === 0 && (
           <p className="empty">
-            No {kind ? kindLabel(kind) : 'matches'} for “{q}”. Try fewer letters, or <Link to="/query">build a query</Link>.
+            No {kind ? kindLabel(kind) : 'matches'} for “{q}”. Try fewer letters.
           </p>
         )}
         {groups.map((g) => (

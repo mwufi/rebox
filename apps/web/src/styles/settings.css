@@ -1,0 +1,281 @@
+/* Signing in, /setup, /join and /settings. */
+
+.sign-in {
+  display: grid;
+  gap: 8px;
+}
+
+.sign-in .btn.lg {
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+
+.sign-in .btn.lg:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.sign-in .btn.sm {
+  justify-self: center;
+}
+
+.full {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 24px 16px;
+  background: var(--frame);
+}
+
+.full-sheet {
+  display: grid;
+  gap: 16px;
+  width: min(420px, 100%);
+  padding: 32px;
+  border-radius: 14px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.full-sheet h1 {
+  font-size: var(--t-xl);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.full-sheet > p {
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+
+.full-sheet form {
+  display: grid;
+  gap: 16px;
+}
+
+.full-sheet .field,
+.full-sheet .select {
+  height: 40px;
+  font-size: var(--t-md);
+}
+
+.full-sheet .btn.lg {
+  margin-top: 4px;
+}
+
+.templates {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.template {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+}
+
+.template:hover {
+  background: var(--hover);
+}
+
+.template:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.template:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.template input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.template b {
+  font-weight: 600;
+}
+
+.template span {
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+
+.template-sample {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink-2);
+}
+
+.server-gate .sign-in {
+  width: min(320px, 100%);
+}
+
+.settings {
+  padding-top: 8px;
+  padding-bottom: 64px;
+}
+
+.settings-body {
+  display: grid;
+  gap: 24px;
+  max-width: 480px;
+  padding-top: 24px;
+}
+
+.settings-body.wide {
+  max-width: 720px;
+}
+
+.settings-body section {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.settings-body section > * {
+  max-width: 100%;
+}
+
+.settings-body section > .settings-list,
+.settings-body section > .settings-head,
+.settings-body section > form {
+  width: 100%;
+}
+
+.settings-body h2 {
+  font-size: var(--t-md);
+}
+
+.settings-body h2 .muted {
+  font-weight: 400;
+}
+
+.settings-body .labeled .select {
+  width: 100%;
+}
+
+.settings-error {
+  padding-top: 24px;
+  color: var(--bad);
+}
+
+.settings-line {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.settings-line .labeled {
+  flex: 1;
+}
+
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.settings-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.settings-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.settings-list .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-list.people li {
+  min-height: 52px;
+}
+
+.settings-list .off .person-pic,
+.settings-list .off .person-name {
+  opacity: 0.55;
+}
+
+.provider-mark {
+  display: grid;
+  place-items: center;
+  width: 20px;
+}
+
+.person-pic {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.person-name {
+  display: grid;
+  line-height: 1.4;
+}
+
+.person-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.domain-form,
+.copy-link {
+  display: flex;
+  gap: 8px;
+}
+
+.domain-form .field,
+.copy-link .field {
+  flex: 1;
+}
+
+.invite-form {
+  display: grid;
+  gap: 14px;
+}
+
+.invite-form .dialog-actions {
+  margin-top: 6px;
+}
+
+@media (max-width: 860px) {
+  .full-sheet {
+    padding: 24px;
+  }
+
+  .person-seen {
+    display: none;
+  }
+
+  .domain-form {
+    flex-wrap: wrap;
+  }
+
+  .domain-form .field {
+    flex-basis: 100%;
+  }
+}

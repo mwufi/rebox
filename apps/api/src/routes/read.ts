@@ -41,7 +41,10 @@ export function readRoutes(deps: Deps) {
           select kind, count(*)::int as n from entity where merged_into is null group by kind order by kind`,
         tx<{ id: string; claims: number }[]>`
           select layer_id as id, count(*)::int as claims from claim group by layer_id order by layer_id`,
-        tx<{ last_seq: string | null }[]>`select max(seq)::text as last_seq from change`,
+        // Only what this caller may see: the newest number overall would tick with every private write.
+        tx<{ last_seq: string | null }[]>`
+          select seq::text as last_seq from change
+          where layer_id is null or layer_id = any(rebox_visible()) order by seq desc limit 1`,
       ]);
       return {
         entities: Object.fromEntries(kinds.map((k) => [k.kind, k.n])),
@@ -120,7 +123,6 @@ export function readRoutes(deps: Deps) {
       await preferGenericPlans(tx);
       const canon = (await canonicalIds(tx, [id])).get(id);
       if (!canon) throw notFound(`entity ${id} not found`);
-      // S13: picks the page's keys before folding, so hubs cost O(limit) folds.
       const rows = await foldEdgePage(tx, {
         root: canon,
         dir,
@@ -132,7 +134,7 @@ export function readRoutes(deps: Deps) {
       const last = page[page.length - 1];
       return {
         edges: await toFacts(tx, page, dir),
-        next: rows.length > limit && last ? encodeCursor({ predicate: last.predicate, other: last.other }) : null,
+        next: rows.length > limit && last ? encodeCursor({ predicate: last.predicate, other: last.pos }) : null,
       };
     });
     return c.json(body);

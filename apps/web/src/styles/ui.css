@@ -584,6 +584,7 @@ select.field {
 
 .toast-text {
   margin: 0;
+  font-size: inherit;
   font-weight: 500;
 }
 
@@ -735,6 +736,10 @@ select.field {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.page-header .kind-glyph {
+  --k: var(--accent);
 }
 
 .page-count {

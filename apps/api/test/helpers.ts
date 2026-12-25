@@ -11,16 +11,13 @@ export const ADMIN = 'test-admin-token';
 /** The internal worker every helper write is attributed to (CONTRACTS §12). */
 export const TEST_WORKER = 'test-connector-000001';
 
-/** In-process app on the APP url (rebox_app; RLS applies), plus an owner connection for setup. */
-export function setupApp(opts: { env?: 'dev' | 'prod'; publicDir?: string; config?: Partial<Config> } = {}) {
-  const appUrl = inject('appUrl');
-  const ownerUrl = inject('ownerUrl');
-  const config: Config = {
-    databaseUrl: appUrl,
+export function testConfig(more: Partial<Config> = {}): Config {
+  return {
+    databaseUrl: '',
     port: 0,
     ingestToken: INGEST,
     adminToken: ADMIN,
-    env: opts.env ?? 'dev',
+    env: 'dev',
     name: 'Rebox',
     description: null,
     access: 'public',
@@ -29,8 +26,14 @@ export function setupApp(opts: { env?: 'dev' | 'prod'; publicDir?: string; confi
     sessionDays: 30,
     origins: ['https://graph.test'],
     movedTo: null,
-    ...opts.config,
+    ...more,
   };
+}
+
+/** In-process app on the APP url (rebox_app; RLS applies), plus an owner connection for setup. */
+export function setupApp(opts: { env?: 'dev' | 'prod'; publicDir?: string; config?: Partial<Config>; urls?: { ownerUrl: string; appUrl: string } } = {}) {
+  const { appUrl, ownerUrl } = opts.urls ?? { appUrl: inject('appUrl'), ownerUrl: inject('ownerUrl') };
+  const config = testConfig({ databaseUrl: appUrl, env: opts.env ?? 'dev', ...opts.config });
   const db = createDb(appUrl, { max: 4 });
   const vocab = createVocabCache(db);
   const writer = createWriter(db, vocab);
@@ -78,10 +81,18 @@ export function setupApp(opts: { env?: 'dev' | 'prod'; publicDir?: string; confi
     db,
     owner,
     logs,
+    /** Forget what is cached, after changing the database behind the service's back. */
+    reset: () => {
+      vocab.invalidate();
+      db.invalidatePublicLayers();
+      registered.clear();
+    },
     worker,
     get: (path: string, headers?: Record<string, string>) => req('GET', path, { headers }),
     post: (path: string, body: unknown, headers?: Record<string, string>) => req('POST', path, { body, headers }),
+    del: (path: string, headers?: Record<string, string>) => req('DELETE', path, { headers }),
     patch: (path: string, body: unknown, headers?: Record<string, string>) => req('PATCH', path, { body, headers }),
+    put: (path: string, body: unknown, headers?: Record<string, string>) => req('PUT', path, { body, headers }),
     /** POST /internal/claims with the ingest token, as TEST_WORKER (registered for the layer) or `opts.worker`. */
     write: async (layer: string, claims: unknown[], opts: { worker?: string; run_id?: number } = {}) => {
       if (!opts.worker && !registered.has(layer)) {

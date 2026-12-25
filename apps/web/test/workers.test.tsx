@@ -1,3 +1,4 @@
+import userEvent from '@testing-library/user-event';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
@@ -130,17 +131,19 @@ describe('fact provenance on the entity page', () => {
       ],
     };
     renderAt('/e/rbx%3Aperson%3Aodile', { 'GET /v0/entities/rbx%3Aperson%3Aodile': () => view });
+    const row = (await screen.findByText('CEO · Founded')).closest('li')!;
+    await userEvent.click(within(row).getByRole('button', { name: /^Source:/ }));
     const worked = await screen.findByRole('region', { name: 'Worked at' });
-    expect(within(worked).getByText('2 sources')).toBeTruthy();
-    // A graph that is not ours may answer anything: only web addresses become links.
-    const src = within(worked).getByRole('link', { name: /Source ↗/ });
+    expect(within(worked).getByText(/2 sources agree/)).toBeTruthy();
+    expect(within(worked).getByText('CEO @quillwork')).toBeTruthy();
+    expect(within(worked).getByText('odile')).toBeTruthy();
+    expect(within(within(worked).getByRole('list', { name: 'Sources' })).getAllByRole('link')).toHaveLength(1);
+    const src = within(worked).getByRole('link', { name: 'x.com' });
     expect(src.getAttribute('href')).toBe('https://x.com/odile/status/9');
     expect(src.getAttribute('target')).toBe('_blank');
     expect(src.getAttribute('rel')).toContain('noopener');
-    expect(src.textContent).toBe('Source ↗ · odile');
-    expect(src.getAttribute('title')).toContain('“CEO @quillwork”');
     expect(within(worked).getByRole('link', { name: PARSER }).getAttribute('href')).toBe(`/workers/${PARSER}`);
-    // Facts without provenance fields render as before.
-    expect(screen.queryAllByText(/sources$/)).toHaveLength(1);
+    // A fact without a worker or a link still names its source.
+    expect(within(screen.getByRole('region', { name: 'Founded' })).queryByText('Added by')).toBeNull();
   });
 });

@@ -67,7 +67,7 @@ services:
   migrate:
     <<: *api-image
     logging: *logging
-    command: ["/app/infra/docker/migrate.sh"]
+    command: ["/app/infra/docker/migrate.sh", "--templates"]
     environment:
       MIGRATE_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?}@db:5432/rebox
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
@@ -86,6 +86,8 @@ services:
       PORT: "3000"
       REBOX_ENV: prod
       REBOX_ORIGINS: ${REBOX_URL:?}
+      # Daily backups: one that is two hours late is a problem.
+      REBOX_BACKUP_MAX_AGE_HOURS: "26"
       POSTGRES_PASSWORD: ""
     ports: ["${REBOX_BIND:-127.0.0.1}:${REBOX_PORT:-3000}:3000"]
     depends_on:

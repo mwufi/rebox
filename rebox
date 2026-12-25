@@ -29,10 +29,15 @@ Usage: ./rebox <command>
       --domain HOST       a real address, such as graph.example.org; turns on HTTPS
       --private-tls       with --domain: use a private certificate (a VPN or test address)
       --port N            the port on this machine without a domain (default 3000)
-      --members-only      only signed-in people can read
+      --members-only      only signed-in people can read, whatever the owner sets
+      --template NAME     start as people, books or blank (else pick one in the browser)
+      --sample            with --template: add a few sample entries
+  template NAME [--sample]    add a starter template to a running server
+  template --remove-sample    delete the sample entries
   setup-link            print the one-time link that makes the first owner
   sign-in-link ID       print a one-time sign-in link for an account (someone is locked out)
-  status                version, health, last backup, failed jobs and disk space
+  status                version, health, last backup, what is wrong, disk space
+  alerts ADDRESS        send problems to this web address (Slack, Discord, ...); off to stop
   set KEY=VALUE ...     change a setting in rebox.env and restart
   bots on SOURCE ...    fill the graph from these sources (hn, wikidata, github, x, exa, ...)
   bots off              stop the bots
@@ -192,6 +197,13 @@ field() { # NAME: one top-level field of the JSON on stdin
     });' "$1"
 }
 
+lines() { # LIST NAME: that field of every object in a list of the JSON on stdin, one a line
+  compose exec -T api node -e '
+    let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
+      for (const x of JSON.parse(s)[process.argv[1]]) console.log(x[process.argv[2]]);
+    });' "$@"
+}
+
 confirm() { # QUESTION
   [ "${yes:-}" != 1 ] || return 0
   [ -t 0 ] || die "$1 Add --yes to go ahead."
@@ -204,7 +216,7 @@ confirm() { # QUESTION
 # ── commands ────────────────────────────────────────────────────────────────────────────────
 
 cmd_up() {
-  local name='' domain='' port='' members='' tls=''
+  local name='' domain='' port='' members='' tls='' template='' sample=''
   while [ $# -gt 0 ]; do
     case "$1" in
       --name) name="${2:?--name needs a value}"; shift 2 ;;
@@ -212,11 +224,15 @@ cmd_up() {
       --port) port="${2:?--port needs a value}"; shift 2 ;;
       --members-only) members=1; shift ;;
       --private-tls) tls=1; shift ;;
+      --template) template="${2:?--template needs a name}"; shift 2 ;;
+      --sample) sample=--sample; shift ;;
       *) die "unknown option $1 (see ./rebox help)" ;;
     esac
   done
   case "$domain" in *[!a-zA-Z0-9.-]*) die "--domain takes a bare address such as graph.example.org" ;; esac
   case "$port" in *[!0-9]*) die "--port takes a number" ;; esac
+  case "$template" in *[!a-z]*) die "--template takes a name such as people, books or blank" ;; esac
+  [ -z "$sample" ] || [ -n "$template" ] || die "--sample goes with --template"
   check_docker
   if [ ! -f "$env_file" ]; then
     # New passwords cannot open an old database, so do not make them if one is there.
@@ -239,6 +255,7 @@ cmd_up() {
   step "Starting"
   start || die "the server did not start. Its last messages are above; ./rebox logs has the rest."
   say ""
+  [ -z "$template" ] || cmd_template "$template" $sample
   say "$(get REBOX_NAME) is running at $(get REBOX_URL)"
   if [ "$(api GET /v0/server | field setup)" = true ]; then
     say ""
@@ -250,6 +267,28 @@ cmd_up() {
     say "your own computer:  ssh -L $(get REBOX_PORT 3000):localhost:$(get REBOX_PORT 3000) <user>@<server>"
     say "To give it a real address with HTTPS:  ./rebox up --domain graph.example.org"
   fi
+}
+
+cmd_template() { # NAME [--sample] | --remove-sample
+  need_env
+  local id='' sample=false reply
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --sample) sample=true ;;
+      --remove-sample)
+        reply="$(api DELETE /v0/admin/sample)" || die "$reply"
+        say "Removed $(printf '%s' "$reply" | field removed) sample entries. Kept because somebody added to them: $(printf '%s' "$reply" | field kept)"
+        return
+        ;;
+      *[!a-z]*) die "usage: ./rebox template people|books|blank [--sample]" ;;
+      *) id="$1" ;;
+    esac
+    shift
+  done
+  [ -n "$id" ] || die "usage: ./rebox template people|books|blank [--sample]"
+  reply="$(api POST /v0/admin/template "{\"id\":\"$id\",\"sample\":$sample}")" || die "$(printf '%s' "$reply" | field message)"
+  say "Added the template $id."
+  if [ "$(api GET /v0/server | field access)" = private ]; then say "Only signed-in people can read this graph; its owner can change that in Settings."; fi
 }
 
 cmd_setup_link() {
@@ -285,6 +324,28 @@ cmd_status() {
   step "database     $(compose exec -T db psql -U postgres -XAt rebox -c "select pg_size_pretty(pg_database_size('rebox'))" 2>/dev/null || echo unknown)"
   step "free disk    $(df -h "$home" | awk 'NR==2 {print $4}')"
   compose ps --format '  {{.Service}}\t{{.Status}}'
+  local problems
+  problems="$(api GET /v0/admin/health | lines problems message)" || problems="the health check did not answer"
+  if [ -n "$problems" ]; then
+    say "Problems:"
+    printf '%s\n' "$problems" | sed 's/^/  - /'
+    return 1
+  fi
+  step "no problems found"
+}
+
+cmd_alerts() {
+  need_env
+  case "${1:-}" in
+    off) put REBOX_ALERT_URL "" ;;
+    http://* | https://*) put REBOX_ALERT_URL "$1" ;;
+    *) die "usage: ./rebox alerts https://hooks.example.org/... | ./rebox alerts off" ;;
+  esac
+  start || die "the server did not start with the new setting; ./rebox logs api"
+  if [ "$1" = off ]; then say "Alerts are off."; return; fi
+  local reply
+  reply="$(api POST /v0/admin/health/test '{}')" || die "$(printf '%s' "$reply" | field message)"
+  say "Alerts are on. A test message is on its way to you."
 }
 
 cmd_set() {
@@ -312,6 +373,10 @@ cmd_bots() {
     on)
       shift
       [ $# -gt 0 ] || die "usage: ./rebox bots on <source> ..."
+      case ",$(api GET /v0/server | field kinds)," in
+        *,company,*) ;;
+        *) die "the bots collect people and companies, which this graph has no room for yet. First: ./rebox template people" ;;
+      esac
       local list
       list="$(printf '%s,' "$@")"
       put REBOX_SOURCES "${list%,}"
@@ -476,9 +541,11 @@ command="${1:-help}"
 [ $# -eq 0 ] || shift
 case "$command" in
   up) cmd_up "$@" ;;
+  template) cmd_template "$@" ;;
   setup-link) cmd_setup_link ;;
   sign-in-link) cmd_sign_in_link "$@" ;;
   status) cmd_status ;;
+  alerts) cmd_alerts "$@" ;;
   set) cmd_set "$@" ;;
   bots) cmd_bots "$@" ;;
   worker) cmd_worker "$@" ;;

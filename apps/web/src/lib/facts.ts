@@ -1,5 +1,6 @@
 /** Grouping of an entity view's facts for the entity page. Pure; tested in test/facts.test.ts. */
-import type { EntityView, Fact, Predicate } from '../api';
+import type { EntityRef, EntityView, Fact, Predicate } from '../api';
+import { edgeProps, kindLabel } from './format';
 
 /** Attributes shown in the header strip, in this order (when present). */
 export const KEY_ATTRS = ['description', 'headline', 'website', 'domain', 'yc_batch', 'founded_year'] as const;
@@ -13,6 +14,8 @@ export interface FactGroup {
   facts: Fact[];
   /** Edges in the group, including any the view did not carry (S13 counts); else facts.length. */
   total: number;
+  /** The server stopped counting at `total`: there are more. */
+  capped: boolean;
 }
 
 export interface GroupedFacts {
@@ -47,12 +50,21 @@ const INCOMING_LABELS: Record<string, string> = {
   launched: 'Launched by',
   based_in: 'Based here',
   attended: 'Attendees',
+  acquired: 'Acquired by',
+  follows: 'Followers',
   knows: 'Known by',
   emailed: 'Emailed by',
 };
 
-export const incomingLabel = (predicate: string, preds?: PredicateIndex) =>
-  INCOMING_LABELS[predicate] ?? `${labelOf(predicate, preds)} (incoming)`;
+/** Without a label of its own the other side is named by who is on it: "wrote" on a book reads "Authors". */
+export function incomingLabel(predicate: string, preds?: PredicateIndex): string {
+  const known = INCOMING_LABELS[predicate];
+  if (known) return known;
+  const p = preds?.get(predicate);
+  const from = p?.subject_kinds ?? [];
+  const s = from.length === 1 && from[0] !== p?.object_kind ? kindLabel(from[0]!) : `${labelOf(predicate, preds)} by`;
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
 
 /** Edge facts sort current first (no end date), then by most recent start, then by name. */
 export function compareEdges(a: Fact, b: Fact, side: 'object' | 'subject'): number {
@@ -67,9 +79,12 @@ export function compareEdges(a: Fact, b: Fact, side: 'object' | 'subject'): numb
   return na < nb ? -1 : na > nb ? 1 : 0;
 }
 
+/** Where the server stops counting edges (CONTRACTS §6). */
+const MAX_EDGE_COUNT = 10_000;
+
 const isEdgeFact = (f: Fact) => f.object !== null;
 
-function group(facts: Fact[], label: (p: string) => string, counts?: Record<string, number>): FactGroup[] {
+function group(facts: Fact[], label: (p: string) => string, counts?: Record<string, number>, capped: string[] = []): FactGroup[] {
   const by = new Map<string, Fact[]>();
   for (const f of facts) {
     const list = by.get(f.predicate);
@@ -81,6 +96,8 @@ function group(facts: Fact[], label: (p: string) => string, counts?: Record<stri
     label: label(predicate),
     facts: list,
     total: Math.max(list.length, counts?.[predicate] ?? 0),
+    // Named without a direction, so only a total at the server's limit is the one that stopped.
+    capped: capped.includes(predicate) && (counts?.[predicate] ?? 0) >= MAX_EDGE_COUNT,
   }));
 }
 
@@ -109,7 +126,7 @@ export function edgeTotal(view: Pick<EntityView, 'facts' | 'incoming' | 'facts_c
 const bySizeThenLabel = (a: FactGroup, b: FactGroup) => b.total - a.total || a.label.localeCompare(b.label);
 
 export function groupFacts(
-  view: Pick<EntityView, 'facts' | 'incoming' | 'facts_counts' | 'incoming_counts'>,
+  view: Pick<EntityView, 'facts' | 'incoming' | 'facts_counts' | 'incoming_counts' | 'counts_capped'>,
   preds?: PredicateIndex,
 ): GroupedFacts {
   const visible = view.facts.filter((f) => !HIDDEN.has(f.predicate));
@@ -127,10 +144,10 @@ export function groupFacts(
     label,
   ).sort((a, b) => a.label.localeCompare(b.label));
 
-  const outgoing = group(edges, label, view.facts_counts)
+  const outgoing = group(edges, label, view.facts_counts, view.counts_capped)
     .map((g) => ({ ...g, facts: [...g.facts].sort((a, b) => compareEdges(a, b, 'object')) }))
     .sort(bySizeThenLabel);
-  const incoming = group(view.incoming, (p) => incomingLabel(p, preds), view.incoming_counts)
+  const incoming = group(view.incoming, (p) => incomingLabel(p, preds), view.incoming_counts, view.counts_capped)
     .map((g) => ({ ...g, facts: [...g.facts].sort((a, b) => compareEdges(a, b, 'subject')) }))
     .sort(bySizeThenLabel);
 
@@ -147,4 +164,76 @@ export function sourcesOf(view: Pick<EntityView, 'facts' | 'incoming'>): { sourc
     else by.set(f.layer, { source: f.source, layer: f.layer, n: 1 });
   }
   return [...by.values()].sort((a, b) => b.n - a.n || a.layer.localeCompare(b.layer));
+}
+
+/** What the other entry is to this one, for links into it. */
+const ROLES: Record<string, string> = {
+  worked_at: 'Worked here',
+  founded: 'Founder',
+  ceo_of: 'CEO',
+  invested_in: 'Investor',
+  launched: 'Launched it',
+  attended: 'Attended',
+  based_in: 'Based here',
+};
+
+export interface Tie {
+  entity: EntityRef;
+  facts: { label: string; fact: Fact }[];
+}
+
+/** Entries of one kind that this one is tied to in several ways, each listed once. */
+export interface TieGroup {
+  kind: string;
+  label: string;
+  ties: Tie[];
+}
+
+export type Section = { group: FactGroup; side: 'object' | 'subject' } | { tied: TieGroup };
+
+/** Groups longer than this stay on their own, with their own paging. */
+const SMALL = 12;
+
+/**
+ * An entry's links as sections, short ones first. When several short groups lead to the same kind
+ * (founders, the CEO and staff are all people) they become one list with each entry once.
+ */
+export function linkSections(g: Pick<GroupedFacts, 'incoming' | 'outgoing'>, preds?: PredicateIndex): Section[] {
+  const all = [...g.incoming.map((group) => ({ group, side: 'subject' as const })), ...g.outgoing.map((group) => ({ group, side: 'object' as const }))];
+  const kindOf = ({ group, side }: (typeof all)[number]) => {
+    const kinds = new Set(group.facts.map((f) => f[side]!.kind));
+    return kinds.size === 1 && group.total === group.facts.length && group.total <= SMALL ? [...kinds][0]! : null;
+  };
+  const byKind = new Map<string, typeof all>();
+  for (const x of all) {
+    const kind = kindOf(x);
+    if (kind) byKind.set(kind, [...(byKind.get(kind) ?? []), x]);
+  }
+  const sections: { size: number; section: Section }[] = [];
+  for (const x of all) if ((byKind.get(kindOf(x) ?? '')?.length ?? 0) < 2) sections.push({ size: x.group.total, section: x });
+  for (const [kind, parts] of byKind) {
+    if (parts.length < 2) continue;
+    const ties = new Map<string, Tie>();
+    for (const { group, side } of parts) {
+      for (const fact of group.facts) {
+        const entity = fact[side]!;
+        const label = side === 'object' ? group.label : (ROLES[group.predicate] ?? labelOf(group.predicate, preds));
+        const tie = ties.get(entity.id);
+        if (tie) tie.facts.push({ label, fact });
+        else ties.set(entity.id, { entity, facts: [{ label, fact }] });
+      }
+    }
+    const label = kindLabel(kind);
+    const list = [...ties.values()].sort((a, b) => b.facts.length - a.facts.length);
+    sections.push({ size: list.length, section: { tied: { kind, label: label.charAt(0).toUpperCase() + label.slice(1), ties: list } } });
+  }
+  return sections.sort((a, b) => a.size - b.size).map((x) => x.section);
+}
+
+/** How a tied entry relates, in a few words: titles as written, then roles they do not already say. */
+export function tieText(tie: Tie): string {
+  const titles = [...new Set(tie.facts.map((f) => edgeProps(f.fact.value)).filter(Boolean))];
+  const said = titles.join(' ').toLowerCase();
+  const roles = [...new Set(tie.facts.filter((f) => !edgeProps(f.fact.value)).map((f) => f.label))].filter((r) => !said.includes(r.toLowerCase()));
+  return [...titles, ...roles].join(' · ');
 }

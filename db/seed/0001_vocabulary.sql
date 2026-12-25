@@ -1,4 +1,5 @@
--- Seed: public layers and the v0 predicate vocabulary. Idempotent.
+-- Seed: public layers and the v0 predicate vocabulary; also the template "People and companies"
+-- (the other templates are in db/templates). Idempotent.
 -- meta keys: label (UI), value_type ('text'|'url'|'date'|'int'|'number'|'bool'),
 --            identity (true = hard key the resolver matches on), normalize (normalizer name),
 --            filterable (usable in /v0/query attr filters), private (never written to public layers),
@@ -20,6 +21,7 @@ insert into predicate (id, subject_kinds, object_kind, cardinality, meta) values
   ('wikidata',    '{person,company,place}',              null, 'one',  '{"label":"Wikidata","value_type":"text","identity":true,"normalize":"qid"}'),
   ('x_handle',    '{person,company}',                    null, 'many', '{"label":"X","value_type":"text","identity":true,"normalize":"handle"}'),
   ('github',      '{person,company}',                    null, 'many', '{"label":"GitHub","value_type":"text","identity":true,"normalize":"handle"}'),
+  ('linkedin',    '{person,company}',                    null, 'many', '{"label":"LinkedIn","value_type":"url","identity":true,"normalize":"url"}'),
   -- people
   ('headline',    '{person}',  null, 'one',  '{"label":"Headline","value_type":"text"}'),
   ('location',    '{person}',  null, 'one',  '{"label":"Location","value_type":"text","filterable":true}'),
@@ -52,5 +54,5 @@ insert into predicate (id, subject_kinds, object_kind, cardinality, meta) values
   ('attended',    '{person}',  'event',   'many', '{"label":"Attended","props":{"role":"text"},"filterable":true}'),
   ('knows',       '{person}',  'person',  'many', '{"label":"Knows","props":{"strength":"number"},"private":true}'),
   ('emailed',     '{person}',  'person',  'many', '{"label":"Emailed","props":{"threads":"int","last_at":"date"},"private":true}')
-on conflict (id) do update set subject_kinds = excluded.subject_kinds, object_kind = excluded.object_kind,
-  cardinality = excluded.cardinality, meta = excluded.meta;
+on conflict (id) do update set
+  subject_kinds = array(select distinct unnest(predicate.subject_kinds || excluded.subject_kinds) order by 1);

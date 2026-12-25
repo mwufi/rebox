@@ -192,7 +192,7 @@ describe('ServerSwitcher', () => {
     renderWith({ ...SF, you: { role: 'user', can_read: true, id: 'ada', name: 'Ada', layers: [], local_ids: 'u1-' } }, <AccountMenu />);
     await userEvent.click(await screen.findByRole('button', { name: /Ada/ }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
-    expect(reload).toHaveBeenCalled();
+    await waitFor(() => expect(reload).toHaveBeenCalled());
     expect(entryFor(HOME).token).toBeUndefined();
   });
 
@@ -234,7 +234,7 @@ describe('a server that will not let us read', () => {
 
   it('says so when the saved token is refused, or the server does not answer', async () => {
     renderWith(new Response('{"error":"unauthorized"}', { status: 401 }), <ServerGate />, 'books.example.com');
-    expect(await screen.findByRole('heading', { name: 'books.example.com did not accept your token' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Your sign-in to books.example.com has ended' })).toBeTruthy();
   });
 
   it('an unreachable server gets a plain message', async () => {
