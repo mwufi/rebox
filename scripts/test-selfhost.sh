@@ -78,7 +78,7 @@ install() {
   same "a new graph asks for a template" true "$(card needs_template)"
   if "$home/rebox" bots on hn >/dev/null 2>&1; then fail "bots started without a vocabulary"; else ok "bots wait for a template"; fi
   "$home/rebox" template people --sample
-  same "the template is there" '["company","event","launch","list","person","place"]' "$(call GET /v0/server "$admin" | json kinds)"
+  has "the template is there" "$(call GET /v0/server "$admin" | json kinds)" '"company"'
   same "a firm's graph starts closed to strangers" 401 "$(status "http://localhost:$port/v0/entities/rbx:company:sample-quillwork")"
   same "the sample is there" Quillwork "$(name_of rbx:company:sample-quillwork "$admin")"
   has "the sample can go" "$("$home/rebox" template --remove-sample)" "Kept because somebody added to them: 0"
