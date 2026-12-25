@@ -96,11 +96,13 @@ beforeAll(async () => {
 });
 
 describe('wiki generation', () => {
-  it('GET has no article before generation; POST generates, caches, and GET returns it', async () => {
+  it('GET is 404 before generation; POST generates, caches, and GET returns it', async () => {
     const a = make();
     const before = await a.call('GET', path(co));
-    expect(before.status).toBe(200);
-    expect(before.body).toEqual({ content_md: null, can_generate: true, public: false });
+    expect(before.status).toBe(404);
+    expect(before.body).toMatchObject({ error: 'not_found', can_generate: true, public: false });
+    const quiet = await a.call('GET', `${path(co)}?missing=null`);
+    expect([quiet.status, quiet.body]).toEqual([200, { content_md: null, can_generate: true, public: false }]);
     expect((await a.call('GET', path('rbx:company:s10wk-nope'))).status).toBe(404);
 
     const gen = await a.call('POST', path(co), admin);

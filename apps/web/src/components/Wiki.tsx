@@ -1,6 +1,6 @@
 /** Generated wiki article for an entity (CONTRACTS §14). Editors can write one; anyone can when the API says wikis are public. */
 import { useEffect, useState } from 'react';
-import { ApiError, type Wiki } from '../api';
+import { ApiError, type NoWiki, type Wiki } from '../api';
 import { relativeTime } from '../lib/format';
 import { primeCache, useApi, useAsync } from '../lib/hooks';
 import { Markdown } from '../lib/markdown';
@@ -21,7 +21,15 @@ function generateError(err: unknown): string {
 export function WikiSection({ id, name }: { id: string; name: string }) {
   const client = useApi();
   const key = `wiki:${id}`;
-  const r = useAsync(key, (signal) => client.wiki(id, { signal }));
+  const r = useAsync<Wiki | NoWiki>(key, (signal) =>
+    client.wiki(id, { signal }).catch((err: unknown) => {
+      // A graph from before `?missing=null`.
+      if (err instanceof ApiError && err.status === 404 && err.body?.error === 'not_found' && 'can_generate' in (err.body ?? {})) {
+        return { content_md: null, can_generate: Boolean(err.body?.can_generate), public: Boolean(err.body?.public) };
+      }
+      throw err;
+    }),
+  );
   const [local, setLocal] = useState<Wiki | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

@@ -51,7 +51,8 @@ export function wikiRoutes(deps: Deps) {
     const id = c.req.param('id');
     const w = await reader.get(id);
     if (w === 'missing') throw notFound(`entity ${id} not found`);
-    if (!w) return c.json({ content_md: null, ...gen });
+    if (!w && c.req.query('missing') === 'null') return c.json({ content_md: null, ...gen });
+    if (!w) return c.json({ error: 'not_found', message: 'no wiki for this entity yet', ...gen }, 404);
     return c.json(body(w, gen));
   });
 
