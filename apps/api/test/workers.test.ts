@@ -376,8 +376,8 @@ describe('worker stats API', () => {
     const tsLayer = `public/ts${tag}`;
     const tw = await t.worker(tsLayer, { name: `ts${tag}` });
     const ids = Array.from({ length: 4 }, (_, i) => uid(i < 3 ? 'person' : 'company', `ts${i}`));
-    const [{ base }] = (await t.owner`select date_trunc('hour', now(), 'UTC') - interval '3 days' as base`) as unknown as [{ base: Date }];
-    // Each write is moved to a known hour, 3 days ago.
+    const [{ base }] = (await t.owner`select date_trunc('day', now(), 'UTC') - interval '3 days' as base`) as unknown as [{ base: Date }];
+    // Each write is moved to a known hour of one day, 3 days ago.
     const writeAt = async (hours: number, claims: any[]) => {
       await t.write(tsLayer, claims, { worker: tw });
       await t.owner`
