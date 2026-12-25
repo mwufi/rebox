@@ -8,6 +8,8 @@ export interface ServerEntry {
   url: string;
   name?: string;
   token?: string;
+  /** The public key the server proved when its token was first used (lib/trust.ts). */
+  pin?: string;
 }
 
 export const HOME = '@home';
@@ -67,10 +69,19 @@ export function saveServer(entry: ServerEntry): ServerEntry[] {
   const clean: ServerEntry = { key: entry.key, url: entry.key === HOME ? '' : entry.url };
   if (entry.name) clean.name = entry.name;
   if (entry.token) clean.token = entry.token;
+  if (entry.token && entry.pin) clean.pin = entry.pin;
   if (i >= 0) list[i] = clean;
   else list.push(clean);
   writeServers(list);
   return list;
+}
+
+export function pinServer(key: string, pin: string) {
+  const list = readServers();
+  const entry = list.find((e) => e.key === key);
+  if (!entry?.token) return;
+  entry.pin = pin;
+  writeServers(list);
 }
 
 export function removeServer(key: string): ServerEntry[] {

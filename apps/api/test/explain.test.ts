@@ -16,7 +16,7 @@ const captured: { query: string; params: unknown[] }[] = [];
 const db = createDb(inject('appUrl'), { max: 2, onQuery: (query, params) => captured.push({ query, params }) });
 const vocab = createVocabCache(db);
 const app = createApp({
-  config: { databaseUrl: '', port: 0, ingestToken: null, adminToken: null, env: 'prod', name: 'Rebox', description: null, access: 'public' },
+  config: { databaseUrl: '', port: 0, ingestToken: null, adminToken: null, env: 'prod', name: 'Rebox', description: null, access: 'public', origins: [] },
   db, vocab, writer: createWriter(db, vocab), log: () => {},
 });
 afterAll(() => db.close());

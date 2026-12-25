@@ -165,7 +165,7 @@ export function ServerSwitcher() {
     };
   }, [open]);
 
-  const label = card?.name ?? server.name ?? hostLabel(server, homeHost());
+  const label = (session.problem === 'changed' ? undefined : card?.name) ?? server.name ?? hostLabel(server, homeHost());
   const signedIn = card && card.you.role !== 'anonymous';
 
   return (
@@ -183,7 +183,7 @@ export function ServerSwitcher() {
               return (
                 <li key={s.key} aria-current={current ? 'true' : undefined}>
                   <a href={serverHref(s.key)}>
-                    <span className="server-name">{(current ? card?.name : undefined) ?? s.name ?? hostLabel(s, homeHost())}</span>
+                    <span className="server-name">{(current && session.problem !== 'changed' ? card?.name : undefined) ?? s.name ?? hostLabel(s, homeHost())}</span>
                     <span className="server-host">{hostLabel(s, homeHost())}</span>
                   </a>
                   {s.token && <span className="server-tag">signed in</span>}
@@ -231,14 +231,28 @@ export function ServerSwitcher() {
 export function ServerGate() {
   const session = useSession();
   const { server, card, problem } = session;
-  const name = card?.name ?? server.name ?? hostLabel(server, homeHost());
+  const host = hostLabel(server, homeHost());
+  const name = (problem === 'changed' ? undefined : card?.name) ?? server.name ?? host;
   return (
     <div className="wrap server-gate">
-      <span className="eyebrow">{hostLabel(server, homeHost())}</span>
+      <span className="eyebrow">{host}</span>
       {problem === 'unreachable' ? (
         <>
           <h1 className="page-title">No answer from {name}</h1>
           <p className="lede">The server did not answer, or it does not let this page read it. Check the address, or pick another server from the menu at the top.</p>
+        </>
+      ) : problem === 'changed' ? (
+        <>
+          <h1 className="page-title">This address no longer proves it is {name}</h1>
+          <p className="lede">
+            Your token was not sent. Whoever answers at {host} now does not hold the key {name} had when you signed in. The server may have moved or been rebuilt, or the address may
+            belong to someone else.
+          </p>
+          <p className="lede">Sign in again only if whoever runs {name} told you about the change. Otherwise forget the token and browse it as a visitor.</p>
+          <TokenForm server={server} label={`Token for ${name}`} onDone={session.signIn} />
+          <button type="button" className="btn ghost sm" style={{ marginTop: 14 }} onClick={session.signOut}>
+            Forget the saved token
+          </button>
         </>
       ) : (
         <>

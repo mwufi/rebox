@@ -260,6 +260,9 @@ export interface ClientOptions {
 /** GET /v0/server (CONTRACTS §15). */
 export interface ServerCard {
   rebox: string;
+  /** The server's permanent id and public key; absent on a server from before identities. */
+  id?: string;
+  key?: string;
   name: string;
   description: string | null;
   access: 'public' | 'private';

@@ -202,6 +202,7 @@ Every decision writes `resolution_log`. Batch-local cache so one batch resolves 
 | `REBOX_NAME` | api | `Rebox` (the name on the server card, §15) |
 | `REBOX_DESCRIPTION` | api | one line saying what this graph holds (optional) |
 | `REBOX_ACCESS` | api | `public` (default) \| `private` (every read needs a token, §2) |
+| `REBOX_ORIGINS` | api | comma-separated addresses this server answers at, e.g. `https://graph.example.org` (default `http://localhost:<PORT>`); needed for explorers to pin it (§15) |
 | `USER_AGENT` | worker | `rebox-bot/0.1 (+https://rebox.example)` |
 | `GITHUB_TOKEN` | worker (optional) | enables live GitHub connector |
 | `X_BEARER_TOKEN` | worker (optional) | enables live X connectors |
@@ -269,12 +270,15 @@ A Rebox server holds one graph with its own vocabulary. An explorer served from 
 
 | Method + path | Returns |
 | --- | --- |
-| `GET /v0/server` | `{"rebox": "v0", "name", "description", "access": "public"\|"private", "kinds": [kind], "you": {"role", "can_read"}}` |
+| `GET /v0/server` | `{"rebox": "v0", "id", "key", "name", "description", "access": "public"\|"private", "kinds": [kind], "you": {"role", "can_read"}}` |
+| `GET /v0/server/proof?nonce=<32 hex>&origin=<address>` | `{"id", "key", "origin", "signature"}`; 409 when `origin` is not one of `REBOX_ORIGINS` |
 
-- `GET /v0/server` and `/health` answer without a token on every server, so an explorer can tell a private server from a missing one. A token that is not valid is still a 401.
+- `GET /v0/server`, `/v0/server/proof` and `/health` answer without a token on every server, so an explorer can tell a private server from a missing one. A token that is not valid is still a 401.
 - `kinds` is every entity kind the vocabulary mentions, and empty for a caller who cannot read. `you.role` is `anonymous`, `ingest`, `admin`, `worker` or `user`. For `user`, `you` also carries `id`, `name`, `layers` (the layers only this account sees) and `local_ids` (§16).
 - CORS: `/v0/*` answers any origin for every method. Callers authenticate with a `Bearer` token and never a cookie, so a page on another origin can do nothing a script outside a browser cannot. `/internal/*` sends no CORS headers.
-- The explorer browses the server that served it at `/` and any other server under `/s/<host[:port]>/…`, with the same pages, so a link carries its server. It reaches other servers over https (plain http only for `localhost`). The list of servers and one account token per server live in the browser's `localStorage`; a token is sent only to the server it was entered for. Kind colours and the home page's examples come from that server's card and predicates.
+- The explorer browses the server that served it at `/` and any other server under `/s/<host[:port]>/…`, with the same pages, so a link carries its server. It reaches other servers over https (plain http only for `localhost`). The list of servers and one account token per server live in the browser's `localStorage`; a token is sent only to the server it was entered for (identity, below). Kind colours and the home page's examples come from that server's card and predicates.
+- Identity (migration 0010): a server makes one ECDSA P-256 key pair on first use and keeps it in its database, so the identity moves with the data and a server rebuilt from scratch is a new one. `key` is the public key (SPKI DER, base64url) and `id` is `rbxs_` + the first 20 hex of its sha256. The proof's `signature` (r‖s, base64url) is over the text `rebox-proof-v1\n<nonce>\n<origin>`, and the server signs only for the addresses in `REBOX_ORIGINS`, so a proof cannot be passed along from another address.
+- The explorer asks for a proof before it sends a saved token to any server other than the one that served it. The first valid proof pins that key next to the token. After that the token goes out only when whoever answers at the address proves the same key; otherwise nothing is sent and the page says the address no longer proves it is that server. Signing in again pins the new key. A server that gives no proof and was never pinned (one from before identities, or one whose `REBOX_ORIGINS` does not list its address) is treated as before.
 
 ## 16. Accounts and personal layers (migration 0009)
 

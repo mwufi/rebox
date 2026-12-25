@@ -7,6 +7,7 @@ import { createClient, type Client, type MyClaim, type ServerCard } from '../api
 import { useApi } from './hooks';
 import { HOME, parseServerUrl, type ServerEntry } from './servers';
 import { useSession } from './session';
+import { checkServer } from './trust';
 
 /** A server the person is signed in to with an account, where lists can be kept. */
 export interface Shelf {
@@ -49,12 +50,12 @@ const shelfOf = (server: ServerEntry, client: Client, card: ServerCard): Shelf |
     ? { server, client, name: card.name, layer: `user/${card.you.id}/lists`, idPrefix: `local:list:${card.you.local_ids}` }
     : null;
 
-/** Every server with a saved token that answers as an account. */
+/** Every server with a saved token that answers as an account; a server that no longer proves its key is not sent the token. */
 export async function openShelves(servers: ServerEntry[], current: { key: string; client: Client; card?: ServerCard }): Promise<Shelf[]> {
   const found = await Promise.all(
     servers.map(async (server) => {
       if (server.key === current.key) return current.card ? shelfOf(server, current.client, current.card) : null;
-      if (!server.token) return null;
+      if (!server.token || (await checkServer(server)) === 'changed') return null;
       const client = createClient({ base: server.url, token: server.token });
       try {
         return shelfOf(server, client, await client.server());

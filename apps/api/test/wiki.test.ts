@@ -45,7 +45,7 @@ function wikiApp(opts: { public?: boolean; max?: number; model?: WikiModel | nul
   const vocab = createVocabCache(db);
   const model = opts.model === undefined ? fakeModel() : opts.model;
   const app = createApp({
-    config: { databaseUrl: '', port: 0, ingestToken: INGEST, adminToken: ADMIN, env: 'dev', name: 'Rebox', description: null, access: 'public' },
+    config: { databaseUrl: '', port: 0, ingestToken: INGEST, adminToken: ADMIN, env: 'dev', name: 'Rebox', description: null, access: 'public', origins: [] },
     db,
     vocab,
     writer: createWriter(db, vocab),
