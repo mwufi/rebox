@@ -26,6 +26,8 @@ const everyone = [...CALLERS];
 const signedIn: Caller[] = ['member', 'editor', 'steward', 'owner'];
 const team: Caller[] = ['editor', 'steward', 'owner'];
 const stewards: Caller[] = ['steward', 'owner', 'admin'];
+/** Stewards of the Team space: the admin token is not a person, so it is not in it. */
+const leads: Caller[] = ['steward', 'owner'];
 const owners: Caller[] = ['owner', 'admin'];
 
 interface Walk {
@@ -103,6 +105,41 @@ const ROUTES: Walk[] = [
   { route: 'POST /v0/admin/users', allowed: owners },
   { route: 'PATCH /v0/admin/users/:id', allowed: owners, path: '/v0/admin/users/none' },
   { route: 'POST /v0/admin/users/:id/token', allowed: owners, path: '/v0/admin/users/NONE/token' },
+  { route: 'GET /v0/crm/:space', allowed: team },
+  { route: 'PATCH /v0/crm/:space', allowed: leads },
+  { route: 'POST /v0/crm/:space/templates', allowed: leads },
+  { route: 'POST /v0/crm/:space/fields', allowed: leads },
+  { route: 'PATCH /v0/crm/:space/fields/:id', allowed: leads },
+  { route: 'DELETE /v0/crm/:space/fields/:id', allowed: leads },
+  { route: 'POST /v0/crm/:space/pipelines', allowed: leads },
+  { route: 'PATCH /v0/crm/:space/pipelines/:id', allowed: leads },
+  { route: 'DELETE /v0/crm/:space/pipelines/:id', allowed: leads },
+  { route: 'GET /v0/crm/:space/pipelines/:id/cards', allowed: team },
+  { route: 'POST /v0/crm/:space/pipelines/:id/cards', allowed: team },
+  { route: 'PATCH /v0/crm/:space/cards', allowed: team },
+  { route: 'POST /v0/crm/:space/cards/remove', allowed: team },
+  { route: 'POST /v0/crm/:space/entries', allowed: team },
+  { route: 'POST /v0/crm/:space/entries/remove', allowed: team },
+  { route: 'GET /v0/crm/:space/entries/:id', allowed: team },
+  { route: 'PATCH /v0/crm/:space/entries/:id', allowed: team },
+  { route: 'PUT /v0/crm/:space/entries/:id/tie', allowed: team },
+  { route: 'GET /v0/crm/:space/notes', allowed: team },
+  { route: 'POST /v0/crm/:space/notes', allowed: team },
+  { route: 'PATCH /v0/crm/:space/notes/:id', allowed: team },
+  { route: 'DELETE /v0/crm/:space/notes/:id', allowed: team },
+  { route: 'GET /v0/crm/:space/tasks', allowed: team },
+  { route: 'POST /v0/crm/:space/tasks', allowed: team },
+  { route: 'PATCH /v0/crm/:space/tasks/:id', allowed: team },
+  { route: 'DELETE /v0/crm/:space/tasks/:id', allowed: team },
+  { route: 'GET /v0/crm/:space/activity', allowed: team },
+  { route: 'GET /v0/crm/:space/imports', allowed: team },
+  { route: 'POST /v0/crm/:space/imports', allowed: team },
+  { route: 'POST /v0/crm/:space/imports/preview', allowed: team },
+  { route: 'POST /v0/crm/:space/imports/:id/rows', allowed: team },
+  { route: 'POST /v0/crm/:space/imports/:id/finish', allowed: team },
+  { route: 'POST /v0/crm/:space/imports/:id/undo', allowed: team },
+  { route: 'GET /v0/crm/:space/export.csv', allowed: team, path: '/v0/crm/team/export.csv?kind=person' },
+  { route: 'GET /v0/crm/:space/export.json', allowed: team },
   { route: 'POST /internal/claims', allowed: ['ingest', 'bot'] },
   { route: 'POST /internal/runs', allowed: ['ingest', 'bot'] },
   { route: 'PATCH /internal/runs/:id', allowed: ['ingest', 'bot'], path: '/internal/runs/0' },
@@ -117,12 +154,15 @@ const OPEN = [
   ...ROUTES.map((w) => w.route).filter((r) => /^\w+ (\/v0)?\/auth\/(?!sign-out)/.test(r)),
 ];
 
-function call(app: typeof t, w: Walk, caller: Caller) {
+/** A real id for each CRM route that reads by id. */
+const crmIds: Record<string, string> = {};
+
+function call(app: typeof t, w: Walk, caller: Caller, space = 'team') {
   const [method, path] = w.route.split(' ') as [string, string];
-  const url = w.path ?? path;
+  const url = (w.path ?? path).replace(':space', space).replace(':id', (method === 'GET' && crmIds[path.split('/')[4] ?? '']) || 'a'.repeat(16));
   if (method === 'GET') return app.get(url, headers[caller]);
   if (method === 'DELETE') return app.del(url, headers[caller]);
-  return (method === 'PATCH' ? app.patch : app.post)(url, w.body ?? { nonsense: true }, headers[caller]);
+  return { PATCH: app.patch, PUT: app.put, POST: app.post }[method]!(url, w.body ?? { nonsense: true }, headers[caller]);
 }
 
 beforeAll(async () => {
@@ -153,6 +193,26 @@ beforeAll(async () => {
   expect(teamWrite.body).toEqual({ written: 4, minted: 1 });
   const own = await t.post('/v0/me/claims', { layer: `user/walk_owner_${tag}/notes`, claims: [claim({ id: person }, 'headline', OWN_WORD)] }, headers.owner);
   expect(own.body).toEqual({ written: 1, minted: 0 });
+
+  for (const [space, word, who] of [['me', OWN_WORD, headers.owner], ['team', TEAM_WORD, headers.steward]] as const) {
+    const at = `/v0/crm/${space}`;
+    const field = await t.post(`${at}/fields`, { kind: 'person', name: `f ${word}`, type: 'text' }, who);
+    const pipeline = await t.post(`${at}/pipelines`, { kind: 'person', name: `p ${word}` }, who);
+    const done = [
+      field,
+      pipeline,
+      await t.patch(`${at}/entries/${person}`, { values: { [field.body.id]: word } }, who),
+      await t.post(`${at}/entries`, { kind: 'person', name: `e ${word}` }, who),
+      await t.post(`${at}/pipelines/${pipeline.body.id}/cards`, { entity: person, title: word }, who),
+      await t.post(`${at}/notes`, { type: 'call', body: word, entries: [person] }, who),
+      await t.post(`${at}/tasks`, { title: word, entries: [person] }, who),
+      await t.put(`${at}/entries/${person}/tie`, { strength: 2, context: word }, who),
+      await t.post(`${at}/imports`, { kind: 'person', filename: word, mapping: [{ to: 'name' }] }, who),
+    ];
+    expect(done.filter((r) => r.status >= 300)).toEqual([]);
+    crmIds.pipelines = pipeline.body.id;
+  }
+  crmIds.entries = person;
 });
 
 describe('every route, every caller', () => {
@@ -175,7 +235,7 @@ describe('every route, every caller', () => {
     const seen = { [TEAM_WORD]: new Set<Caller>(), [OWN_WORD]: new Set<Caller>(), [firm]: new Set<Caller>() };
     for (const w of ROUTES.filter((r) => r.route.startsWith('GET ') || r.route === 'POST /v0/query')) {
       for (const caller of CALLERS) {
-        const text = JSON.stringify((await call(t, w, caller)).body);
+        const text = JSON.stringify([(await call(t, w, caller)).body, (await call(t, w, caller, 'me')).body]);
         for (const word of Object.keys(seen)) if (text.includes(word)) seen[word]!.add(caller);
       }
     }

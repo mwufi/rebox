@@ -1,0 +1,55 @@
+/** Who may use which CRM space (CONTRACTS §21). A space is one layer: Team, or the caller's own. */
+import { can, forbidden, localIdPrefix, readView, requireCan, requireRole, TEAM_ID_PREFIX, type Principal } from '../auth.js';
+import type { Db, View } from '../db.js';
+import { notFound } from '../errors.js';
+import type { AccountActor } from '../writer.js';
+
+export type SpaceId = 'team' | 'me';
+
+export interface Space {
+  id: SpaceId;
+  layer: string;
+  /** The signed-in account doing the work. */
+  account: string;
+  /** May change fields and pipelines, and other people's notes and imports. */
+  canManage: boolean;
+  view: View;
+  /** What every id created in this space starts with, after `local:<kind>:`. */
+  idPrefix: string;
+  actor: AccountActor;
+}
+
+export interface Person {
+  id: string;
+  name: string | null;
+  avatar: string | null;
+}
+
+export const TEAM_LAYER = 'firm/crm';
+export const ownLayer = (account: string) => `user/${account}/crm`;
+
+export async function openSpace(db: Db, p: Principal, id: string): Promise<Space> {
+  if (id !== 'team' && id !== 'me') throw notFound('no such space');
+  const team = id === 'team';
+  if (team) requireCan(p, 'team');
+  requireRole(p, 'user');
+  const account = p.viewer!;
+  const layer = team ? TEAM_LAYER : ownLayer(account);
+  // Working in Team, a person's own layers are out of sight: otherwise a private entry of theirs could
+  // be found by its domain and end up, name and all, in rows the whole team reads.
+  const readable = (await readView(db, p)).visible.filter((l) => !team || l.startsWith('public/') || l.startsWith('firm/'));
+  const visible = [...new Set([...readable, layer])];
+  return {
+    id,
+    layer,
+    account,
+    canManage: !team || can(p, 'closed').review,
+    view: { visible, writable: [layer] },
+    idPrefix: team ? TEAM_ID_PREFIX : localIdPrefix(account),
+    actor: { kind: 'user', userId: account, team, visible },
+  };
+}
+
+export function requireManage(s: Space): void {
+  if (!s.canManage) throw forbidden('only a steward may do this');
+}
