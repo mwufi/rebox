@@ -1,8 +1,8 @@
 /** Entries by their pictures: covers, logos, faces. */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { avatarOf, displayName } from '../lib/format';
-import type { DataRow } from '../ui';
+import { isBlank, type DataRow } from '../ui';
 
 export function Gallery({ label, rows, subtitle, hasMore, loading, onLoadMore, hrefOf }: { label: string; rows: DataRow[]; subtitle: (row: DataRow) => string; hasMore: boolean; loading: boolean; onLoadMore: () => void; hrefOf: (row: DataRow) => string }) {
   const [tall, setTall] = useState(false);
@@ -43,11 +43,17 @@ export function Gallery({ label, rows, subtitle, hasMore, loading, onLoadMore, h
 
 function Picture({ row, onSize }: { row: DataRow; onSize: (tall: boolean) => void }) {
   const [broken, setBroken] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const src = avatarOf(row.entity);
+  const shown = (e: SyntheticEvent<HTMLImageElement>) => {
+    if (isBlank(e.currentTarget)) return setBroken(true);
+    setLoaded(true);
+    onSize(e.currentTarget.naturalHeight > e.currentTarget.naturalWidth * 1.25);
+  };
   return (
     <span className="gallery-pic">
-      <span aria-hidden="true">{displayName(row.entity)}</span>
-      {src && !broken && <img src={src} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBroken(true)} onLoad={(e) => onSize(e.currentTarget.naturalHeight > e.currentTarget.naturalWidth * 1.25)} />}
+      <span hidden={loaded} aria-hidden="true">{displayName(row.entity)}</span>
+      {src && !broken && <img src={src} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBroken(true)} onLoad={shown} />}
     </span>
   );
 }

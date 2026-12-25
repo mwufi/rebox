@@ -109,7 +109,7 @@ export function WorkersPage() {
     const byId = new Map((r.data ?? []).map((w) => [w.id, w]));
     return [
       { id: 'does', label: 'What it does', type: 'text', width: 140 },
-      { id: 'day', label: 'Facts today', type: 'number', width: 120 },
+      { id: 'day', label: 'Written today', type: 'number', width: 140 },
       {
         id: 'hours',
         label: `Last ${HOURS} hours`,
@@ -121,7 +121,7 @@ export function WorkersPage() {
           return <Sparkline values={values} label={`${count(values.reduce((a, b) => a + b, 0))} facts in the last ${HOURS} hours`} />;
         },
       },
-      { id: 'total', label: 'Facts in all', type: 'number', width: 120 },
+      { id: 'total', label: 'Facts now', type: 'number', width: 120 },
       { id: 'trust', label: 'Trust', type: 'number', width: 130, render: (row) => <Trust value={row.values.trust as number} /> },
       {
         id: 'run',

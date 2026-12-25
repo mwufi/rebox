@@ -187,6 +187,13 @@ describe('DataTable', () => {
     expect(onSortChange).toHaveBeenCalledWith({ id: 'stage', order: 'asc' });
   });
 
+  it('says a thing once on a phone when two fields hold it', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+    const text = (id: string) => ({ id, label: id, type: 'text' as const, width: 100 });
+    show({ columns: [text('founded'), text('worked'), text('city')], rows: [{ ...rows[0]!, values: { founded: 'Zepto', worked: 'Zepto', city: 'Mumbai' } }], sort: null });
+    expect(screen.getByText('Zepto · Mumbai')).toBeTruthy();
+  });
+
   it('draws only the rows near the view', () => {
     show({ rows: Array.from({ length: 5000 }, (_, i) => ({ ...rows[0]!, id: `r${i}` })) });
     expect(screen.getAllByRole('row').length).toBeLessThan(80);

@@ -526,7 +526,7 @@ function RowList({ label, rows, columns, nameLabel = 'Name', sort, onSortChange,
                 <span className="muted small">
                   {lines
                     .map((c) => cellPhrase(c, valueOf(row, c)))
-                    .filter(Boolean)
+                    .filter((text, i, all) => text && all.indexOf(text) === i)
                     .slice(0, 2)
                     .join(' · ')}
                 </span>

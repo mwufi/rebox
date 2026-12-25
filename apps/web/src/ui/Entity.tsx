@@ -5,6 +5,9 @@ import { avatarOf, displayName, initials } from '../lib/format';
 
 type Pictured = Pick<EntityRef, 'id' | 'kind' | 'name'> & { avatar?: string | null; facts?: { predicate: string; value: unknown }[] };
 
+/** Some hosts answer with a single empty pixel when they have no picture. */
+export const isBlank = (img: HTMLImageElement) => img.naturalWidth === 1 && img.naturalHeight === 1;
+
 /** An entry's picture, or its initials until one loads. A cover keeps its own shape. */
 export function Avatar({ entity, size = 24, className }: { entity: Pictured; size?: number; className?: string }) {
   const src = avatarOf(entity);
@@ -25,7 +28,7 @@ export function Avatar({ entity, size = 24, className }: { entity: Pictured; siz
             setBroken(true);
             setShape(null);
           }}
-          onLoad={(e) => setShape(e.currentTarget.naturalHeight > e.currentTarget.naturalWidth * 1.25 ? 'tall' : 'square')}
+          onLoad={(e) => (isBlank(e.currentTarget) ? setBroken(true) : setShape(e.currentTarget.naturalHeight > e.currentTarget.naturalWidth * 1.25 ? 'tall' : 'square'))}
         />
       )}
     </span>
