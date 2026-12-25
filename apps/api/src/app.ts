@@ -15,7 +15,7 @@ import { accountRoutes } from './routes/accounts.js';
 import { adminRoutes } from './routes/admin.js';
 import { internalRoutes } from './routes/internal.js';
 import { readRoutes } from './routes/read.js';
-import { SERVER_PATH, serverRoutes } from './routes/server.js';
+import { PROOF_PATH, SERVER_PATH, serverRoutes } from './routes/server.js';
 import { timelineRoutes } from './routes/timeline.js';
 import { vocabularyRoutes } from './routes/vocabulary.js';
 import { wikiRoutes } from './routes/wiki.js';
@@ -71,7 +71,7 @@ export function createApp(deps: Deps) {
         deps.db,
       );
       c.set('principal', principal);
-      const open = c.req.path === '/health' || c.req.path === SERVER_PATH;
+      const open = c.req.path === '/health' || c.req.path === SERVER_PATH || c.req.path === PROOF_PATH;
       if (deps.config.access === 'private' && principal.role === 'anonymous' && !open) throw unauthorized();
     }
     await next();

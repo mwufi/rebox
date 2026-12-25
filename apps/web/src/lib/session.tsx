@@ -3,14 +3,18 @@ import { ApiError, createClient, type Client, type ServerCard } from '../api';
 import { ApiContext } from './hooks';
 import { kindLooks, lookOf, type Look } from './kinds';
 import { HOME, entryFor, readServers, removeServer, saveServer, serverHref, type ServerEntry } from './servers';
+import { checkServer, type Trust } from './trust';
 
 export interface Session {
   /** The server this page is browsing. */
   server: ServerEntry;
   servers: ServerEntry[];
   card: ServerCard | undefined;
-  /** 'private' = the server wants a token, 'denied' = it refused ours, 'unreachable' = no answer. */
-  problem: 'private' | 'denied' | 'unreachable' | null;
+  /**
+   * 'private' = the server wants a token, 'denied' = it refused ours, 'unreachable' = no answer,
+   * 'changed' = the address no longer proves the key pinned at sign-in, so the token was not sent.
+   */
+  problem: 'private' | 'denied' | 'unreachable' | 'changed' | null;
   loading: boolean;
   signIn(token: string): void;
   signOut(): void;
@@ -68,15 +72,32 @@ export function ServerProvider({
 }) {
   const [servers, setServers] = useState(readServers);
   const server = useMemo(() => entryFor(serverKey, servers), [serverKey, servers]);
-  const client = useMemo(() => given ?? createClient({ base: server.url, token: server.token }), [given, server.url, server.token]);
+  const guarded = !given && server.key !== HOME && !!server.token;
+  const [trust, setTrust] = useState<Trust | null>(guarded ? null : 'ok');
+  useEffect(() => {
+    if (!guarded) return setTrust('ok');
+    let live = true;
+    setTrust(null);
+    void checkServer(server).then((t) => live && setTrust(t));
+    return () => {
+      live = false;
+    };
+  }, [guarded, server.key, server.url, server.token]);
+  const sendToken = trust === 'ok' || trust === 'unverified';
+  const client = useMemo(
+    () => given ?? createClient({ base: server.url, token: sendToken ? server.token : undefined }),
+    [given, server.url, server.token, sendToken],
+  );
   const [state, setState] = useState<{ card?: ServerCard; problem: Session['problem']; loading: boolean }>({ problem: null, loading: true });
 
   useEffect(() => {
+    if (trust === null) return;
     const ctl = new AbortController();
     setState({ problem: null, loading: true });
     client
       .server({ signal: ctl.signal })
       .then((card) => {
+        if (trust === 'changed') return setState({ card, problem: 'changed', loading: false });
         setState({ card, problem: card.you.can_read ? null : 'private', loading: false });
         const known = readServers().find((e) => e.key === serverKey);
         if (!known || known.name !== card.name) setServers(saveServer({ ...entryFor(serverKey), name: card.name }));
@@ -85,10 +106,11 @@ export function ServerProvider({
         if (ctl.signal.aborted) return;
         // A home server from before the server card existed still browses fine.
         if (serverKey === HOME && err instanceof ApiError && err.status === 404) setState({ problem: null, loading: false });
+        else if (trust === 'changed' && err instanceof ApiError) setState({ problem: 'changed', loading: false });
         else setState({ problem: err instanceof ApiError && err.status === 401 ? 'denied' : 'unreachable', loading: false });
       });
     return () => ctl.abort();
-  }, [client, serverKey]);
+  }, [client, serverKey, trust]);
 
   const session = useMemo<Session>(
     () => ({
@@ -98,7 +120,7 @@ export function ServerProvider({
       problem: state.problem,
       loading: state.loading,
       signIn(token) {
-        saveServer({ ...server, token: token.trim() });
+        saveServer({ ...server, token: token.trim(), pin: undefined });
         window.location.reload();
       },
       signOut() {
@@ -119,7 +141,7 @@ export function ServerProvider({
 
   return (
     <SessionContext.Provider value={session}>
-      <ApiContext.Provider value={client}>{children}</ApiContext.Provider>
+      <ApiContext.Provider value={client}>{trust === null ? null : children}</ApiContext.Provider>
     </SessionContext.Provider>
   );
 }
