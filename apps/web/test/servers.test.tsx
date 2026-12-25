@@ -267,11 +267,12 @@ describe('home', () => {
 });
 
 describe('search', () => {
-  it('opens with a key, looks in every graph, and opens a result with Enter', async () => {
+  it('opens with a key, looks in the other graphs only when asked, and opens a result with Enter', async () => {
     const assign = vi.fn();
     vi.stubGlobal('location', { ...window.location, origin: 'http://localhost:3000', host: 'localhost:3000', assign });
     saveServer({ key: 'books.example.com', url: 'https://books.example.com', name: 'Reading Room' });
-    vi.stubGlobal('fetch', mockFetch({ 'GET /v0/search*': () => [{ id: 'rbx:author:ada', kind: 'author', name: 'Ada Leverson', score: 1 }] }).fetch);
+    const books = mockFetch({ 'GET /v0/search*': () => [{ id: 'rbx:author:ada', kind: 'author', name: 'Ada Leverson', score: 1 }] });
+    vi.stubGlobal('fetch', books.fetch);
     renderWith(SF, <Layout />, HOME, {
       'GET /v0/stats': () => ({ entities: { company: 2 }, claims: 1, layers: [], last_seq: 0 }),
       'GET /v0/search*': () => [
@@ -282,11 +283,14 @@ describe('search', () => {
     await screen.findByRole('button', { name: 'SF Startups' });
     await userEvent.keyboard('/');
     await userEvent.type(await screen.findByRole('combobox', { name: 'Search' }), 'ada');
+    const here = within(await screen.findByRole('group', { name: 'SF Startups' })).getAllByRole('option');
+    expect(books.calls.filter((c) => c.url.includes('/v0/search'))).toEqual([]);
+    await userEvent.click(screen.getByRole('option', { name: 'Search 1 other graph' }));
     const there = within(await screen.findByRole('group', { name: 'Reading Room' })).getByRole('option');
-    const here = within(screen.getByRole('group', { name: 'SF Startups' })).getAllByRole('option');
+    screen.getByRole('combobox', { name: 'Search' }).focus();
     expect(here.map((o) => o.querySelector('.menu-label')!.textContent)).toEqual(['Ada', 'Nada']);
     expect(there.textContent).toContain('Ada Leverson');
-    await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+    await userEvent.keyboard('{Enter}');
     expect(assign).toHaveBeenCalledWith('/s/books.example.com/e/rbx%3Aauthor%3Aada');
   });
 });

@@ -4,7 +4,7 @@
  */
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, EyeOff, ListFilter, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useHref, useNavigate } from 'react-router-dom';
 import { displayName } from '../../lib/format';
 import { usePhone } from '../../lib/useMedia';
 import { Avatar } from '../Entity';
@@ -47,6 +47,8 @@ export interface DataTableProps {
   onResize?: (columnId: string, width: number) => void;
   /** Where a row's name leads. */
   hrefOf?: (row: DataRow) => string;
+  /** The full address of a row that lives on another graph, whose pages this one cannot show. */
+  awayOf?: (row: DataRow) => string | undefined;
   /** Opens the row without leaving the page, such as in a side panel. */
   onOpen?: (row: DataRow) => void;
   /** Saves one cell. The new value shows at once; a rejection puts the old one back and says why. */
@@ -108,20 +110,28 @@ interface Values {
   valueOf: (row: DataRow, column: DataColumn) => unknown;
 }
 
-function useOpen({ onOpen, hrefOf }: Pick<DataTableProps, 'onOpen' | 'hrefOf'>) {
+type Leads = Pick<DataTableProps, 'onOpen' | 'hrefOf' | 'awayOf'>;
+
+function useOpen({ onOpen, hrefOf, awayOf }: Leads) {
   const navigate = useNavigate();
-  return (row: DataRow) => (onOpen ? onOpen(row) : hrefOf && navigate(hrefOf(row)));
+  return (row: DataRow) => {
+    const away = awayOf?.(row);
+    if (onOpen) onOpen(row);
+    else if (away) window.location.assign(away);
+    else if (hrefOf) navigate(hrefOf(row));
+  };
 }
 
-function NameLink({ row, hrefOf, onOpen, tabIndex, children }: Pick<DataTableProps, 'hrefOf' | 'onOpen'> & { row: DataRow; tabIndex?: number; children: ReactNode }) {
-  const open = useOpen({ onOpen, hrefOf });
+function NameLink({ row, hrefOf, awayOf, onOpen, tabIndex, children }: Leads & { row: DataRow; tabIndex?: number; children: ReactNode }) {
+  const open = useOpen({ onOpen, hrefOf, awayOf });
+  const here = useHref(hrefOf?.(row) ?? '#');
   const onClick = (e: MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
     e.preventDefault();
     open(row);
   };
   return (
-    <a href={hrefOf?.(row) ?? '#'} className="row-link" tabIndex={tabIndex} onClick={onClick}>
+    <a href={awayOf?.(row) ?? here} className="row-link" tabIndex={tabIndex} onClick={onClick}>
       {children}
     </a>
   );
@@ -144,6 +154,7 @@ function Grid({
   onReorder,
   onResize,
   hrefOf,
+  awayOf,
   onOpen,
   onEdit,
   selected,
@@ -162,7 +173,7 @@ function Grid({
   const [drag, setDrag] = useState<{ id: string; width: number } | null>(null);
   const lastTick = useRef<number | null>(null);
   const withShift = useRef(false);
-  const open = useOpen({ onOpen, hrefOf });
+  const open = useOpen({ onOpen, hrefOf, awayOf });
 
   useLayoutEffect(() => {
     const el = box.current!;
@@ -378,7 +389,7 @@ function Grid({
                     </span>
                   )}
                   <Avatar entity={row.entity} size={22} />
-                  <NameLink row={row} hrefOf={hrefOf} onOpen={onOpen} tabIndex={-1}>
+                  <NameLink row={row} hrefOf={hrefOf} awayOf={awayOf} onOpen={onOpen} tabIndex={-1}>
                     {displayName(row.entity)}
                   </NameLink>
                 </div>
@@ -472,7 +483,7 @@ function SelectionBar({ selected, clear, actions }: { selected: ReadonlySet<stri
 }
 
 /** On a phone each row is a name, its first value, and what the list is ordered by. */
-function RowList({ label, rows, columns, nameLabel = 'Name', sort, onSortChange, hasMore, loading, onLoadMore, hrefOf, onOpen, valueOf }: DataTableProps & Values) {
+function RowList({ label, rows, columns, nameLabel = 'Name', sort, onSortChange, hasMore, loading, onLoadMore, hrefOf, awayOf, onOpen, valueOf }: DataTableProps & Values) {
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!hasMore || loading || typeof IntersectionObserver !== 'function') return;
@@ -508,7 +519,7 @@ function RowList({ label, rows, columns, nameLabel = 'Name', sort, onSortChange,
       <ul className="row-list" aria-label={label} aria-busy={loading}>
         {rows.map((row) => (
           <li key={row.id}>
-            <NameLink row={row} hrefOf={hrefOf} onOpen={onOpen}>
+            <NameLink row={row} hrefOf={hrefOf} awayOf={awayOf} onOpen={onOpen}>
               <Avatar entity={row.entity} size={36} />
               <span className="row-list-text">
                 <span>{displayName(row.entity)}</span>

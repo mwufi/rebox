@@ -343,120 +343,6 @@ a.elink:hover .elink-name {
 
 /* ── Search ─────────────────────────────────────────────────────────────── */
 
-.search-head {
-  padding: 36px 0 18px;
-}
-
-.search-bar {
-  display: flex;
-  gap: 8px;
-  margin-top: 16px;
-  flex-wrap: wrap;
-}
-
-.search-bar input {
-  flex: 1 1 280px;
-  height: 42px;
-  font-size: 19px;
-  padding: 0 14px;
-}
-
-.kind-tabs {
-  display: flex;
-  gap: 0;
-  flex-wrap: wrap;
-  border-bottom: 1px solid var(--rule);
-  margin-top: 18px;
-}
-
-.kind-tabs button {
-  border: 0;
-  background: none;
-  padding: 8px 12px;
-  font-size: 13px;
-  color: var(--ink-3);
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
-}
-
-.kind-tabs button[aria-pressed='true'] {
-  color: var(--ink);
-  border-bottom-color: var(--ink);
-}
-
-.kind-tabs .c {
-  font-family: var(--mono);
-  font-size: 10.5px;
-  color: var(--ink-4);
-}
-
-.results-group {
-  margin-top: 28px;
-}
-
-.result-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.result-list > li {
-  border-bottom: 1px solid var(--rule-2);
-}
-
-.result-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 14px;
-  align-items: baseline;
-  padding: 10px 12px 10px 10px;
-  border-left: 2px solid transparent;
-  min-height: 46px;
-  outline: none;
-}
-
-.result-row:hover,
-.result-row[data-active='true'] {
-  background: var(--card);
-  border-left-color: var(--accent);
-  color: inherit;
-}
-
-.result-row .id {
-  font-family: var(--mono);
-  font-size: 10.5px;
-  color: var(--ink-4);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 34ch;
-}
-
-@media (max-width: 520px) {
-  .result-row .id {
-    display: none;
-  }
-}
-
-.score-bar {
-  display: inline-block;
-  width: 44px;
-  height: 3px;
-  background: var(--rule-2);
-  vertical-align: middle;
-  margin-left: 8px;
-  position: relative;
-}
-
-.score-bar i {
-  position: absolute;
-  inset: 0 auto 0 0;
-  background: var(--ink-3);
-}
-
 .hint-line {
   display: flex;
   gap: 14px;
@@ -981,16 +867,6 @@ a.elink:hover .elink-name {
   }
 }
 
-.entity-title {
-  display: flex;
-  align-items: center;
-  gap: 14px 18px;
-  flex-wrap: wrap;
-}
-.entity-avatar {
-  box-shadow: 0 0 0 1px var(--rule), 0 0 0 4px var(--paper), 0 0 0 5px var(--rule-2);
-}
-
 .elink-name.is-handle,
 .entity-name.is-handle {
   font-family: var(--mono);
@@ -1020,105 +896,13 @@ a.elink:hover .elink-name {
   cursor: help;
   vertical-align: middle;
 }
-.entity-title .handle-hint {
-  height: 20px;
-  font-size: 10.5px;
-  margin-left: 0;
-}
-
 /* Graph: avatars inside nodes; the kind shape stays as the ring. */
-.g-avatar image {
-  pointer-events: none;
-}
-
 /* ── Your lists ─────────────────────────────────────────────────────────── */
 
 .lists-page .page-head {
   padding: clamp(28px, 5vw, 48px) 0 22px;
   display: grid;
   gap: 10px;
-}
-
-.list-new {
-  max-width: 520px;
-  margin-bottom: 8px;
-}
-
-.list-card {
-  margin-top: 34px;
-}
-
-.list-card header {
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-  flex-wrap: wrap;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--ink);
-}
-
-.list-card h2 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 460;
-  line-height: 1.15;
-}
-
-.list-meta {
-  flex: 1;
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--ink-3);
-}
-
-.list-confirm {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--ink-2);
-}
-
-.list-items {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.list-items li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 44px;
-  border-bottom: 1px solid var(--rule-2);
-}
-
-.list-items .elink {
-  flex: 0 1 auto;
-}
-
-.list-items .kind {
-  flex: none;
-}
-
-.list-note {
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
-  color: var(--ink-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.list-items .icon-btn {
-  margin-left: auto;
-}
-
-.list-empty {
-  margin: 14px 0 0;
-  font-size: 14px;
-  color: var(--ink-3);
 }
 
 .moved-notice {

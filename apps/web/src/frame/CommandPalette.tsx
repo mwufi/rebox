@@ -1,9 +1,9 @@
 import { Dialog as Base } from '@base-ui/react/dialog';
-import { ArrowRight, List, Search } from 'lucide-react';
+import { ArrowRight, Globe, List, Search } from 'lucide-react';
 import { useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { KindGlyph } from '../components/bits';
-import { displayName, kindLabel } from '../lib/format';
+import { displayName, kindLabel, plural } from '../lib/format';
 import { useGraphSearch } from '../lib/graphSearch';
 import { serverHref } from '../lib/servers';
 import { useSession } from '../lib/session';
@@ -44,7 +44,7 @@ function Results({ close }: { close: () => void }) {
   const navigate = useNavigate();
   const { server, servers } = useSession();
   const kinds = useKindCounts();
-  const { groups, loading } = useGraphSearch(q);
+  const { groups, loading, others, askOthers } = useGraphSearch(q);
   const listId = useId();
   const text = q.trim().toLowerCase();
 
@@ -72,8 +72,14 @@ function Results({ close }: { close: () => void }) {
       })),
     }));
     const all = text ? [{ entries: [{ key: 'all', icon: <ArrowRight size={16} />, label: `All results for “${q.trim()}”`, go: go(`/search?q=${encodeURIComponent(q.trim())}`) }] }] : [];
-    return [{ entries: pages }, ...found, ...(groups.length ? all : [])].filter((s) => s.entries.length);
-  }, [kinds, groups, text, q, server.key, servers.length, navigate, close]);
+    const wide = () => {
+      // The first result from elsewhere is the next one to open.
+      setActive(pages.length + found.reduce((n, g) => n + g.entries.length, 0));
+      askOthers();
+    };
+    const wider = others > 0 ? [{ entries: [{ key: 'others', icon: <Globe size={16} />, label: `Search ${plural(others, 'other graph')}`, go: wide }] }] : [];
+    return [{ entries: pages }, ...found, ...(groups.length ? all : []), ...wider].filter((s) => s.entries.length);
+  }, [kinds, groups, text, q, others, server.key, servers.length, navigate, close]);
 
   const flat = sections.flatMap((s) => s.entries);
   const at = Math.min(active, Math.max(0, flat.length - 1));
@@ -132,7 +138,7 @@ function Results({ close }: { close: () => void }) {
             })}
           </div>
         ))}
-        {flat.length === 0 && <p className="palette-none">{loading ? 'Searching…' : `Nothing called “${q.trim()}”`}</p>}
+        {flat.length - (others > 0 ? 1 : 0) === 0 && <p className="palette-none">{loading ? 'Searching…' : `Nothing called “${q.trim()}”`}</p>}
       </div>
     </>
   );
