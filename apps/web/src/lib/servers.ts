@@ -13,6 +13,8 @@ export interface ServerEntry {
   name?: string;
   /** From its card: whether it lets anyone read it. */
   access?: 'public' | 'private';
+  /** Also kept in the person's account on the home server (lib/follow.ts). */
+  synced?: boolean;
   token?: string;
   /** The public key the server proved when its token was first used (lib/trust.ts). */
   pin?: string;
@@ -77,6 +79,7 @@ export function saveServer(entry: ServerEntry): ServerEntry[] {
   if (entry.was?.length) clean.was = entry.was.filter((k) => k !== entry.key);
   if (entry.name) clean.name = entry.name;
   if (entry.access) clean.access = entry.access;
+  if (entry.synced) clean.synced = true;
   if (entry.token) clean.token = entry.token;
   if (entry.token && entry.pin) clean.pin = entry.pin;
   if (i >= 0) list[i] = clean;
