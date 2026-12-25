@@ -473,6 +473,7 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 | `POST /pipelines {"name", "kind", "stages?"}`, `PATCH /pipelines/:id {"name?", "stages?", "position?"}`, `DELETE /pipelines/:id` | `stages` is the whole list in order: `[{id?, name, color, type: open\|won\|lost}]`. Leaving out a stage that has cards is a 409 |
 | `GET /pipelines/:id/cards?owner&stage&after&limit` | `{pipeline, stages: [{id, count, total}], cards}`. `limit` is per stage (200); `stage` + `after` page through one |
 | `POST /pipelines/:id/cards {"entity", "stage?", "title?", "value?", "owner?", "values?"}` | one entity can have several cards on a pipeline: one per round |
+| `POST /pipelines/:id/cards/many {"entities", "stage?"}` | up to 500; a card for each one that has none there yet → `{added, already}` |
 | `PATCH /cards {"ids", "patch": {"stage?", "before?", "title?", "value?", "owner?", "values?"}}` | up to 500 cards of one pipeline. `before` is a card id, or null for last |
 | `POST /cards/remove {"ids"}` | |
 | `POST /entries {"entity"}` or `{"kind", "name?", "keys?": {"domain": "acme.com"}}`, plus `"owner?"`, `"values?"` | adds to the space → `{id, created, added}` (`created`: a new private entity) |
@@ -499,7 +500,7 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 **In `POST /v0/query`** (§6), so team knowledge and facts combine in one question. `space` is `team` unless given.
 
 - Filters: `{"crm": {"tracked": bool}}`, `{"crm": {"pipeline", "stages?", "not?"}}`, `{"crm": {"owner": id or null}}`, `{"crm": {"touched_since": date, "not?"}}`, `{"crm": {"field", one or more of "in": [..], "gte", "lte", "contains", "empty": bool}}`. "On the pipeline" is true if any card is.
-- Columns: `{"crm": "owner" | "last_touch" | "pipelines" | <field id>}`; the cell's key is `crm:<name>`. `sort` takes the same, with `order`.
+- Columns: `{"crm": "owner" | "last_touch" | "pipelines" | <field id>}`; the cell's key is `crm:<name>`. A field that holds an entry has it as `entity`. `sort` takes the same, with `order`.
 - A field or pipeline the caller cannot see is a 400, "no such field".
 
 ## 50. Starter templates (migration 0051)

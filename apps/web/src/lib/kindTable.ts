@@ -1,5 +1,5 @@
 /** A kind as a table: which fields it can show, which it shows first, and its rows from the query API. */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Cell, ColumnRef, EntityRef, Predicate, Query, QueryRow } from '../api';
 import type { CellType, DataColumn, DataRow, Records, TableSort } from '../ui';
 import { YEARLIKE, valueText } from './format';
@@ -8,12 +8,16 @@ import { useApi } from './hooks';
 import { stateToQuery, type Row } from './queryState';
 
 export interface Field {
-  /** The predicate, or `in:<predicate>` for links that point at the entry. */
+  /** The predicate, `in:<predicate>` for links that point at the entry, or `crm:<name>` for what a team keeps. */
   key: string;
   ref: ColumnRef;
-  predicate: Predicate;
+  /** Unset for what a team keeps (src/crm/table.tsx). */
+  predicate?: Predicate;
   label: string;
   type: CellType;
+  column?: Partial<DataColumn>;
+  /** The cell's value, where its type does not say how to read it. */
+  read?: (cell: Cell) => unknown;
 }
 
 export const MAX_FIELDS = 20;
@@ -42,6 +46,7 @@ export function fieldsFor(preds: Predicate[], kind: string): Field[] {
 
 /** Short words about the entry, then what it is tied to, then numbers, then addresses and ids. */
 function weight(f: Field): number {
+  if (!f.predicate) return 1;
   if (f.key === 'description' || f.key === 'headline') return 0;
   if (f.predicate.meta.identity) return f.key === 'domain' ? 5 : 7;
   if (f.type === 'record') return f.key.startsWith('in:') ? 3 : 2;
@@ -63,12 +68,13 @@ export function defaultKeys(fields: Field[], rows: QueryRow[], order: TableSort)
 
 /** Biggest first when the kind has a size to go by (not a year), else by name. */
 export function defaultSort(fields: Field[]): TableSort {
-  const size = fields.find((f) => f.type === 'number' && f.predicate.meta.filterable && !YEARLIKE.test(f.key));
+  const size = fields.find((f) => f.type === 'number' && f.predicate?.meta.filterable && !YEARLIKE.test(f.key));
   return size ? { id: size.key, order: 'desc' } : { id: 'name', order: 'asc' };
 }
 
 function cellValue(field: Field, cell: Cell | undefined): unknown {
   if (!cell?.items.length) return undefined;
+  if (field.read) return field.read(cell);
   if (field.type === 'record') {
     const items = cell.items.flatMap((i): EntityRef[] => (i.entity ? [i.entity] : []));
     return { items, more: cell.n ? cell.n - items.length : undefined } satisfies Records;
@@ -88,15 +94,16 @@ export const toColumn = (f: Field, width?: number): DataColumn => ({
   label: f.label,
   type: f.type,
   plain: YEARLIKE.test(f.key),
-  width: width ?? (f.key === 'description' || f.key === 'headline' ? 300 : f.type === 'record' ? 200 : f.type === 'number' ? 120 : 150),
+  ...f.column,
+  width: width ?? f.column?.width ?? (f.key === 'description' || f.key === 'headline' ? 300 : f.type === 'record' ? 200 : f.type === 'number' ? 120 : 150),
 });
 
 export function tableQuery(kind: string, filters: Row[], fields: Field[], sort: TableSort, preds: ReadonlyMap<string, Predicate>): Query {
-  const dir = sort.id.startsWith('in:') ? 'in' : 'out';
+  const by = fields.find((f) => f.key === sort.id)?.ref ?? { predicate: sort.id.replace(/^in:/, ''), dir: sort.id.startsWith('in:') ? 'in' : 'out' };
   return {
     ...stateToQuery({ find: kind, rows: filters }, preds, PAGE),
     columns: fields.slice(0, MAX_FIELDS).map((f) => f.ref),
-    sort: { predicate: sort.id.replace(/^in:/, ''), dir, order: sort.order },
+    sort: { ...('crm' in by ? by : { dir: 'out' as const, ...by }), order: sort.order },
   };
 }
 
@@ -110,7 +117,19 @@ export interface Rows {
 }
 
 const cached = new Map<string, { rows: QueryRow[]; next: string | null; count?: number }>();
+/** Rows read before a change may be wrong: the next visit asks again. */
 export const clearTableCache = () => cached.clear();
+const stale = { times: 0, listeners: new Set<() => void>() };
+/** The same, and what is on screen loads again now. */
+export function reloadTables() {
+  clearTableCache();
+  stale.times++;
+  stale.listeners.forEach((l) => l());
+}
+const onStale = (listener: () => void) => {
+  stale.listeners.add(listener);
+  return () => void stale.listeners.delete(listener);
+};
 
 /** The rows of a query, more as asked for. While a new query loads, the old rows stay. */
 export function useRows(query: Query | null): Rows {
@@ -121,6 +140,7 @@ export function useRows(query: Query | null): Rows {
     return hit ? { key, ...hit, loading: false } : { key: null, rows: [], next: null, loading: true };
   });
   const more = useRef(false);
+  const reloads = useSyncExternalStore(onStale, () => stale.times);
 
   useEffect(() => {
     if (!key || !query) return;
@@ -140,7 +160,7 @@ export function useRows(query: Query | null): Rows {
       (error: Error) => !ctl.signal.aborted && setState({ key, rows: [], next: null, loading: false, error }),
     );
     return () => ctl.abort();
-  }, [key, client]);
+  }, [key, client, reloads]);
 
   const loadMore = useCallback(() => {
     if (!key || !query || !state.next || more.current || state.key !== key) return;

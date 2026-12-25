@@ -5,9 +5,10 @@
  *   name~<text>
  *   edge~<predicate>~<out|in>~<to id?>~<from date?>~<to date?>
  *   attr~<predicate>~<eq|gte|lte|contains>~<value>
+ *   crm~<team|me>~<tracked|pipelines|owner|last_touch|a field's id>~<op>~<value>
  * Components are percent-encoded, with `~` itself escaped, so any text round-trips.
  */
-import type { Filter, Predicate, Query } from '../api';
+import type { CrmFilter, Filter, Predicate, Query } from '../api';
 
 export type AttrOp = 'eq' | 'gte' | 'lte' | 'contains';
 export const ATTR_OPS: AttrOp[] = ['eq', 'contains', 'gte', 'lte'];
@@ -15,7 +16,17 @@ export const ATTR_OPS: AttrOp[] = ['eq', 'contains', 'gte', 'lte'];
 export type Row =
   | { type: 'name'; text: string }
   | { type: 'edge'; predicate: string; dir: 'out' | 'in'; to: string; from: string; until: string }
-  | { type: 'attr'; predicate: string; op: AttrOp; value: string };
+  | { type: 'attr'; predicate: string; op: AttrOp; value: string }
+  | CrmRow;
+
+/** A question about what a space keeps. `op` is empty until something is chosen (src/crm/table.tsx). */
+export interface CrmRow {
+  type: 'crm';
+  space: 'team' | 'me';
+  what: string;
+  op: string;
+  value: string;
+}
 
 export interface BuilderState {
   find: string;
@@ -38,7 +49,9 @@ export function encodeRow(r: Row): string {
       ? ['name', r.text]
       : r.type === 'edge'
         ? ['edge', r.predicate, r.dir, r.to, r.from, r.until]
-        : ['attr', r.predicate, r.op, r.value];
+        : r.type === 'crm'
+          ? ['crm', r.space, r.what, r.op, r.value]
+          : ['attr', r.predicate, r.op, r.value];
   // Drop trailing empty components so URLs stay short.
   while (parts.length > 2 && parts[parts.length - 1] === '') parts.pop();
   return parts.map(encodePart).join(SEP);
@@ -56,6 +69,7 @@ export function decodeRow(s: string): Row | null {
     const op = (ATTR_OPS as string[]).includes(at(1)) ? (at(1) as AttrOp) : 'eq';
     return { type, predicate: at(0), op, value: at(2) };
   }
+  if (type === 'crm') return { type, space: at(0) === 'me' ? 'me' : 'team', what: at(1), op: at(2), value: at(3) };
   return null;
 }
 
@@ -83,7 +97,25 @@ const isNumericPred = (p: Predicate | undefined) => p?.meta.value_type === 'int'
 export function rowComplete(r: Row): boolean {
   if (r.type === 'name') return r.text.trim() !== '';
   if (r.type === 'edge') return r.predicate !== '';
+  if (r.type === 'crm') return r.op !== '';
   return r.predicate !== '' && r.value.trim() !== '';
+}
+
+const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+
+function crmFilter({ space, what, op, value }: CrmRow): CrmFilter {
+  const not = op === 'not' ? { not: true } : {};
+  if (what === 'tracked') return { space, tracked: op !== 'not' };
+  if (what === 'pipelines') {
+    const [pipeline = '', stage] = value.split('.');
+    return { space, pipeline, ...(stage ? { stages: [stage] } : {}), ...not };
+  }
+  if (what === 'owner') return { space, owner: op === 'empty' ? null : value };
+  if (what === 'last_touch') return { space, touched_since: daysAgo(Number(value) || 0), ...not };
+  if (op === 'empty' || op === 'filled') return { space, field: what, empty: op === 'empty' };
+  if (op === 'gte' || op === 'lte') return { space, field: what, [op]: /^-?\d+(\.\d+)?$/.test(value) ? Number(value) : value };
+  if (op === 'contains') return { space, field: what, contains: value };
+  return { space, field: what, in: [value] };
 }
 
 /** The §6 query body. Incomplete rows are skipped; numeric attributes get numeric bounds. */
@@ -96,6 +128,7 @@ export function stateToQuery(s: BuilderState, preds: ReadonlyMap<string, Predica
       if (r.from || r.until) edge.during = { ...(r.from ? { from: r.from } : {}), ...(r.until ? { to: r.until } : {}) };
       return { edge };
     }
+    if (r.type === 'crm') return { crm: crmFilter(r) };
     const raw = r.value.trim();
     const numeric = isNumericPred(preds.get(r.predicate)) && r.op !== 'contains' && /^-?\d+(\.\d+)?$/.test(raw);
     return { attr: { predicate: r.predicate, [r.op]: numeric ? Number(raw) : raw } };

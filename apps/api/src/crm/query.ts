@@ -7,6 +7,7 @@
 import { z } from 'zod';
 import type { Frag, Tx } from '../db.js';
 import { isIsoDate } from '../dates.js';
+import { entityRefs, type EntityRef } from '../entities.js';
 import { validation, type ErrorDetail } from '../errors.js';
 import { likeEscape } from '../sqlfrag.js';
 import { TEAM_LAYER } from './access.js';
@@ -165,11 +166,11 @@ export function crmSortCte(tx: Tx, s: CrmSort, names: CrmNames, canonOf: (tx: Tx
 }
 
 export interface CrmCell {
-  items: { value: unknown; source: string }[];
+  items: { value: unknown; entity?: EntityRef; source: string }[];
 }
 
-/** Cells per row id, keyed `crm:<column>`; `pipelines` lists `{pipeline, stage, card}`. */
-export async function crmCells(tx: Tx, ids: readonly string[], columns: readonly CrmColumn[]): Promise<Map<string, Record<string, CrmCell>>> {
+/** Cells per row id, keyed `crm:<column>`; `pipelines` lists `{pipeline, stage, card}`, and a field that holds an entry carries it as `entity`. */
+export async function crmCells(tx: Tx, ids: readonly string[], columns: readonly CrmColumn[], names: CrmNames): Promise<Map<string, Record<string, CrmCell>>> {
   const out = new Map<string, Record<string, CrmCell>>(ids.map((id) => [id, {}]));
   for (const which of ['team', 'me'] as const) {
     const wanted = new Set(columns.filter((c) => c.space === which).map((c) => c.crm));
@@ -189,14 +190,16 @@ export async function crmCells(tx: Tx, ids: readonly string[], columns: readonly
             where c.layer_id = ${layer} and c.entity_id = any(${[...ids]}::text[]) order by p.position, c.created_at`
         : [],
     ]);
-    const put = (id: string, c: string, value: unknown) => {
-      if (value !== null) (out.get(id)![`crm:${c}`] ??= { items: [] }).items.push({ value, source: 'crm' });
+    const holdsEntry = (field: string) => names.fields.get(field)!.type === 'entry';
+    const refs = await entityRefs(tx, values.filter((v) => holdsEntry(v.field_id)).map((v) => String(v.value)));
+    const put = (id: string, c: string, value: unknown, entity?: EntityRef) => {
+      if (value !== null) (out.get(id)![`crm:${c}`] ??= { items: [] }).items.push({ value, ...(entity ? { entity } : {}), source: 'crm' });
     };
     for (const r of records) {
       if (wanted.has('owner')) put(r.id, 'owner', r.owner);
       if (wanted.has('last_touch')) put(r.id, 'last_touch', r.last_touch?.toISOString() ?? null);
     }
-    for (const v of values) put(v.id, v.field_id, v.value);
+    for (const v of values) put(v.id, v.field_id, v.value, holdsEntry(v.field_id) ? refs.get(String(v.value)) : undefined);
     for (const { id, ...card } of cards) put(id, 'pipelines', card);
   }
   return out;

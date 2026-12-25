@@ -16,6 +16,7 @@ import { JoinPage, SetupPage } from './pages/Arrive';
 
 // d3-force is only needed on the graph page.
 const GraphPage = lazy(() => import('./pages/Graph'));
+const CrmRoutes = lazy(() => import('./crm/Pages'));
 
 export function AppRoutes() {
   return (
@@ -41,6 +42,14 @@ export function AppRoutes() {
         <Route path="workers" element={<WorkersPage />} />
         <Route path="workers/:id" element={<WorkerPage />} />
         <Route path="lists/:id?" element={<ListsPage />} />
+        <Route
+          path="crm/:space/*"
+          element={
+            <Suspense fallback={null}>
+              <CrmRoutes />
+            </Suspense>
+          }
+        />
         <Route path="settings/:tab?" element={<SettingsPage />} />
         <Route path="api" element={<ApiPage />} />
         <Route path="*" element={<NotFound />} />

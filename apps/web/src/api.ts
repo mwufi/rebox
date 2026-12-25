@@ -195,6 +195,15 @@ export interface Change {
   at: string;
 }
 
+/** What a space of the CRM knows about an entry (CONTRACTS §21). */
+export type CrmFilter = { space: 'team' | 'me' } & (
+  | { tracked: boolean }
+  | { pipeline: string; stages?: string[]; not?: boolean }
+  | { owner: string | null }
+  | { touched_since: string; not?: boolean }
+  | { field: string; in?: string[]; gte?: string | number; lte?: string | number; contains?: string; empty?: boolean }
+);
+
 export type Filter =
   | { name: string }
   | {
@@ -205,7 +214,8 @@ export type Filter =
         during?: { from?: string | null; to?: string | null } | null;
       };
     }
-  | { attr: { predicate: string; eq?: string | number | boolean; gte?: string | number; lte?: string | number; contains?: string } };
+  | { attr: { predicate: string; eq?: string | number | boolean; gte?: string | number; lte?: string | number; contains?: string } }
+  | { crm: CrmFilter };
 
 export interface Query {
   find: Kind;
@@ -220,10 +230,16 @@ export interface Query {
 }
 
 /** A field of the kind, or with `dir: 'in'` the links that point at it. */
-export interface ColumnRef {
+export interface PredicateColumn {
   predicate: string;
   dir?: 'out' | 'in';
 }
+/** What a space of the CRM keeps: one of its own columns, or a custom field's id. */
+export interface CrmColumn {
+  crm: 'owner' | 'last_touch' | 'pipelines' | (string & {});
+  space: 'team' | 'me';
+}
+export type ColumnRef = PredicateColumn | CrmColumn;
 
 export interface CellItem {
   value?: unknown;
@@ -477,9 +493,11 @@ export interface MyClaim {
   source_ref: string;
 }
 
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
 const enc = encodeURIComponent;
 
-function qs(params: Record<string, string | number | null | undefined>): string {
+export function qs(params: Record<string, string | number | null | undefined>): string {
   const parts = Object.entries(params)
     .filter(([, v]) => v !== undefined && v !== null && v !== '')
     .map(([k, v]) => `${enc(k)}=${enc(String(v))}`);
@@ -501,17 +519,21 @@ export function createClient(opts: ClientOptions = {}) {
   const base = (opts.base ?? '').replace(/\/$/, '');
   const f = opts.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
 
-  async function call<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, init: { body?: unknown; token?: string; signal?: AbortSignal } = {}): Promise<T> {
-    const headers: Record<string, string> = { accept: 'application/json' };
+  async function send(method: Method, path: string, init: { body?: unknown; token?: string; signal?: AbortSignal }, accept: string): Promise<Response> {
+    const headers: Record<string, string> = { accept };
     if (init.body !== undefined) headers['content-type'] = 'application/json';
     const token = init.token || opts.token;
     if (token) headers.authorization = `Bearer ${token}`;
-    const res = await f(`${base}${path}`, {
+    return f(`${base}${path}`, {
       method,
       headers,
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       signal: init.signal,
     });
+  }
+
+  async function call<T>(method: Method, path: string, init: { body?: unknown; token?: string; signal?: AbortSignal } = {}): Promise<T> {
+    const res = await send(method, path, init, 'application/json');
     const text = await res.text();
     let json: unknown = null;
     try {
@@ -527,6 +549,14 @@ export function createClient(opts: ClientOptions = {}) {
 
   return {
     base,
+    /** Any JSON endpoint, for the parts of the app that bring their own types (src/crm/client.ts). */
+    request: call,
+    /** The body as it is, for saving to a file. */
+    async download(path: string): Promise<Blob> {
+      const res = await send('GET', path, {}, '*/*');
+      if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => null)) as ErrorBody | null);
+      return res.blob();
+    },
     server: (o: Sig = {}) => call<ServerCard>('GET', '/v0/server', o).then(asCard),
     health: (o: Sig = {}) => call<{ ok: boolean; db: boolean }>('GET', '/health', o),
     stats: (o: Sig = {}) => call<Stats>('GET', '/v0/stats', o),
