@@ -132,8 +132,11 @@ upgrade_and_rollback() {
 empty_machine() {
   echo "── restore onto an empty machine, behind HTTPS"
   local up nonce https_port=$((port + 100)) http_port=$((port + 101))
-  place "$home" e2e-one
-  "$home/rebox" restore "$file" --yes
+  # The code and the settings can live apart, and the folder for the settings need not exist yet.
+  place "$work/code" e2e-one
+  export REBOX_HOME="$home"
+  "$work/code/rebox" restore "$file" --yes
+  ln -s "$work/code/rebox" "$home/rebox"
   same "facts are there" "Jane Austen" "$(name_of rbx:person:e2e-austen)"
   same "all of a larger table is there" 100000 "$(docker exec "$(container db)" psql -U postgres -At rebox -c 'select count(*) from e2e_bulk')"
   same "accounts and personal lists are there" Shelf "$(name_of "$list" "$token")"
