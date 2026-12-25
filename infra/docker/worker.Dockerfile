@@ -57,6 +57,7 @@ WORKDIR /app
 COPY fixture[s]/ ./fixtures/
 # Seeds and the source trust table (config/seeds.yaml, config/trust.yaml).
 COPY config/ ./config/
+COPY LICENSE ./
 USER 10001:10001
 ENTRYPOINT ["rebox-worker"]
 CMD ["run"]

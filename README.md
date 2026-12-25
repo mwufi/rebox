@@ -88,3 +88,7 @@ rebox-worker workers list           # who wrote what
 | `docs/RELEASING.md` | Publish a version that `./rebox upgrade` installs |
 | `docs/RUNBOOK.md` | Operating the stack (and AWS, when we get there) |
 | `docs/specs/` | The slice specs the system was built from |
+
+## Licence
+
+The code is under the [Apache License 2.0](LICENSE). It does not cover the data in a graph: each graph states its own licence, and `docs/SOURCES.md` lists the terms of each source.
