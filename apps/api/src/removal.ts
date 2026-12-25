@@ -1,0 +1,109 @@
+/** Taking an entity down for good, and keeping it down (CONTRACTS §20). */
+import { sha256Hex } from './auth.js';
+import type { Db, Tx } from './db.js';
+import { getEntity, mergedFrom } from './entities.js';
+import { notFound } from './errors.js';
+import type { Vocab } from './vocab.js';
+
+/** Writers hold it shared and a takedown alone, so no batch can slip in with what is being removed. */
+const LOCK = 'rebox.removal';
+
+/** People often list their employer's website, so it does not tell who someone is. */
+const NOT_PERSONAL = new Set(['website']);
+
+export const identityHash = (kind: string, predicate: string, value: string) => `sha256:${sha256Hex(`${kind}|${predicate}|${value}`)}`;
+const identityKeys = (vocab: Vocab) => [...vocab.predicates.values()].filter((p) => p.meta.identity && !NOT_PERSONAL.has(p.id)).map((p) => p.id);
+
+export interface IncomingClaim {
+  subject: string;
+  object: string | null;
+  predicate: string;
+  value: unknown;
+}
+
+/**
+ * Which claims of a batch are about something that was removed. A new entity that arrives with a
+ * removed identity is removed as well, whatever id it was given.
+ */
+export async function removedClaims(tx: Tx, claims: readonly IncomingClaim[], newIds: readonly string[], vocab: Vocab): Promise<boolean[]> {
+  await tx`select pg_advisory_xact_lock_shared(hashtext(${LOCK}))`;
+  const [any] = await tx`select 1 from removed_key limit 1`;
+  if (!any) return claims.map(() => false);
+  const identity = new Set(identityKeys(vocab));
+  const kindOf = (id: string) => id.split(':')[1]!;
+  const hashes = claims.map((c) =>
+    identity.has(c.predicate) ? (Array.isArray(c.value) ? c.value : [c.value]).filter((v) => v != null).map((v) => identityHash(kindOf(c.subject), c.predicate, String(v))) : [],
+  );
+  const keys = [...new Set([...hashes.flat(), ...claims.flatMap((c) => (c.object ? [c.subject, c.object] : [c.subject]))])];
+  const found = await tx<{ key: string; removal_id: string }[]>`select key, removal_id::text as removal_id from removed_key where key = any(${keys}::text[])`;
+  if (found.length === 0) return claims.map(() => false);
+  const removed = new Map(found.map((r) => [r.key, r.removal_id]));
+
+  const minted = new Set(newIds);
+  const back = new Map<string, string>();
+  claims.forEach((c, i) => {
+    const hit = hashes[i]!.find((h) => removed.has(h));
+    if (hit && minted.has(c.subject) && !removed.has(c.subject)) back.set(c.subject, removed.get(hit)!);
+  });
+  if (back.size) {
+    const existing = new Set((await tx<{ id: string }[]>`select id from entity where id = any(${[...back.keys()]}::text[])`).map((r) => r.id));
+    for (const id of existing) back.delete(id);
+    const rows = [...back].map(([key, removal_id]) => ({ key, removal_id }));
+    if (rows.length) await tx`insert into removed_key ${tx(rows)} on conflict do nothing`;
+    for (const [id, removal] of back) removed.set(id, removal);
+  }
+  return claims.map((c, i) => removed.has(c.subject) || (c.object !== null && removed.has(c.object)) || hashes[i]!.some((h) => removed.has(h)));
+}
+
+export interface Takedown {
+  removal_id: number;
+  entities: number;
+  claims: number;
+}
+
+/** Deletes an entity, everything merged into it and every claim about it, in every layer, and blocks its return. */
+export async function takeDown(db: Db, vocab: Vocab, id: string, by: string, reason: string): Promise<Takedown> {
+  const layers = await db.withView({ visible: [], writable: [] }, async (tx) => (await tx<{ id: string }[]>`select id from layer`).map((l) => l.id));
+  return db.withView({ visible: layers, writable: layers }, async (tx) => {
+    await tx`select pg_advisory_xact_lock(hashtext(${LOCK}))`;
+    const entity = await getEntity(tx, id);
+    if (!entity) throw notFound(`entity ${id} not found`);
+    const group = [id, ...(await mergedFrom(tx, id))];
+
+    const identities = await tx<{ predicate: string; value: string; shared: boolean }[]>`
+      select distinct c.predicate, c.value_text as value,
+             exists (
+               select 1 from claim o join entity e on e.id = o.subject
+               where o.predicate = c.predicate and o.value_text = c.value_text and o.object_id is null
+                 and o.subject <> all(${group}::text[]) and e.kind = ${entity.kind}
+             ) as shared
+      from claim c
+      where c.subject = any(${group}::text[]) and c.predicate = any(${identityKeys(vocab)}::text[]) and c.value_text is not null`;
+    const [removal] = await tx<{ id: string }[]>`
+      insert into removal (entity_id, kind, status, reason, decided_by, decided_at) values (${id}, ${entity.kind}, 'done', ${reason}, ${by}, now()) returning id`;
+    const keys = [...group, ...identities.filter((i) => !i.shared).map((i) => identityHash(entity.kind, i.predicate, i.value))];
+    await tx`insert into removed_key ${tx([...new Set(keys)].map((key) => ({ key, removal_id: removal!.id })))} on conflict (key) do nothing`;
+
+    // Articles about its neighbours may name it; they are written again from what is left.
+    await tx`
+      delete from entity_wiki where entity_id = any(${group}::text[]) or entity_id in (
+        select object_id from claim where subject = any(${group}::text[]) and object_id is not null
+        union select subject from claim where object_id = any(${group}::text[]))`;
+    await tx`delete from edit where subject = any(${group}::text[]) or object_id = any(${group}::text[])`;
+    await tx`
+      update suggestion set changes = '{"new": {}, "changes": []}', note = 'removed on request', source = null,
+             status = case when status = 'open' then 'declined' else status end, reason = null
+      where exists (
+        select 1 from jsonb_array_elements(changes -> 'changes') ch
+        where ch #>> '{subject,id}' = any(${group}::text[]) or ch #>> '{object,id}' = any(${group}::text[]))`;
+    await tx`delete from review_item where entity_ids && ${group}::text[]`;
+    await tx`delete from merge_log where from_id = any(${group}::text[]) or into_id = any(${group}::text[])`;
+    await tx`delete from resolution_log where entity_id = any(${group}::text[])`;
+    const values = [...new Set(identities.map((i) => i.value.toLowerCase()))];
+    await tx`update frontier set status = 'skipped', label = null, payload = null where lower(key) = any(${values}::text[]) or lower(ltrim(label, '@')) = any(${values}::text[])`;
+    await tx`delete from removal where entity_id = any(${group}::text[]) and status = 'open'`;
+    const claims = await tx`delete from claim where subject = any(${group}::text[]) or object_id = any(${group}::text[])`;
+    const entities = await tx`delete from entity where id = any(${group}::text[])`;
+    return { removal_id: Number(removal!.id), entities: entities.count, claims: claims.count };
+  });
+}
