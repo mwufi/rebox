@@ -64,7 +64,7 @@ export function HomePage() {
   const stats = useStats();
   const kinds = useKindCounts();
   const recent = useRecent(stats.data?.last_seq);
-  const pictures = usePictures(stats.data ? kinds.map((k) => k.kind) : []);
+  const pictures = usePictures(kinds.filter((k) => k.count).map((k) => k.kind));
   const total = kinds.reduce((n, k) => n + (k.count ?? 0), 0);
   const empty = stats.data !== undefined && total === 0;
 
