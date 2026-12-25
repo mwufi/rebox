@@ -47,7 +47,7 @@ describe('the space', () => {
     expect(s.people.map((p: any) => p.id)).toEqual(expect.arrayContaining([ana.id, ben.id]));
     expect(s.people.map((p: any) => p.id)).not.toContain(mia.id);
     expect((await t.post(`${T}/fields`, { kind: 'company', name: 'x', type: 'text' }, ben.auth)).status).toBe(403);
-    expect((await t.delete(`${T}/pipelines/${deals.id}`, ben.auth)).status).toBe(403);
+    expect((await t.del(`${T}/pipelines/${deals.id}`, ben.auth)).status).toBe(403);
   });
 
   it('applying a template twice adds nothing', async () => {
@@ -66,7 +66,7 @@ describe('the space', () => {
     expect([refused.status, refused.body.message]).toEqual([409, 'To do still has cards; move them to another stage first']);
     const kept = await ok(t.patch(`${T}/pipelines/${p.id}`, { stages: [p.stages[2], { ...p.stages[0], name: 'New' }] }, ana.auth));
     expect(kept.stages.map((x: any) => x.name)).toEqual(['Done', 'New']);
-    await ok(t.delete(`${T}/pipelines/${p.id}`, ana.auth));
+    await ok(t.del(`${T}/pipelines/${p.id}`, ana.auth));
     expect((await t.get(`${T}/pipelines/${p.id}/cards`, ana.auth)).status).toBe(404);
   });
 });
@@ -213,8 +213,8 @@ describe('notes, tasks and ties', () => {
     expect((await touch()).at).toBe('2024-03-01T00:00:00.000Z');
     const ben2 = await ok(t.post(`${T}/notes`, { body: 'By Ben', happened_at: '2023-01-01', entries: [who] }, ben.auth), 201);
     expect((await t.patch(`${T}/notes/${old.id}`, { body: 'mine now' }, ben.auth)).status).toBe(403);
-    await ok(t.delete(`${T}/notes/${ben2.id}`, ana.auth));
-    await ok(t.delete(`${T}/notes/${old.id}`, ana.auth));
+    await ok(t.del(`${T}/notes/${ben2.id}`, ana.auth));
+    await ok(t.del(`${T}/notes/${old.id}`, ana.auth));
     expect(await touch()).toBeNull();
   });
 
@@ -239,7 +239,7 @@ describe('notes, tasks and ties', () => {
     expect((await ok(t.patch(`${T}/tasks/${mine.id}`, { done: true }, ana.auth))).done_at).toBeTruthy();
     expect((await ok(t.get(`${T}/tasks`, ben.auth))).tasks.map((x: any) => x.id)).not.toContain(mine.id);
     expect((await ok(t.patch(`${T}/tasks/${mine.id}`, { done: false, due_on: null }, ana.auth)))).toMatchObject({ done_at: null, due_on: null });
-    await ok(t.delete(`${T}/tasks/${given.id}`, ana.auth));
+    await ok(t.del(`${T}/tasks/${given.id}`, ana.auth));
   });
 
   it('says who knows someone', async () => {

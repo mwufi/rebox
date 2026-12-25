@@ -12,8 +12,10 @@
 insert into layer (id, scope, owner, source, status) values ('firm/crm', 'firm', null, 'crm', 'ready')
 on conflict (id) do nothing;
 
-insert into predicate (id, subject_kinds, object_kind, cardinality, meta) values
-  ('linkedin', '{person,company}', null, 'many', '{"label":"LinkedIn","value_type":"url","identity":true,"normalize":"url"}')
+-- New graphs get this from the people template.
+insert into predicate (id, subject_kinds, object_kind, cardinality, meta)
+select 'linkedin', '{person,company}', null, 'many', '{"label":"LinkedIn","value_type":"url","identity":true,"normalize":"url"}'
+where exists (select 1 from predicate where id = 'worked_at')
 on conflict (id) do nothing;
 
 create table crm_space (

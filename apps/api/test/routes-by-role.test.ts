@@ -41,6 +41,7 @@ const ROUTES: Walk[] = [
   { route: 'GET /health', allowed: everyone },
   { route: 'GET /v0/server', allowed: everyone },
   { route: 'GET /v0/server/proof', allowed: everyone },
+  { route: 'GET /v0/templates', allowed: everyone },
   { route: 'GET /v0/stats', allowed: everyone },
   { route: 'GET /v0/predicates', allowed: everyone },
   { route: 'GET /v0/search', allowed: everyone, path: `/v0/search?q=${TEAM_WORD}` },
@@ -96,6 +97,8 @@ const ROUTES: Walk[] = [
   { route: 'POST /v0/admin/users/:id/sign-in-link', allowed: owners, path: '/v0/admin/users/NONE/sign-in-link' },
   { route: 'GET /v0/settings', allowed: owners },
   { route: 'PATCH /v0/settings', allowed: owners },
+  { route: 'POST /v0/admin/template', allowed: owners },
+  { route: 'DELETE /v0/admin/sample', allowed: owners },
   { route: 'GET /v0/admin/users', allowed: owners },
   { route: 'POST /v0/admin/users', allowed: owners },
   { route: 'PATCH /v0/admin/users/:id', allowed: owners, path: '/v0/admin/users/none' },
@@ -156,7 +159,7 @@ function call(app: typeof t, w: Walk, caller: Caller, space = 'team') {
   const [method, path] = w.route.split(' ') as [string, string];
   const url = (w.path ?? path).replace(':space', space).replace(':id', (method === 'GET' && crmIds[path.split('/')[4] ?? '']) || 'a'.repeat(16));
   if (method === 'GET') return app.get(url, headers[caller]);
-  if (method === 'DELETE') return app.delete(url, headers[caller]);
+  if (method === 'DELETE') return app.del(url, headers[caller]);
   return { PATCH: app.patch, PUT: app.put, POST: app.post }[method]!(url, w.body ?? { nonsense: true }, headers[caller]);
 }
 

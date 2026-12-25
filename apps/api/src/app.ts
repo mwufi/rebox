@@ -22,6 +22,7 @@ import { removalRoutes } from './routes/removals.js';
 import { PROOF_PATH, SERVER_PATH, serverRoutes } from './routes/server.js';
 import { settingsRoutes } from './routes/settings.js';
 import { signInRoutes } from './routes/signin.js';
+import { templateRoutes } from './routes/templates.js';
 import { timelineRoutes } from './routes/timeline.js';
 import { vocabularyRoutes } from './routes/vocabulary.js';
 import { wikiRoutes } from './routes/wiki.js';
@@ -108,6 +109,7 @@ export function createApp(given: Deps) {
   app.route('/', internalRoutes(deps));
   app.route('/', adminRoutes(deps));
   app.route('/', vocabularyRoutes(deps));
+  app.route('/', templateRoutes(deps));
   app.route('/', accountRoutes(deps));
   app.route('/', workerRoutes(deps));
   app.route('/', crmRoutes(deps));

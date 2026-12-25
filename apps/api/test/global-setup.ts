@@ -15,12 +15,19 @@ declare module 'vitest' {
   }
 }
 
-export default function setup(project: TestProject) {
+export const DB_NAME = process.env.S1_TEST_DB ?? 's1_test';
+
+/** A fresh, migrated and seeded database. */
+export function createTestDb(dbName: string) {
   const script = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'scripts', 'test-db.sh');
-  const dbName = process.env.S1_TEST_DB ?? 's1_test';
   const out = execFileSync(script, [dbName], { encoding: 'utf8' }).trim().split('\n');
   const [ownerUrl, appUrl] = out.slice(-2);
   if (!ownerUrl || !appUrl) throw new Error(`test-db.sh printed: ${out.join(' | ')}`);
+  return { ownerUrl, appUrl };
+}
+
+export default function setup(project: TestProject) {
+  const { ownerUrl, appUrl } = createTestDb(DB_NAME);
   project.provide('ownerUrl', ownerUrl);
   project.provide('appUrl', appUrl);
 }
