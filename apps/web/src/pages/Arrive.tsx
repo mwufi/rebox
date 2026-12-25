@@ -55,7 +55,7 @@ export function SetupPage() {
       await createClient({ base: server.url, token: owner.token })
         .saveSettings({ ...(called && called !== card.name ? { name: called } : {}), access })
         .catch(() => {});
-      enter(server, owner, '/settings/people');
+      enter(server, owner, card.needs_template ? '/start' : '/settings/people');
     } catch (err) {
       setError(sentence(err));
       setBusy(false);

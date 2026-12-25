@@ -1,9 +1,10 @@
 /** "Save" on an entity page: tick the lists it belongs in, or start a new one. */
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Bookmark } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { addItem, createList, holds, publicView, removeItem, useLists, type MyList, type Shelf, type Target } from '../lib/lists';
 import { useSession } from '../lib/session';
-import { Icon } from './bits';
+import { Button, Popover } from '../ui';
 
 export function NewList({ shelves, onCreate, cta = 'Create' }: { shelves: Shelf[]; onCreate: (shelf: Shelf, name: string) => Promise<void>; cta?: string }) {
   const { server } = useSession();
@@ -54,7 +55,6 @@ export function SaveToList({ entity, saved: hint = false }: { entity: Omit<Targe
   const { server, servers } = useSession();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const root = useRef<HTMLDivElement>(null);
   const { shelves, lists, loading, error: loadError, setLists } = useLists(open);
   const target: Target = { ...entity, server: server.key };
   const saved = loading ? hint : lists.some((l) => holds(l, target));
@@ -69,22 +69,6 @@ export function SaveToList({ entity, saved: hint = false }: { entity: Omit<Targe
   }, [open, server.key, entity.id, servers]);
   const elsewhere = (shelf: Shelf) => shelf.server.key !== server.key;
   const blocked = (l: MyList) => shut && elsewhere(l.shelf) && !holds(l, target);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
 
   const put = (list: MyList, on: boolean) =>
     setLists((all) =>
@@ -110,51 +94,54 @@ export function SaveToList({ entity, saved: hint = false }: { entity: Omit<Targe
   };
 
   return (
-    <div className="save" ref={root}>
-      <button type="button" className="btn ghost" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <Icon name="bookmark" /> {saved ? 'Saved' : 'Save'}
-      </button>
-      {open && (
-        <div className="server-pop save-pop fade-in" role="dialog" aria-label="Save to a list">
-          <span className="eyebrow">Your lists</span>
-          {loading ? (
-            <p className="save-note">Loading…</p>
-          ) : loadError ? (
-            <p className="server-error" role="alert">
-              {loadError.message}
-            </p>
-          ) : shelves.length === 0 ? (
-            <p className="save-note">Sign in to a server from the menu at the top to keep lists. A list can hold things from every server you browse.</p>
-          ) : (
-            <>
-              {lists.length === 0 && <p className="save-note">No lists yet. Name your first one.</p>}
-              <ul className="save-lists">
-                {lists.map((l) => (
-                  <li key={`${l.shelf.server.key}|${l.id}`}>
-                    <label>
-                      <input type="checkbox" checked={holds(l, target)} disabled={blocked(l)} onChange={() => toggle(l)} />
-                      <span className="save-name">{l.name}</span>
-                      {shelves.length > 1 && <span className="server-host">{l.shelf.name}</span>}
-                    </label>
-                  </li>
-                ))}
-              </ul>
-              {shut && shelves.some(elsewhere) && (
-                <p className="save-note">This is private to {server.name ?? 'this graph'}, so it can only be saved to a list kept there. Nothing private is copied to another graph.</p>
-              )}
-              <NewList shelves={shut ? shelves.filter((s) => !elsewhere(s)) : shelves} onCreate={create} cta="Create and save" />
-              {error && (
-                <p className="server-error" role="alert">
-                  {error}
-                </p>
-              )}
-              <Link to="/lists" className="save-all">
-                All your lists <Icon name="arrow" size={11} />
-              </Link>
-            </>
+    <Popover
+      label="Save to a list"
+      align="end"
+      width={300}
+      className="save-pop"
+      open={open}
+      onOpenChange={setOpen}
+      trigger={<Button icon={<Bookmark size={15} fill={saved ? 'currentColor' : 'none'} />}>{saved ? 'Saved' : 'Save'}</Button>}
+    >
+      {loading ? (
+        <p className="save-note">Loading…</p>
+      ) : loadError ? (
+        <p className="server-error" role="alert">
+          {loadError.message}
+        </p>
+      ) : shelves.length === 0 ? (
+        <p className="save-note">Sign in to a graph to keep lists. One list can hold entries from every graph you browse.</p>
+      ) : (
+        <>
+          {lists.length > 0 && (
+            <ul className="save-lists">
+              {lists.map((l) => (
+                <li key={`${l.shelf.server.key}|${l.id}`}>
+                  <label className="menu-item">
+                    <input type="checkbox" checked={holds(l, target)} disabled={blocked(l)} onChange={() => toggle(l)} />
+                    <span className="menu-label">{l.name}</span>
+                    {shelves.length > 1 && <span className="menu-hint">{l.shelf.name}</span>}
+                  </label>
+                </li>
+              ))}
+            </ul>
           )}
-        </div>
+          {shut && shelves.some(elsewhere) && (
+            <p className="save-note">This is private to {server.name ?? 'this graph'}, so it can only be saved to a list kept there. Nothing private is copied to another graph.</p>
+          )}
+          <NewList shelves={shut ? shelves.filter((s) => !elsewhere(s)) : shelves} onCreate={create} cta="Create and save" />
+          {error && (
+            <p className="server-error" role="alert">
+              {error}
+            </p>
+          )}
+          {lists.length > 0 && (
+            <Link to="/lists" className="save-all">
+              Your lists
+            </Link>
+          )}
+        </>
       )}
-    </div>
+    </Popover>
   );
 }

@@ -99,7 +99,7 @@ All responses are JSON. Entity references in responses are `{"id","kind","name"}
 | Method + path | Returns |
 | --- | --- |
 | `GET /health` | `{"ok": true, "db": true}` |
-| `GET /v0/stats` | `{"entities": {kind: n}, "claims": n, "layers": [{id, claims}], "last_seq": n}` |
+| `GET /v0/stats` | `{"entities": {kind: n}, "claims": n, "layers": [{id, claims}], "last_seq": n}`. Every number counts only what the caller can see; `last_seq` is the newest change they can see, so it does not move when someone else writes privately |
 | `GET /v0/predicates` | `[{id, subject_kinds, object_kind, cardinality, meta}]` |
 | `GET /v0/search?q=&kind=&limit=20` | `[{"id","kind","name","score"}]` (pg_trgm on `name`, merged entities excluded) |
 | `GET /v0/entities/:id` | Entity view (below). If merged, `301`-style JSON: `{"redirect": "<into id>"}` with status 200 and the target's view under `"entity"` |
@@ -505,7 +505,8 @@ A server set up with `./rebox up` has no vocabulary until its owner picks a temp
 | `DELETE /v0/admin/sample` | owner: → `{removed, kept}` |
 
 - A template is `db/templates/<id>.sql` plus an entry in `apps/api/src/templates/`. The SQL only adds: on a predicate the graph already has it adds subject kinds and changes nothing else. A change to an existing predicate needs a migration.
-- The first template also sets `access` and `writes`. A later one leaves them alone.
+- The first template also sets `writes`, and `access` when no owner has chosen it yet (`/setup` asks). A later one leaves both alone.
+- In the explorer, `/start` offers the templates. An owner lands there from `/setup` and from the home page while `needs_template` is set.
 - Table `template` lists the templates in use. An upgrade runs their SQL again, so new predicates arrive without a migration.
 - Sample entries live in `public/sample`, written by `sample-connector-000000` with trust 0.1. Removing the sample deletes them, except an entry that anyone has written about in another layer, private ones included: that one stays with its sample facts and counts as `kept`.
 

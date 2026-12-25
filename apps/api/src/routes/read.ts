@@ -42,7 +42,10 @@ export function readRoutes(deps: Deps) {
         tx<{ id: string; claims: number }[]>`
           select layer_id as id, sum(claims)::int as claims from claim_count
           group by layer_id having sum(claims) > 0 order by layer_id`,
-        tx<{ last_seq: string | null }[]>`select max(seq)::text as last_seq from change`,
+        // Only what this caller may see: the newest number overall would tick with every private write.
+        tx<{ last_seq: string | null }[]>`
+          select seq::text as last_seq from change
+          where layer_id is null or layer_id = any(rebox_visible()) order by seq desc limit 1`,
       ]);
       return {
         entities: Object.fromEntries(kinds.map((k) => [k.kind, k.n])),

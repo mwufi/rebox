@@ -318,6 +318,8 @@ export interface ServerCard {
   sign_in?: { id: string; name: string }[];
   /** The graph has no owner yet. */
   setup?: true;
+  /** The graph has no kinds yet: its owner picks a template (§50). */
+  needs_template?: true;
   you: {
     role: 'anonymous' | 'ingest' | 'admin' | 'worker' | 'user';
     can_read: boolean;
@@ -402,11 +404,22 @@ function qs(params: Record<string, string | number | null | undefined>): string 
   return parts.length ? `?${parts.join('&')}` : '';
 }
 
+/** What a new graph can start as (§50); `sample` counts its sample entries. */
+export interface Template {
+  id: string;
+  name: string;
+  description: string;
+  kinds: string[];
+  access: 'public' | 'private';
+  writes: 'open' | 'reviewed' | 'closed';
+  sample: number;
+}
+
 export function createClient(opts: ClientOptions = {}) {
   const base = (opts.base ?? '').replace(/\/$/, '');
   const f = opts.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
 
-  async function call<T>(method: 'GET' | 'POST' | 'PATCH', path: string, init: { body?: unknown; token?: string; signal?: AbortSignal } = {}): Promise<T> {
+  async function call<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, init: { body?: unknown; token?: string; signal?: AbortSignal } = {}): Promise<T> {
     const headers: Record<string, string> = { accept: 'application/json' };
     if (init.body !== undefined) headers['content-type'] = 'application/json';
     const token = init.token || opts.token;
@@ -490,6 +503,10 @@ export function createClient(opts: ClientOptions = {}) {
     invites: (o: Sig = {}) => call<Invite[]>('GET', '/v0/admin/invites', o),
     createInvite: (body: { role: GraphRole; email?: string; uses?: number }) => call<Invite & { link: string }>('POST', '/v0/admin/invites', { body }),
     cancelInvite: (id: string) => call<{ ok: true }>('POST', `/v0/admin/invites/${enc(id)}/cancel`, { body: {} }),
+
+    templates: (o: Sig = {}) => call<Template[]>('GET', '/v0/templates', o),
+    applyTemplate: (body: { id: string; sample: boolean }) => call<{ sample_facts: number }>('POST', '/v0/admin/template', { body }),
+    removeSample: () => call<{ removed: number; kept: number }>('DELETE', '/v0/admin/sample'),
 
     // ── Admin (§7) ──
     review: (token: string, status: ReviewItem['status'] = 'open', o: Sig = {}) =>

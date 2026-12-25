@@ -84,5 +84,6 @@ rebox-worker workers list           # who wrote what
 | `docs/MERGE.md` | Export a graph and import it into another instance |
 | `docs/COVERAGE.md` | Check a list against the graph |
 | `docs/SELF_HOSTING.md` | Install, back up, restore and upgrade your own server |
+| `docs/RELEASING.md` | Publish a version that `./rebox upgrade` installs |
 | `docs/RUNBOOK.md` | Operating the stack (and AWS, when we get there) |
 | `docs/specs/` | The slice specs the system was built from |
