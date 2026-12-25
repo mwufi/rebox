@@ -121,6 +121,24 @@ export function AskRemoval({ entity, onClose }: { entity: Entry; onClose: () => 
   );
 }
 
+/** For a visitor, who has no account to ask with: whom to write to. */
+export function WhoToAsk({ entity, contact, onClose }: { entity: Entry; contact: string; onClose: () => void }) {
+  const name = displayName(entity);
+  const page = `${window.location.origin}${window.location.pathname}`;
+  const href = /^https?:\/\/\S+$/.test(contact)
+    ? contact
+    : /^[^\s@]+@[^\s@]+$/.test(contact)
+      ? `mailto:${contact}?subject=${encodeURIComponent(`Remove ${name}`)}&body=${encodeURIComponent(`Please remove this page:\n${page}\n`)}`
+      : null;
+  return (
+    <Dialog open onOpenChange={onClose} title={`Ask to remove ${name}`}>
+      <p>
+        Write to {href ? <a className="text-link" href={href}>{contact}</a> : <b>{contact}</b>} and say which page it is. You do not need an account.
+      </p>
+    </Dialog>
+  );
+}
+
 export function TakeDown({ entity, onClose, onDone }: { entity: Entry; onClose: () => void; onDone: () => void }) {
   const client = useApi();
   const { refresh } = useSession();
@@ -148,9 +166,11 @@ export function TakeDown({ entity, onClose, onDone }: { entity: Entry; onClose: 
 
 /** Menu items for an entry's own menu, and the dialogs they open. Put `dialogs` anywhere on the page. */
 export function useEntryActions(entity: Entry | undefined): { items: MenuItem[]; dialogs: ReactNode } {
-  const you = useSession().card?.you;
+  const { card } = useSession();
+  const you = card?.you;
+  const contact = card?.contact?.trim();
   const navigate = useNavigate();
-  const [open, setOpen] = useState<'duplicate' | 'ask' | 'down' | null>(null);
+  const [open, setOpen] = useState<'duplicate' | 'ask' | 'write' | 'down' | null>(null);
   const close = () => setOpen(null);
   if (!entity?.id.startsWith('rbx:')) return { items: [], dialogs: null };
   const items: MenuItem[] = [
@@ -159,7 +179,9 @@ export function useEntryActions(entity: Entry | undefined): { items: MenuItem[];
       ? [{ label: 'Take down', icon: <Trash2 size={15} />, danger: true, onSelect: () => setOpen('down') }]
       : you?.role === 'user' && you.can
         ? [{ label: 'Ask to remove', icon: <EyeOff size={15} />, onSelect: () => setOpen('ask') }]
-        : []),
+        : you?.role === 'anonymous' && contact
+          ? [{ label: 'Ask to remove', icon: <EyeOff size={15} />, onSelect: () => setOpen('write') }]
+          : []),
   ];
   return {
     items,
@@ -167,6 +189,7 @@ export function useEntryActions(entity: Entry | undefined): { items: MenuItem[];
       <>
         {open === 'duplicate' && <ReportDuplicate entity={entity} onClose={close} />}
         {open === 'ask' && <AskRemoval entity={entity} onClose={close} />}
+        {open === 'write' && contact && <WhoToAsk entity={entity} contact={contact} onClose={close} />}
         {open === 'down' && <TakeDown entity={entity} onClose={close} onDone={() => navigate('/', { replace: true })} />}
       </>
     ),
