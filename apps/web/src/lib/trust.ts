@@ -67,6 +67,14 @@ export function lastMove(): Move | null {
   }
 }
 
+export function noteMove(move: Move) {
+  try {
+    sessionStorage.setItem(MOVED, JSON.stringify(move));
+  } catch {
+    // the move still happened; only the notice is lost
+  }
+}
+
 export function dismissMove() {
   try {
     sessionStorage.removeItem(MOVED);
@@ -85,10 +93,6 @@ export async function followMove(entry: ServerEntry, movedTo: string | undefined
   const proven = await proveServer(to.url);
   if (!proven || (entry.pin && proven !== entry.pin)) return null;
   const moved = moveServer(entry.key, to, proven);
-  try {
-    sessionStorage.setItem(MOVED, JSON.stringify({ from: entry.key, to: to.key, name: moved.name } satisfies Move));
-  } catch {
-    // the move still happened; only the notice is lost
-  }
+  noteMove({ from: entry.key, to: to.key, name: moved.name });
   return moved;
 }

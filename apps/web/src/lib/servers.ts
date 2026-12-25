@@ -6,6 +6,10 @@
 export interface ServerEntry {
   key: string;
   url: string;
+  /** The server's permanent id (`rbxs_…` on its card), which stays the same when its address changes. */
+  id?: string;
+  /** Addresses this server was saved under before it moved. */
+  was?: string[];
   name?: string;
   token?: string;
   /** The public key the server proved when its token was first used (lib/trust.ts). */
@@ -67,13 +71,16 @@ export function saveServer(entry: ServerEntry): ServerEntry[] {
   const list = readServers();
   const i = list.findIndex((e) => e.key === entry.key);
   const clean: ServerEntry = { key: entry.key, url: entry.key === HOME ? '' : entry.url };
+  if (entry.id) clean.id = entry.id;
+  if (entry.was?.length) clean.was = entry.was.filter((k) => k !== entry.key);
   if (entry.name) clean.name = entry.name;
   if (entry.token) clean.token = entry.token;
   if (entry.token && entry.pin) clean.pin = entry.pin;
   if (i >= 0) list[i] = clean;
   else list.push(clean);
-  writeServers(list);
-  return list;
+  const next = list.map((e) => (e !== clean && e.was?.includes(clean.key) ? { ...e, was: e.was.filter((k) => k !== clean.key) } : e));
+  writeServers(next);
+  return next;
 }
 
 export function pinServer(key: string, pin: string) {
@@ -93,6 +100,8 @@ export function moveServer(from: string, to: { key: string; url: string }, pin?:
   const old = list.find((e) => e.key === from);
   const there = list.find((e) => e.key === to.key);
   const moved: ServerEntry = { ...old, key: to.key, url: to.url };
+  if (from !== HOME) moved.was = [...new Set([...(old?.was ?? []), ...(there?.was ?? []), from])].filter((k) => k !== to.key);
+  if (!moved.id && there?.id) moved.id = there.id;
   if (there?.token) {
     moved.token = there.token;
     moved.pin = there.pin;
@@ -128,6 +137,18 @@ export function locate(pathname: string): Located {
 
 /** The address of a page on a server, for a full page load. */
 export const serverHref = (key: string, path = '/') => (key === HOME ? path : `/s/${key}${path}`);
+
+/** The saved server that used to live at `key`, if the browser followed it to a new address. */
+export const successorOf = (key: string, list: ServerEntry[] = readServers()) =>
+  list.some((e) => e.key === key) ? undefined : list.find((e) => e.key !== HOME && e.was?.includes(key));
+
+/** The saved server a list item points at: by permanent id first, then by its address now or before a move. */
+export function serverOfItem(at: { serverId?: string; key?: string }, list: ServerEntry[]): string | undefined {
+  const byId = at.serverId ? list.find((e) => e.id === at.serverId) : undefined;
+  if (byId) return byId.key;
+  if (!at.key) return undefined;
+  return successorOf(at.key, list)?.key ?? at.key;
+}
 
 /** The entry for a located key: the saved one, or a fresh one for a server first met through a link. */
 export function entryFor(key: string, list: ServerEntry[] = readServers()): ServerEntry {

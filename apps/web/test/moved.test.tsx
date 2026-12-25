@@ -5,8 +5,8 @@ import { createClient, type ServerCard } from '../src/api';
 import { MovedNotice } from '../src/components/Notices';
 import { clearCache } from '../src/lib/hooks';
 import { openShelves } from '../src/lib/lists';
-import { HOME, entryFor, readServers, saveServer } from '../src/lib/servers';
-import { ServerProvider } from '../src/lib/session';
+import { HOME, entryFor, readServers, saveServer, successorOf, type ServerEntry } from '../src/lib/servers';
+import { ServerProvider, useSession } from '../src/lib/session';
 import { clearTrust, followMove, lastMove } from '../src/lib/trust';
 
 const OLD = 'old.example.com';
@@ -17,6 +17,7 @@ const newPair = () => crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-
 
 interface Host {
   pair?: CryptoKeyPair;
+  id?: string;
   movedTo?: string;
   name?: string;
 }
@@ -41,6 +42,7 @@ async function network(hosts: Record<string, Host>) {
     if (url.pathname === '/v0/server') {
       const card: ServerCard = { rebox: 'v0', name: h.name ?? 'Reading Room', description: null, access: 'public', kinds: ['book', 'list'], you: { role: 'anonymous', can_read: true } };
       if (h.movedTo) card.moved_to = h.movedTo;
+      if (h.id) card.id = h.id;
       return json(auth ? { ...card, you: { role: 'user', can_read: true, id: 'ada', name: 'Ada', layers: ['user/ada/lists'], local_ids: 'uaaa-' } } : card);
     }
     return json({ error: 'not_found' }, 404);
@@ -61,7 +63,7 @@ describe('following a server to its new address', () => {
     vi.stubGlobal('fetch', net.fetch);
     saveServer({ key: OLD, url: `https://${OLD}`, name: 'Reading Room', token: 'rbxu_ada_x', pin: net.keys[OLD] });
     const moved = await followMove(entryFor(OLD), `https://${NEW}`, HERE);
-    expect(moved).toEqual({ key: NEW, url: `https://${NEW}`, name: 'Reading Room', token: 'rbxu_ada_x', pin: net.keys[OLD] });
+    expect(moved).toEqual({ key: NEW, url: `https://${NEW}`, name: 'Reading Room', token: 'rbxu_ada_x', pin: net.keys[OLD], was: [OLD] });
     expect(readServers().map((e) => e.key)).toEqual([HOME, NEW]);
     expect(lastMove()).toEqual({ from: OLD, to: NEW, name: 'Reading Room' });
     expect(net.tokensTo(NEW)).toEqual([]);
@@ -82,7 +84,7 @@ describe('following a server to its new address', () => {
   it('follows for a visitor with no token, and pins a sign-in that was never pinned', async () => {
     const net = await network({ [OLD]: {}, [NEW]: { pair: await newPair() } });
     vi.stubGlobal('fetch', net.fetch);
-    expect(await followMove(entryFor(OLD), `https://${NEW}`, HERE)).toEqual({ key: NEW, url: `https://${NEW}` });
+    expect(await followMove(entryFor(OLD), `https://${NEW}`, HERE)).toEqual({ key: NEW, url: `https://${NEW}`, was: [OLD] });
     sessionStorage.clear();
     saveServer({ key: OLD, url: `https://${OLD}`, token: 'rbxu_ada_x' });
     expect(await followMove(entryFor(OLD), `https://${NEW}`, HERE)).toMatchObject({ key: NEW, token: 'rbxu_ada_x', pin: net.keys[NEW] });
@@ -167,5 +169,97 @@ describe('opening a page on a server that moved', () => {
     const shelves = await openShelves(readServers(), { key: HOME, client: createClient({ fetch: net.fetch }), card: sf });
     expect(shelves.map((s) => [s.server.key, s.layer])).toEqual([[NEW, 'user/ada/lists']]);
     expect(readServers().map((e) => e.key)).toEqual([HOME, NEW]);
+  });
+});
+
+describe('after the browser has followed a move', () => {
+  const at = (pathname: string, assign = vi.fn()) => {
+    vi.stubGlobal('location', { ...window.location, origin: HERE, host: 'localhost:3000', pathname, search: '', hash: '', assign, reload: vi.fn() });
+    return assign;
+  };
+
+  it('sends an old link straight to the new address without asking the old one', async () => {
+    const net = await network({});
+    vi.stubGlobal('fetch', net.fetch);
+    const assign = at(`/s/${OLD}/e/rbx:book:dune`);
+    saveServer({ key: NEW, url: `https://${NEW}`, name: 'Reading Room', was: [OLD] });
+    render(
+      <ServerProvider serverKey={OLD}>
+        <span>page</span>
+      </ServerProvider>,
+    );
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(`/s/${NEW}/e/rbx:book:dune`));
+    expect(net.calls).toEqual([]);
+    expect(screen.queryByText('page')).toBeNull();
+  });
+
+  it('lets a different server be saved at the old address again', () => {
+    saveServer({ key: NEW, url: `https://${NEW}`, was: [OLD] });
+    expect(successorOf(OLD)?.key).toBe(NEW);
+    saveServer({ key: OLD, url: `https://${OLD}`, name: 'Someone new' });
+    expect(successorOf(OLD)).toBeUndefined();
+    expect(entryFor(NEW).was).toEqual([]);
+  });
+
+  it('remembers the permanent id from the card', async () => {
+    const pair = await newPair();
+    const net = await network({ [NEW]: { pair, id: 'rbxs_reading' } });
+    vi.stubGlobal('fetch', net.fetch);
+    at(`/s/${NEW}/`);
+    render(
+      <ServerProvider serverKey={NEW}>
+        <span />
+      </ServerProvider>,
+    );
+    await waitFor(() => expect(entryFor(NEW)).toMatchObject({ name: 'Reading Room', id: 'rbxs_reading' }));
+  });
+});
+
+describe('adding by hand a server that is already saved under another address', () => {
+  const Opener = ({ entry }: { entry: ServerEntry }) => {
+    const { open } = useSession();
+    return (
+      <button type="button" onClick={() => open(entry)}>
+        open
+      </button>
+    );
+  };
+  const openFrom = async (entry: ServerEntry) => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, origin: HERE, host: 'localhost:3000', pathname: '/', search: '', hash: '', assign, reload: vi.fn() });
+    render(
+      <ServerProvider serverKey={HOME} client={createClient({ fetch: (async () => new Response('{}', { status: 404 })) as typeof fetch })}>
+        <Opener entry={entry} />
+      </ServerProvider>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'open' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(`/s/${NEW}/`));
+  };
+
+  it('carries the sign-in over when the new address proves the pinned key', async () => {
+    const pair = await newPair();
+    const net = await network({ [NEW]: { pair } });
+    vi.stubGlobal('fetch', net.fetch);
+    saveServer({ key: OLD, url: `https://${OLD}`, id: 'rbxs_reading', name: 'Reading Room', token: 'rbxu_ada_x', pin: net.keys[NEW] });
+    await openFrom({ key: NEW, url: `https://${NEW}`, id: 'rbxs_reading', name: 'Reading Room' });
+    expect(readServers().slice(1)).toEqual([{ key: NEW, url: `https://${NEW}`, id: 'rbxs_reading', was: [OLD], name: 'Reading Room', token: 'rbxu_ada_x', pin: net.keys[NEW] }]);
+    expect(lastMove()).toEqual({ from: OLD, to: NEW, name: 'Reading Room' });
+    expect(net.tokensTo(NEW)).toEqual([]);
+  });
+
+  it('keeps the old sign-in where it is when the new address claims the id but proves another key', async () => {
+    const net = await network({ [NEW]: { pair: await newPair() } });
+    vi.stubGlobal('fetch', net.fetch);
+    saveServer({ key: OLD, url: `https://${OLD}`, id: 'rbxs_reading', name: 'Reading Room', token: 'rbxu_ada_x', pin: 'the-real-key' });
+    await openFrom({ key: NEW, url: `https://${NEW}`, id: 'rbxs_reading', name: 'Reading Room' });
+    expect(readServers().slice(1).map((e) => [e.key, e.token])).toEqual([[OLD, 'rbxu_ada_x'], [NEW, undefined]]);
+    expect(lastMove()).toBeNull();
+  });
+
+  it('replaces a bookmark that had no sign-in', async () => {
+    vi.stubGlobal('fetch', (await network({})).fetch);
+    saveServer({ key: OLD, url: `https://${OLD}`, id: 'rbxs_reading', name: 'Reading Room' });
+    await openFrom({ key: NEW, url: `https://${NEW}`, id: 'rbxs_reading', name: 'Reading Room', token: 'rbxu_ada_new' });
+    expect(readServers().slice(1)).toEqual([{ key: NEW, url: `https://${NEW}`, id: 'rbxs_reading', was: [OLD], name: 'Reading Room', token: 'rbxu_ada_new' }]);
   });
 });
