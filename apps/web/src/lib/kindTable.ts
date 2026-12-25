@@ -108,6 +108,7 @@ export const toRow = (fields: Field[], r: QueryRow): DataRow => ({
 export const toColumn = (f: Field, width?: number): DataColumn => ({
   id: f.key,
   label: f.label,
+  ...('crm' in f.ref ? { space: f.ref.space === 'me' ? ('me' as const) : ('team' as const) } : {}),
   type: f.type,
   plain: YEARLIKE.test(f.key),
   currency: f.predicate?.meta.currency,

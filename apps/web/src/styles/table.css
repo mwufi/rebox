@@ -53,15 +53,11 @@
   text-overflow: ellipsis;
 }
 
-/* What only some can see lies on their paper, here as everywhere. */
-.row-list-by[data-space] {
-  padding: 0 6px;
+/* What only some can see is underlined, here as everywhere. An entry or a column of theirs has their icon instead. */
+:is(.td, .row-list-by)[data-said] {
   border-radius: 4px;
-  background: var(--space-paper);
-}
-
-.tr .td[data-space] {
-  background: var(--space-paper);
+  text-decoration: underline 2px var(--space-line);
+  text-underline-offset: 4px;
 }
 
 .td[data-num],

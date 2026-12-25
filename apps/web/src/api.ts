@@ -342,8 +342,8 @@ export interface ClientOptions {
   fetch?: typeof fetch;
   /** Sent as the Bearer token on every call that does not bring its own. */
   token?: string;
-  /** Asks for what everyone who can open the graph sees, and nothing private to the token's owner (CONTRACTS §15). */
-  asEveryone?: boolean;
+  /** Asks for what these people see instead of what the token's owner does (CONTRACTS §15). */
+  see?: 'team' | 'everyone';
 }
 
 /** GET /v0/server (CONTRACTS §15). */
@@ -385,6 +385,8 @@ export interface ServerCard {
     local_ids?: string;
     /** The same for ids this person mints in the Team space. */
     team_ids?: string;
+    /** Answered as the rest of the team is: what only this person can see is left out. */
+    seeing?: 'team';
     /** What this caller may do; absent on a server from before roles. */
     can?: { suggest?: boolean; publish?: boolean; review?: boolean; vocabulary?: boolean; manage?: boolean; team?: boolean; remove?: boolean };
   };
@@ -591,7 +593,7 @@ export function createClient(opts: ClientOptions = {}) {
     if (init.body !== undefined) headers['content-type'] = 'application/json';
     const token = init.token || opts.token;
     if (token) headers.authorization = `Bearer ${token}`;
-    if (token && opts.asEveryone) headers['x-rebox-see'] = 'everyone';
+    if (token && opts.see) headers['x-rebox-see'] = opts.see;
     return f(`${base}${path}`, {
       method,
       headers,

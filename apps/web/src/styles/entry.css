@@ -154,80 +154,85 @@
   gap: 4px;
 }
 
-/* Private facts lie on the paper of their space. In an entry that is private itself, all of them would. */
+/*
+ * What only some can see is underlined: solid for the team, dotted for the reader. What everyone can
+ * see has no mark. In an entry that is private itself every line would have one, so none does.
+ */
 :is(.fact-list dd, .links > li, .tl-event)[data-space] {
-  margin-inline: -8px;
-  padding-inline: 8px;
   border-radius: 4px;
-  background: var(--space-paper);
 }
 
 :is(.fact-list dd, .links > li, .tl-event)[data-space] .source {
   color: var(--space-ink);
 }
 
-.links > li[data-space] {
-  border-bottom-color: var(--paper);
+:is(.fact-list dd, .tl-event)[data-space] .said,
+:is(.links > li, .tl-event)[data-space] .entity-name {
+  text-decoration: underline 2px var(--space-line);
+  text-underline-offset: 4px;
 }
 
-.fact-list dd[data-space] + dd[data-space] {
-  margin-top: 2px;
+/* The line and the name beside it have said it already. */
+:is(.links > li, .tl-event)[data-space] .private-mark,
+:is(.fact-list dd, .links > li, .tl-event)[data-space] .source svg {
+  display: none;
 }
 
-.entry-page[data-space='team'] :is(.fact-list dd, .links > li, .tl-event)[data-space='team'],
-.entry-page[data-space='me'] :is(.fact-list dd, .links > li, .tl-event)[data-space='me'] {
-  background: none;
+.entry-page[data-space='team'] :is(.fact-list dd, .links > li, .tl-event)[data-space='team'] :is(.said, .entity-name),
+.entry-page[data-space='me'] :is(.fact-list dd, .links > li, .tl-event)[data-space='me'] :is(.said, .entity-name) {
+  text-decoration: none;
 }
 
 .entry-page[data-space] .entry-head {
   background: linear-gradient(var(--space-paper), transparent);
 }
 
-.entry-audience {
+/* Pointing at a lens lights up what it adds, and dims what it would leave out. */
+:is(.fact-list dd, .links > li, .tl-event, .crm-panel, .td, .row-list-by)[data-space] {
+  transition:
+    background 0.12s,
+    opacity 0.12s;
+}
+
+[data-lit='team'] :is(.fact-list dd, .links > li, .tl-event, .crm-panel, .td, .row-list-by)[data-space='team'],
+[data-lit='me'] :is(.fact-list dd, .links > li, .tl-event, .crm-panel, .td, .row-list-by)[data-space='me'] {
+  background: var(--space-paper);
+}
+
+[data-lit='team'] :is(.fact-list dd, .links > li, .tl-event)[data-space='team'],
+[data-lit='me'] :is(.fact-list dd, .links > li, .tl-event)[data-space='me'] {
+  margin-inline: -8px;
+  padding-inline: 8px;
+}
+
+[data-lit='everyone'] :is(.fact-list dd, .links > li, .tl-event, .crm-panel, .row-list-by)[data-space],
+[data-lit='team'] :is(.fact-list dd, .links > li, .tl-event, .crm-panel, .row-list-by)[data-space='me'] {
+  opacity: 0.25;
+}
+
+.entry-lens {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  align-self: flex-start;
-  gap: 4px 8px;
+  gap: 2px;
   margin: 2px 0 0 -6px;
-  padding: 2px 6px;
-  border: 0;
-  border-radius: var(--radius);
-  background: none;
   font-size: var(--t-xs);
-  line-height: 20px;
+  line-height: 24px;
 }
 
-.entry-audience:hover,
-.entry-audience[data-popup-open] {
-  background: var(--hover);
+.entry-lens .space-tag {
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
 }
 
-.who {
-  display: grid;
-  gap: 16px;
-  justify-items: start;
+.entry-lens button:hover {
+  background: var(--space-paper, var(--hover));
 }
 
-.who dl {
-  display: grid;
-  gap: 12px;
-  margin: 0;
-}
-
-.who dt {
-  font-size: var(--t-sm);
-  font-weight: 550;
-}
-
-.who dt .space-tag:not([data-space]) {
-  color: var(--ink);
-}
-
-.who dd {
-  margin: 2px 0 0;
-  color: var(--ink-2);
-  font-size: var(--t-sm);
+.entry-lens [data-out] {
+  opacity: 0.45;
 }
 
 .entry-title p > span {

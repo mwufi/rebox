@@ -71,7 +71,7 @@ export function EntityChip({
   return (
     <Link to={href ?? `/e/${encodeURIComponent(entity.id)}`} className="entity-chip" tabIndex={tabIndex}>
       {(picture === 'always' || avatarOf(entity)) && <Avatar entity={entity} size={size} />}
-      <span>{displayName(entity)}</span>
+      <span className="entity-name">{displayName(entity)}</span>
       <PrivateMark id={entity.id} />
     </Link>
   );

@@ -4,6 +4,7 @@ import { AccessIcon, accessName } from '../components/Audience';
 import { AccountMenu } from '../components/AccountMenu';
 import { KindGlyph } from '../components/bits';
 import { useAddEntry } from '../components/AddEntry';
+import { LensSwitch } from '../components/Lens';
 import { AddServer, GraphTile, ServerSwitcher } from '../components/Servers';
 import { CrmNav } from '../crm';
 import { kindLabel } from '../lib/format';
@@ -55,6 +56,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
         <ServerSwitcher />
         {adding && !problem && <IconButton variant="frame" label="Add an entry" icon={<Plus size={18} />} onClick={() => adding.add()} />}
       </div>
+      {!problem && <LensSwitch />}
       {!problem && (
         <nav className="side-nav" aria-label="Main">
           <button type="button" className="side-item" onClick={onSearch}>

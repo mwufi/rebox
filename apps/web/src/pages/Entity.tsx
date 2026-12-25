@@ -6,6 +6,7 @@ import { Skel, SkelRows } from '../components/bits';
 import { EdgeGroup, TiedList } from '../components/Connections';
 import { AddButton } from '../components/Editing';
 import { EntryHeader } from '../components/EntryHeader';
+import { HiddenEntry } from '../components/Lens';
 import { FactList } from '../components/Facts';
 import { MiniGraph } from '../components/MiniGraph';
 import { TimelineView } from '../components/Timeline';
@@ -15,6 +16,7 @@ import { spaceOfId, spaceOfLayer } from '../lib/audience';
 import { groupFacts, linkSections, sourcesOf, type PredicateIndex } from '../lib/facts';
 import { displayName, plural, sourceName } from '../lib/format';
 import { primeCache, useApi, useAsync, usePredicates, useTitle } from '../lib/hooks';
+import { useSession } from '../lib/session';
 import { NotFound } from './NotFound';
 
 /** Shown elsewhere on the page: the picture, the line under the name, the timeline. */
@@ -127,6 +129,7 @@ export function EntityPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const preds = usePredicates();
+  const { lens } = useSession();
   const r = useAsync(`entity:${id}`, (signal) => client.entity(id, { signal }));
 
   const view = r.data ? (isRedirect(r.data) ? r.data.entity : r.data) : undefined;
@@ -141,7 +144,7 @@ export function EntityPage() {
     }
   }, [r.data, id, navigate]);
 
-  if (r.error instanceof ApiError && r.error.status === 404) return <NotFound what={`No entry with id ${id}.`} />;
+  if (r.error instanceof ApiError && r.error.status === 404) return lens !== 'me' ? <HiddenEntry /> : <NotFound what={`No entry with id ${id}.`} />;
 
   return (
     <div className="entry-page" data-space={(view && spaceOfId(view.id)) ?? undefined}>

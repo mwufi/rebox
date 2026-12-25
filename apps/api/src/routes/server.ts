@@ -31,7 +31,8 @@ export function serverRoutes(deps: RouteDeps) {
       you.avatar = account?.avatar ?? null;
       you.graph_role = p.graphRole;
       you.layers = await privateLayers(db, p);
-      you.local_ids = localIdPrefix(p.viewer!);
+      if (p.asTeam) you.seeing = 'team';
+      else you.local_ids = localIdPrefix(p.viewer!);
       if (can(p, s.writes).team) you.team_ids = TEAM_ID_PREFIX;
     }
     if (can(p, s.writes).review) you.waiting = await db.withView(NO_VIEW, waiting);

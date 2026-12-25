@@ -28,20 +28,20 @@ function Value({ fact }: { fact: Fact }) {
   const { byId } = usePredicates();
   const meta = byId.get(fact.predicate)?.meta;
   if (meta?.format === 'rating') return <Rating value={Number(fact.value)} label={labelOf(fact.predicate, byId)} />;
-  if (meta?.format === 'email' || meta?.format === 'phone') return <a href={contactHref(meta.format, String(fact.value))}>{String(fact.value)}</a>;
+  if (meta?.format === 'email' || meta?.format === 'phone') return <a className="said" href={contactHref(meta.format, String(fact.value))}>{String(fact.value)}</a>;
   const formatted = formatText(meta, fact.value);
-  if (formatted) return <span>{formatted}</span>;
-  if (typeof fact.value === 'number') return <span>{fact.value.toLocaleString('en-US', { useGrouping: !YEARLIKE.test(fact.predicate), maximumFractionDigits: 20 })}</span>;
+  if (formatted) return <span className="said">{formatted}</span>;
+  if (typeof fact.value === 'number') return <span className="said">{fact.value.toLocaleString('en-US', { useGrouping: !YEARLIKE.test(fact.predicate), maximumFractionDigits: 20 })}</span>;
   const text = attrText(fact.value);
   const href = hrefFor(fact.predicate, fact.value);
   if (href) {
     return (
-      <a href={href} target="_blank" rel="noopener noreferrer nofollow">
+      <a className="said" href={href} target="_blank" rel="noopener noreferrer nofollow">
         {text}
       </a>
     );
   }
-  return <span>{text}</span>;
+  return <span className="said">{text}</span>;
 }
 
 export function FactList({ groups }: { groups: FactGroup[] }) {

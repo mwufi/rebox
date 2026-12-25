@@ -550,29 +550,76 @@
 }
 
 /* Over the page while it is shown as everyone sees it. */
+/* Whose eyes the graph is seen with: one of two or three, widest audience first. */
+.lens {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin: 0 0 12px;
+  padding: 2px;
+  border-radius: var(--radius);
+  background: var(--frame-hover);
+}
+
+.lens button {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: calc(var(--radius) - 2px);
+  background: none;
+  color: var(--on-frame-2);
+  font-size: var(--t-xs);
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.lens button:hover {
+  color: var(--on-frame);
+}
+
+.lens button[aria-pressed='true'] {
+  background: var(--paper);
+  color: var(--ink);
+}
+
 .seeing {
-  position: sticky;
-  z-index: 5;
-  top: 0;
+  position: fixed;
+  z-index: 6;
+  bottom: 24px;
+  left: calc(50vw + (var(--rail, 0px) + 232px) / 2);
+  translate: -50% 0;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px var(--gutter);
+  gap: 8px;
+  padding: 6px 6px 6px 14px;
+  border-radius: var(--radius-lg);
   background: var(--ink);
   color: var(--paper);
   font-size: var(--t-sm);
+  white-space: nowrap;
+  box-shadow: var(--shadow);
+}
+
+.phone .seeing {
+  left: 50vw;
+}
+
+body:has(.seeing) .toasts {
+  bottom: 80px;
 }
 
 .seeing svg {
   flex: none;
 }
 
-.seeing > span {
-  flex: 1;
-}
-
 .seeing-stop,
 .seeing-stop:hover {
+  margin-left: 6px;
   background: var(--paper);
   color: var(--ink);
 }

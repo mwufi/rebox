@@ -7,8 +7,8 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { useHref, useNavigate } from 'react-router-dom';
 import { displayName } from '../../lib/format';
 import { usePhone } from '../../lib/useMedia';
-import { spaceOfId } from '../../lib/audience';
-import { Avatar, PrivateMark } from '../Entity';
+import { PRIVATE_SAYS, spaceOfId } from '../../lib/audience';
+import { Avatar, PrivateMark, SpaceIcon } from '../Entity';
 import { IconButton } from '../Button';
 import { Checkbox } from '../Field';
 import { Menu, type MenuItem } from '../Menu';
@@ -328,6 +328,11 @@ function Grid({
       <>
         {column?.icon}
         <span className="th-label">{column?.label ?? nameLabel}</span>
+        {column?.space && (
+          <span className="private-mark" data-space={column.space} title={PRIVATE_SAYS[column.space]}>
+            <SpaceIcon space={column.space} size={12} />
+          </span>
+        )}
         {sorted && (sorted === 'asc' ? <ArrowUp size={13} aria-hidden /> : <ArrowDown size={13} aria-hidden />)}
       </>
     );
@@ -411,6 +416,7 @@ function Grid({
                       className="td"
                       data-num={toRight(column.type) ? '' : undefined}
                       data-space={row.spaces?.[column.id]}
+                      data-said={(row.spaces?.[column.id] && !column.space) || undefined}
                       data-active={isActive || isEditing ? '' : undefined}
                       onClick={(e) => {
                         if ((e.target as HTMLElement).closest('a,button')) return;
@@ -538,7 +544,7 @@ function RowList({ label, rows, columns, nameLabel = 'Name', sort, onSortChange,
                 </span>
               </span>
               {sorted && (
-                <span className="row-list-by" data-space={row.spaces?.[sorted.id]}>
+                <span className="row-list-by" data-space={row.spaces?.[sorted.id]} data-said={row.spaces?.[sorted.id] ? '' : undefined}>
                   {sorted.type === 'url' || sorted.type === 'record' ? cellText(sorted, valueOf(row, sorted)) : <CellView column={sorted} value={valueOf(row, sorted)} label={sorted.label} />}
                 </span>
               )}

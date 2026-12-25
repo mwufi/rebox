@@ -58,7 +58,7 @@ export function TablePage() {
 function KindTable({ kind }: { kind: string }) {
   const client = useApi();
   const navigate = useNavigate();
-  const { server, card } = useSession();
+  const { server, card, lens } = useSession();
   const { list: preds, byId, loading: predsLoading } = usePredicates();
   const [params, setParams] = useSearchParams();
   const place = `${server.key}/${kind}`;
@@ -227,7 +227,7 @@ function KindTable({ kind }: { kind: string }) {
         count={count === undefined ? undefined : `${count.toLocaleString('en-US')}${count >= COUNT_CAP ? '+' : ''}`}
         actions={
           <>
-            {changed && (
+            {changed && lens === 'me' && (
               <Button variant={view ? 'default' : 'ghost'} size="sm" icon={<Save size={15} />} onClick={() => (view ? void keep(view.name) : setNaming('new'))}>
                 {phone ? 'Save' : view ? 'Save changes' : 'Save view'}
               </Button>
