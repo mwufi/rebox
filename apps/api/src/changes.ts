@@ -75,6 +75,8 @@ export function mintId(kind: string, identity: ReadonlyMap<string, readonly stri
   return null;
 }
 const randomId = (kind: string) => `rbx:${kind}:${base32(randomBytes(13)).slice(0, 20)}`;
+/** For a thing with no identity: the same seed always gives the same id. */
+export const seededId = (kind: string, seed: string) => `rbx:${kind}:${base32(createHash('sha256').update(seed).digest()).slice(0, 20)}`;
 
 /** Puts identity values in their stored form and checks what the writer cannot: the new things. */
 export function prepare(body: Changes, vocab: Vocab): Changes {
@@ -129,7 +131,7 @@ export async function findExisting(tx: Tx, body: Changes, vocab: Vocab): Promise
 }
 
 /** One stable key per fact, so the next person's change replaces this one instead of standing beside it. */
-function sourceRef(p: Predicate | undefined, value: unknown): string {
+export function sourceRef(p: Predicate | undefined, value: unknown): string {
   if (!p || isEdge(p) || p.cardinality === 'one') return 'people';
   return `people:${createHash('sha256').update(JSON.stringify(value ?? null)).digest('hex').slice(0, 16)}`;
 }

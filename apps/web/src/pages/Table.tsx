@@ -1,17 +1,19 @@
 /** Every entry of one kind, as a table or a gallery. All of its state is in the address, so a link reopens it. */
-import { Columns3, Download, Ellipsis, LayoutGrid, Link2, Lock, Pencil, Plus, Rows3, Save, Trash2, Users } from 'lucide-react';
+import { Columns3, Download, Ellipsis, LayoutGrid, Link2, Lock, Pencil, Plus, Rows3, Save, Trash2, Upload, Users } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Filters, canFilter } from '../components/Filters';
 import { Gallery } from '../components/Gallery';
 import { KindGlyph } from '../components/bits';
 import { useAddEntry } from '../components/AddEntry';
+import { useMayEdit } from '../components/EditFact';
 import { SaveMany } from '../components/SaveToList';
 import { AddManyTo, useSpaceTable } from '../crm/table';
 import { downloadCsv, toCsv } from '../lib/csv';
 import { kindLabel, oneKind, titled } from '../lib/format';
 import { useApi, usePredicates, useTitle } from '../lib/hooks';
 import { MAX_FIELDS, defaultKeys, defaultSort, fieldsFor, tableQuery, toColumn, toRow, useRows, type Field } from '../lib/kindTable';
+import { OWN_KINDS } from '../lib/kinds';
 import { decodeRow, encodeRow, type Row } from '../lib/queryState';
 import { useSession } from '../lib/session';
 import { usePhone } from '../lib/useMedia';
@@ -66,6 +68,7 @@ function KindTable({ kind }: { kind: string }) {
   const [naming, setNaming] = useState<'new' | 'rename' | null>(null);
 
   const adding = useAddEntry();
+  const mayImport = useMayEdit() === 'publish' && !OWN_KINDS.has(kind);
   const phone = usePhone();
 
   const team = useSpaceTable(kind);
@@ -176,6 +179,7 @@ function KindTable({ kind }: { kind: string }) {
 
   const more: MenuItem[] = [
     ...(phone ? [{ label: 'Copy link', icon: <Link2 size={15} />, onSelect: () => void copyLink() }] : []),
+    ...(mayImport ? [{ label: 'Import CSV', icon: <Upload size={15} />, onSelect: () => navigate(`/import?kind=${kind}`) }] : []),
     { label: 'Export CSV', icon: <Download size={15} />, onSelect: () => void exportRows() },
     ...(view
       ? ([

@@ -5,7 +5,7 @@ import { moveCard } from '../src/crm/Board';
 import { batches, parseCsv } from '../src/crm/csv';
 import { readNew } from '../src/crm/FindEntry';
 import { ageText, dayText, isOverdue, moneyText, parseMoney, today } from '../src/crm/format';
-import { choicesFor, dateOrder, guessMapping, guessType } from '../src/crm/mapping';
+import { choicesFor, fittingKind, dateOrder, guessMapping, guessType } from '../src/crm/mapping';
 import { decodeRow, encodeRow, paramsToState, stateToQuery } from '../src/lib/queryState';
 import { PREDICATES, PRED_INDEX, ref } from './fixtures';
 
@@ -58,6 +58,26 @@ describe('guessing what columns are', () => {
     const labels = (p: Pipeline | null) => choicesFor('company', p, [], PREDICATES).map((c) => c.label);
     expect(labels(DEALS)).toContain('Stage');
     expect(labels(null)).not.toContain('Stage');
+  });
+
+  it('reads a library: the title is the name, and an author or a genre is a link', () => {
+    const book = (id: string, subject_kinds: string[], object_kind: string | null, meta: Predicate['meta'] = {}): Predicate => ({ id, subject_kinds, object_kind, cardinality: 'many', meta });
+    const library = [
+      book('name', ['author', 'book', 'genre'], null),
+      book('published', ['book'], null, { label: 'First published', value_type: 'int' }),
+      book('translated', ['author'], 'book'),
+      book('wrote', ['author'], 'book'),
+      book('in_genre', ['book'], 'genre', { label: 'Genre' }),
+      book('email', ['book'], null, { private: true }),
+    ];
+    const choices = choicesFor('book', null, [], library, true);
+    expect(guessMapping(['Title', 'Author', 'Year', 'Genres', 'Email', 'Owner'].map((n) => column(n)), 'book', choices)).toEqual([
+      { to: 'name' }, { to: 'link_from', predicate: 'wrote', kind: 'author', by: 'name' }, { to: 'fact', predicate: 'published' }, { to: 'link', predicate: 'in_genre', by: 'name' }, null, null,
+    ]);
+    expect(fittingKind(['Title', 'Author', 'Year'].map((n) => column(n)), ['author', 'book', 'genre'], library)).toBe('book');
+    expect(fittingKind([column('Anything')], ['author', 'book'], library)).toBe('author');
+    const editors = library.map((p) => (p.id === 'wrote' ? { ...p, id: 'edited' } : p));
+    expect(guessMapping([column('Author')], 'book', choicesFor('book', null, [], editors, true))).toEqual([null]);
   });
 
   it('leaves out what the graph hides', () => {

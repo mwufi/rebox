@@ -60,6 +60,8 @@ const ROUTES: Walk[] = [
   { route: 'GET /v0/edits', allowed: everyone },
   { route: 'POST /v0/edits', allowed: signedIn },
   { route: 'POST /v0/edits/:id/undo', allowed: signedIn, path: '/v0/edits/none/undo' },
+  { route: 'POST /v0/imports/preview', allowed: team },
+  { route: 'POST /v0/imports/:id/rows', allowed: team, path: '/v0/imports/import-0000000000000000/rows' },
   { route: 'POST /v0/entities/:id/duplicate', allowed: signedIn, path: `/v0/entities/${person}/duplicate` },
   { route: 'GET /v0/suggestions', allowed: [...signedIn, 'admin'] },
   { route: 'POST /v0/suggestions/:id/accept', allowed: stewards, path: '/v0/suggestions/0/accept' },

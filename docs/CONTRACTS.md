@@ -421,7 +421,7 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 | --- | --- |
 | `POST /v0/edits {"changes": [Change], "new?": {key: {"kind"}}, "note?", "source?"}` | with `you.can.publish`: writes the changes → `{published: true, entities: {key: id}, action}`. With `you.can.suggest` only: 202 `{published: false, suggestion}`. 409 `exists` with `entities` when a new thing is already on the graph |
 | `GET /v0/edits?by=&limit=&before=` | what people changed lately → `{events, next}` |
-| `POST /v0/edits/:id/undo {"note?"}` | takes a whole action back → `{action}` |
+| `POST /v0/edits/:id/undo {"note?"}` | takes a whole action back → `{action, kept}` |
 | `GET /v0/entities/:id/history?limit=&before=` | everything that happened to one entity, newest first → `{events, next}` |
 | `POST /v0/entities/:id/duplicate {"of", "note?"}` | puts the pair in the review queue (§7) → `{review_id}` |
 | `GET /v0/suggestions?status=open&mine=&limit=&before=` | stewards: everyone's; anyone else: their own → `{suggestions, next}` |
@@ -434,8 +434,8 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 - A new thing gets the id the worker would mint for the same identity (§3), or a random one when it has none. If something of that kind already has the same website, domain or handle, the request is refused with the entity to use. A suggestion that hits this when it is accepted adds its facts to the existing entity, which keeps its name.
 - **Suggestions** need a source or a note. They are checked in full when filed (the write is run and rolled back), are visible only to their author and to stewards, and are not claims until accepted. Accepting publishes them under the author's name with `approved_by`. An account can have 100 open, and 100 open duplicate reports.
 - `current` on each change of a suggestion is what the public graph says at that moment.
-- **History** events have a `type`: `edit` (`id`, `by`, `approved_by`, `note`, `layer`, `undoes`, `undone`, `changes: [{subject, predicate, object, before, after}]`), `merge` / `split` (`from`, `into`, `by`, `undone`; `/v0/admin/split` takes back a merge that is not undone), and `bot` (`worker`, `source`, `layer`, `facts` first written that day). Row-level security applies: Team edits show only to the Team.
-- **Undo** puts back every fact the action changed, as a new action. It is refused while a newer change to any of them stands. On the public graph a steward may undo anything, and a person who may publish their own; in the Team space anyone in the Team. Undoing the change that created a page removes the page if nothing else mentions it.
+- **History** events have a `type`: `edit` (`id`, `by`, `approved_by`, `note`, `layer`, `undoes`, `undone`, `changes: [{subject, predicate, object, before, after}]`, the first 50 of `total`), `merge` / `split` (`from`, `into`, `by`, `undone`; `/v0/admin/split` takes back a merge that is not undone), and `bot` (`worker`, `source`, `layer`, `facts` first written that day). Row-level security applies: Team edits show only to the Team.
+- **Undo** puts back every fact the action changed, as a new action. It is refused while a newer change to any of them stands, except for an import (§22), which leaves those facts as they are and counts them in `kept`. On the public graph a steward may undo anything, and a person who may publish their own; in the Team space anyone in the Team. Undoing the change that created a page removes the page if nothing else mentions it.
 - `you.waiting` on the card of a steward counts open suggestions, review items and removal requests.
 
 ## 20. Removal on request (migration 0023)
@@ -493,12 +493,12 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 
 **Imports.** The client reads the file and sends rows, at most 500 per request.
 
-1. `POST /imports/preview {"kind", "pipeline_id?", "mapping", "options?", "rows"}` writes nothing → per row `{key, name, action: create|update|skip, match, others, problems}`. Rows with the same `key` become one entry. `others` are entities that could be meant, such as one with the same name.
+1. `POST /imports/preview {"kind", "pipeline_id?", "mapping", "options?", "rows"}` writes nothing → per row `{key, name, action: create|update|skip, match, others, adds, problems}`. Rows with the same `key` become one entry. `others` are entities that could be meant, such as one with the same name. `adds` are the linked entries that are not there yet, `{kind, name}`.
 2. `POST /imports` with the same body, `filename?` instead of `rows` → `{id, ...}`; creates the new fields the mapping asks for (stewards only).
 3. `POST /imports/:id/rows {"offset", "rows", "decisions?"}` for each batch → `{created, updated, skipped, problems}`. `decisions` maps a row number to an entity id, `"new"` or `"skip"`. Sending a batch again changes nothing more.
 4. `POST /imports/:id/finish`. `POST /imports/:id/undo` takes back what it added and puts back values it replaced; an entry someone has worked on since stays, and `kept` counts those.
 
-- `mapping` has one item per column, or null to leave it out: `{to: name}`, `first_name`, `last_name`, `{to: fact, predicate}`, `{to: field, field}`, `{to: new_field, name, type}`, `owner`, `stage`, `value`, `note`, `{to: link, predicate, by: "name" or an identity predicate}`, `{to: link_prop, predicate, prop}`.
+- `mapping` has one item per column, or null to leave it out: `{to: name}`, `first_name`, `last_name`, `{to: fact, predicate}`, `{to: field, field}`, `{to: new_field, name, type}`, `owner`, `stage`, `value`, `note`, `{to: link, predicate, by: "name" or an identity predicate}`, `{to: link_prop, predicate, prop}`, and `{to: link_from, predicate, kind, by}` for a link that starts at the other entry (a book's author `wrote` it). `;` separates several names in one cell of a link.
 - `options`: `overwrite` (default false: only what is empty is filled, on an entry and on its card), `match_names` (default false: an exact, unique name is a suggestion, not a match), `date_order` (`mdy` or `dmy`).
 - The names of entries, fields, options, pipelines and stages are one line: a line break or control character in one becomes a space.
 - An amount that names another currency than the space's (`€3M`, `3M EUR`) is left out and listed under `problems`: nothing converts it.
@@ -510,6 +510,19 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 - Filters: `{"crm": {"tracked": bool}}`, `{"crm": {"pipeline", "stages?", "not?"}}`, `{"crm": {"owner": id or null}}`, `{"crm": {"touched_since": date, "not?"}}`, `{"crm": {"field", one or more of "in": [..], "gte", "lte", "contains", "empty": bool}}`. "On the pipeline" is true if any card is.
 - Columns: `{"crm": "owner" | "last_touch" | "pipelines" | <field id>}`; the cell's key is `crm:<name>`. A field that holds an entry has it as `entity`. `sort` takes the same, with `order`.
 - A field or pipeline that the caller cannot see, or that belongs to another space than `space` names, is a 400, "no such field".
+
+## 22. Importing a CSV into the public graph
+
+Editors and up, and members of a graph whose public editing is open: whoever may publish (§17). Rows are read and matched as in §21, but against the public graph only, and `mapping` has none of the Team's targets (`stage`, `value`, `owner`, `note`, fields). A private predicate is refused.
+
+| Route | |
+| --- | --- |
+| `POST /v0/imports/preview {"kind", "mapping", "options?", "rows"}` | writes nothing → `{rows}` as in §21 |
+| `POST /v0/imports/:id/rows {"kind", "mapping", "options?", "offset", "rows", "decisions?"}` | writes one batch → `{created, updated, skipped, problems}` |
+
+- The browser makes `:id`: `import-` and 16 to 40 of `[a-z0-9]`. It is the `action` of every edit the import makes (§19), so all batches are one event in history, under the name of the person who imported, and `POST /v0/edits/:id/undo` takes all of it back.
+- Sending a batch again changes nothing more. An id that someone else used, or that was undone, is refused.
+- Facts go through the same writer as every edit by hand, so removed entries (§20) stay out.
 
 ## 50. Starter templates (migration 0051)
 

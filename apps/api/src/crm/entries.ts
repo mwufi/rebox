@@ -8,14 +8,14 @@
  * which nobody outside the layer can read) and moves the space's rows over.
  */
 import { z } from 'zod';
-import type { Db, Tx } from '../db.js';
+import type { Db, Tx, View } from '../db.js';
 import { canonicalIds, entityRefs, type EntityRef } from '../entities.js';
 import { badRequest, notFound } from '../errors.js';
 import { foldFacts } from '../fold.js';
 import { isShared, MAX_HOLDERS } from '../keys.js';
 import { isNormalizerName, normalizers } from '../normalize.js';
 import type { Vocab } from '../vocab.js';
-import type { Writer } from '../writer.js';
+import type { Actor, Writer } from '../writer.js';
 import type { Space } from './access.js';
 import { loadCards } from './cards.js';
 import { loadNotes, loadTasks } from './notes.js';
@@ -48,7 +48,7 @@ export interface Wanted {
 }
 
 /** The keys that say who this is; `info@acme.com` or `linktr.ee` is kept as a fact only. */
-const telling = (w: Wanted) => w.keys.filter((k) => !isShared(w.kind, k.predicate, k.value, w.name));
+export const telling = (w: Wanted) => w.keys.filter((k) => !isShared(w.kind, k.predicate, k.value, w.name));
 
 /** For each wanted entry, the un-merged entities its keys find, the strongest key's first. */
 export async function findByKeys(tx: Tx, wanted: readonly Wanted[]): Promise<string[][]> {
@@ -101,6 +101,30 @@ export function localId(s: Space, entry: Wanted, fallback: string): string {
   return `local:${kind}:${s.idPrefix}${s.digest(seed).slice(0, 20)}`;
 }
 
+/** Where entries are made: a space, or the graph itself. */
+export interface Place {
+  layer: string;
+  view: View;
+  actor: Actor;
+  /** The ids of entries that nothing visible matches; the same entry and seed always give the same id. */
+  newIds(tx: Tx, entries: readonly { entry: Wanted; seed: string }[]): Promise<string[]>;
+  /** What tells one statement from the next in the layer: an entry may have several values of `many`. */
+  sourceRef(predicate: string, value: unknown, many: boolean): string;
+  /** The same for a link that an import states. */
+  linkRef: string;
+}
+
+const text = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value));
+
+export const placeOf = (s: Space): Place => ({
+  layer: s.layer,
+  view: s.view,
+  actor: s.actor,
+  newIds: async (_tx, entries) => entries.map(({ entry, seed }) => localId(s, entry, seed)),
+  sourceRef: (predicate, value, many) => `crm:${many ? `${predicate}:${text(value)}` : predicate}`.slice(0, 1000),
+  linkRef: 'crm:import',
+});
+
 export interface Fact {
   predicate: string;
   value: unknown;
@@ -126,16 +150,18 @@ export interface MadeEntry {
 
 /**
  * Finds or creates the entity behind each input and fills in what is not known yet: a found entity
- * keeps its name and gains only keys and facts nobody has stated. Claims go through the writer, the
- * only write path for facts; it commits before the caller stores rows about the entries, and
- * repeating the call after a failure finds the same entities.
+ * keeps its name and gains only keys and facts nobody has stated, unless `replace` lets a new value
+ * take the place of one. Claims go through the writer, the only write path for facts; it commits
+ * before the caller stores rows about the entries, and repeating the call after a failure finds the
+ * same entities.
  */
-export async function makeEntries(db: Db, writer: Writer, s: Space, inputs: readonly EntryInput[]): Promise<MadeEntry[]> {
-  const { made, claims } = await db.withView(s.view, async (tx) => {
+export async function makeEntries(db: Db, writer: Writer, place: Place, inputs: readonly EntryInput[], replace = false): Promise<MadeEntry[]> {
+  const { made, claims } = await db.withView(place.view, async (tx) => {
     const found = await findByKeys(tx, inputs);
+    const ids = await place.newIds(tx, inputs.map((entry) => ({ entry, seed: entry.seed ?? newId() })));
     const made = inputs.map((input, i): MadeEntry => {
       const id = input.entity ?? found[i]![0];
-      return id ? { id, created: false } : { id: localId(s, input, input.seed ?? newId()), created: true };
+      return id ? { id, created: false } : { id: ids[i]!, created: true };
     });
     const statements = inputs.flatMap((input, i) => [
       ...(made[i]!.created ? [{ i, predicate: 'name', value: (input.name ?? nameFromKey(input.keys)) as unknown, many: false }] : []),
@@ -157,18 +183,18 @@ export async function makeEntries(db: Db, writer: Writer, s: Space, inputs: read
       const { id, created } = made[i]!;
       if (value === null || value === undefined) return [];
       const have = known.get(id);
-      const text = many ? `${predicate}:${typeof value === 'string' ? value : JSON.stringify(value)}` : predicate;
-      if (many ? have?.has(`${predicate}=${JSON.stringify(value)}`) : have?.has(predicate)) return [];
+      if (many || replace ? have?.has(`${predicate}=${JSON.stringify(value)}`) : have?.has(predicate)) return [];
       // Two rows about one entry: the first one to state something wins.
-      if (stated.has(`${id} ${text}`)) return [];
-      stated.add(`${id} ${text}`);
+      const statement = `${id} ${predicate}${many ? ` ${text(value)}` : ''}`;
+      if (stated.has(statement)) return [];
+      stated.add(statement);
       const subject = created ? { mint: { id, kind: inputs[i]!.kind } } : { id };
-      return [{ subject, predicate, value, source_ref: `crm:${text}`.slice(0, 1000) }];
+      return [{ subject, predicate, value, source_ref: place.sourceRef(predicate, value, many) }];
     });
     return { made, claims };
   });
   for (let i = 0; i < claims.length; i += 1000) {
-    await writer.write({ layer: s.layer, claims: claims.slice(i, i + 1000) }, s.actor);
+    await writer.write({ layer: place.layer, claims: claims.slice(i, i + 1000) }, place.actor);
   }
   return made;
 }
@@ -251,7 +277,7 @@ export async function addEntry(db: Db, writer: Writer, vocab: Vocab, s: Space, b
   await db.withView(s.view, (tx) => ensureSpace(tx, s));
   let made: MadeEntry;
   if (input.entity) made = { id: (await db.withView(s.view, (tx) => visibleEntity(tx, input.entity!))).id, created: false };
-  else [made] = (await makeEntries(db, writer, s, [{ kind, name: input.name ?? null, keys }])) as [MadeEntry];
+  else [made] = (await makeEntries(db, writer, placeOf(s), [{ kind, name: input.name ?? null, keys }])) as [MadeEntry];
   const added = await db.withView(s.view, async (tx) => {
     const ref = (await entityRefs(tx, [made.id])).get(made.id);
     const added = await addRecords(tx, s, [{ id: made.id, kind, label: ref?.name ?? null }]);
