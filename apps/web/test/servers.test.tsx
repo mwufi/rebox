@@ -221,6 +221,9 @@ describe('a server that will not let us read', () => {
     expect(await screen.findByRole('heading', { name: 'Reading Room is private' })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull();
     vi.stubGlobal('fetch', m.fetch);
+    expect(screen.getByText('Ask an owner for a sign-in link.')).toBeTruthy();
+    expect(screen.queryByLabelText('Token for Reading Room')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Use an access token' }));
     await userEvent.type(screen.getByLabelText('Token for Reading Room'), 'rbxu_ada_x');
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     await waitFor(() => expect(reload).toHaveBeenCalled());
