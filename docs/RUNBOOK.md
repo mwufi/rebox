@@ -77,7 +77,7 @@ If the worker container is not running, use `docker compose run --rm worker <cmd
 ### After a crash
 A worker killed mid-sync (OOM, `docker compose down`, machine restart) can leave raw records that were written to the raw store but not indexed in `raw_record`, so `replay` would not see them. And after an extract change, claims an older extract wrote stay in the graph until they are retracted. Recover per source, upstream sources first (`x_spider` before `x_parse`, `exa` before `exa_parse`):
 ```bash
-docker compose up -d                                                  # migrate, api, worker; jobs left running are re-queued (after stale_after_s)
+docker compose up -d                                                  # migrate, api, worker; jobs a crash left running are queued again after 6 hours; a normal stop queues them at once
 docker compose exec worker rebox-worker status                        # last_status per source
 docker compose exec worker rebox-worker raw reindex x_spider --dry-run
 docker compose exec worker rebox-worker raw reindex x_spider          # index raw files the crash left out
