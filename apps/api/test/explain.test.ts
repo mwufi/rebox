@@ -101,8 +101,16 @@ describe('indexes under RLS (rebox_app)', () => {
   });
 });
 
+interface PlanNode {
+  'Relation Name'?: string;
+  'Index Name'?: string;
+  'Plan Rows': number;
+  Plans?: PlanNode[];
+}
+const nodes = (n: PlanNode): PlanNode[] => [n, ...(n.Plans ?? []).flatMap(nodes)];
+
 describe('writes in a layer the statistics do not know', () => {
-  it('looks up each fact instead of reading the layer', async () => {
+  it('does not take the layer for an empty one', async () => {
     const layer = 'firm/unknown';
     await t.owner`insert into layer (id, scope, owner, source) values (${layer}, 'firm', null, 'crm') on conflict do nothing`;
     await t.owner`
@@ -114,10 +122,15 @@ describe('writes in a layer the statistics do not know', () => {
     const plan = await db.withView({ visible: ['public/bulk', layer], writable: [layer] }, async (tx) => {
       expect(await claimStates(tx, layer, keys)).toHaveLength(keys.length);
       const { query, params } = captured.at(-1)!;
-      return (await tx.unsafe(`explain ${query}`, params as never[])).map((r) => r['QUERY PLAN']).join('\n');
+      // The driver writes JSON parameters out again.
+      const values = params.map((v) => (typeof v === 'string' && v.startsWith('[') ? JSON.parse(v) : v));
+      const [row] = await tx.unsafe(`explain (format json) ${query}`, values as never[]);
+      return row!['QUERY PLAN'][0].Plan as PlanNode;
     });
-    expect(plan).not.toContain('claim_layer_idx');
-    expect(plan).not.toContain('Seq Scan on claim');
+    // Expecting one row where the layer has thousands is what made it read the layer once per fact.
+    const claims = nodes(plan).filter((n) => n['Relation Name'] === 'claim');
+    expect(claims).toHaveLength(1);
+    if (claims[0]!['Index Name'] === 'claim_layer_idx') expect(claims[0]!['Plan Rows']).toBeGreaterThan(500);
   });
 });
 
