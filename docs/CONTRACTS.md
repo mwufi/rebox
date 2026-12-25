@@ -136,6 +136,18 @@ Query (AND of filters; v0):
 → `{"results": [{ "id", "kind", "name", "reasons": ["worked_at Stripe 2019–2021"] }], "next": cursor|null}`
 - `edge.to` optional (any object); `dir: "in"` matches edges pointing at the result entity; `during` = validity overlaps the range.
 - `attr` supports `eq`, `gte`, `lte`, `contains` (text, case-insensitive).
+- Result rows are EntityRefs, so they carry `avatar` when there is one.
+
+Columns and sorting (all optional), so one request fills a page of a table:
+```json
+{ "find": "company", "where": [],
+  "columns": [{ "predicate": "headcount" }, { "predicate": "worked_at", "dir": "in" }],
+  "sort": { "predicate": "headcount", "order": "desc" }, "count": true }
+```
+→ each row gains `"cells": { "headcount": {"items": [{"value": 120, "source": "yc"}]}, "in:worked_at": {"items": [{"entity": EntityRef, "value": {"title": "CEO"}, "from", "to", "source"}], "n": 40} }`, and the response `"count": 3271`
+- `columns`: at most 20. A column's key is the predicate, prefixed `in:` for `dir: "in"`. Cells hold folded values; empty cells are left out. An edge cell carries at most 3 items, current first, and `n` when there are more.
+- `sort`: by an attribute (numbers as numbers, text without case) or, for an edge predicate, by how many edges each entity has. Entities without a value come last in both orders. The default order is by id. A cursor belongs to the sort it came from.
+- `count`: how many entities match, counted up to 10,000.
 
 ## 7. Admin API v0
 
@@ -288,6 +300,7 @@ A Rebox server holds one graph with its own vocabulary. An explorer served from 
 - Identity (migration 0010): a server makes one ECDSA P-256 key pair on first use and keeps it in its database, so the identity moves with the data and a server rebuilt from scratch is a new one. `key` is the public key (SPKI DER, base64url) and `id` is `rbxs_` + the first 20 hex of its sha256. The proof's `signature` (r‖s, base64url) is over the text `rebox-proof-v1\n<nonce>\n<origin>`, and the server signs only for the addresses in `REBOX_ORIGINS`, so a proof cannot be passed along from another address.
 - The explorer asks for a proof before it sends a saved token to any server other than the one that served it. The first valid proof pins that key next to the token. After that the token goes out only when whoever answers at the address proves the same key; otherwise nothing is sent and the page says the address no longer proves it is that server. Signing in again pins the new key. A server that gives no proof and was never pinned (one from before identities, or one whose `REBOX_ORIGINS` does not list its address) is treated as before.
 - Moving: run the server at its new address with that address in `REBOX_ORIGINS`, and keep something answering `GET /v0/server` at the old address with `REBOX_MOVED_TO` set to the new one, so its card carries `moved_to`. An explorer that sees `moved_to` asks the new address for a proof. It re-points its saved entry (name, token and pin) and reopens the same page there only when the proof is valid and, for a server it has pinned, shows the pinned key. Whoever answers at the old address therefore cannot send a signed-in person anywhere but the real server. Without a valid proof the explorer stays where it is.
+- The explorer saves each server's `id` and, after following a move, the addresses it used to be saved under. An old link (`/s/<old address>/…`) then opens at the new address without asking the old one. Adding a server by hand whose `id` matches a saved one re-points that entry instead of adding a second: a saved sign-in is carried over only when the new address proves the pinned key.
 
 ## 16. Accounts and personal layers (migration 0009)
 
@@ -307,8 +320,8 @@ An account is a person who signs in to one server with a token. It reads the pub
 - An account may also write claims about entities it can see. In the fold its claim wins for it alone (§2 precedence), e.g. its own `description` of a public company.
 - Claims in a personal layer have no worker and no run (`worker` is null on their facts).
 - "Owner" in this table means an account with that role, or the admin token.
-- Lists: kind `list`, in a layer such as `user/<id>/lists`. `name` and `description` accept a `list` on every server, whatever its vocabulary. `includes` (list → any entity on this server, props `{note}`) and `includes_remote` (attribute, value `{"server", "id", "kind", "name"}` for an entity on another server) hold its items; both are private predicates. `POST /v0/query {"find": "list", "where": []}` returns the caller's lists.
-- The explorer keeps lists in `user/<id>/lists` with ids `local:list:<local_ids><12 hex>`. Saving a page from the list's own server writes an `includes` edge (`source_ref` = the list id); saving one from another server writes `includes_remote` with that server's origin and `source_ref` = `<origin>|<entity id>`. Its Lists page reads the lists of every server the browser holds an account token for.
+- Lists: kind `list`, in a layer such as `user/<id>/lists`. `name` and `description` accept a `list` on every server, whatever its vocabulary. `includes` (list → any entity on this server, props `{note}`) and `includes_remote` (attribute, value `{"server", "server_id", "id", "kind", "name"}` for an entity on another server; `server` is its address when saved and `server_id` its permanent id from the card, absent for a server without one) hold its items; both are private predicates. `POST /v0/query {"find": "list", "where": []}` returns the caller's lists.
+- The explorer keeps lists in `user/<id>/lists` with ids `local:list:<local_ids><12 hex>`. Saving a page from the list's own server writes an `includes` edge (`source_ref` = the list id); saving one from another server writes `includes_remote` with that server's origin and id, and `source_ref` = `<server id>|<entity id>` (`<origin>|<entity id>` for a server without an id). An item is matched to a saved server by `server_id` first, then by address, including an address the browser has since followed to a new one, so a move neither loses an item nor lets it be saved twice. Its Lists page reads the lists of every server the browser holds an account token for.
 
 ## 17. Roles, the Team space and settings (migration 0020)
 

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createClient, type ServerCard } from '../src/api';
 import { SaveToList } from '../src/components/SaveToList';
 import { clearCache } from '../src/lib/hooks';
-import { addItem, createList, openShelves, readLists, removeItem, type Shelf } from '../src/lib/lists';
+import { addItem, createList, holds, openShelves, readLists, removeItem, type Shelf } from '../src/lib/lists';
 import { HOME, saveServer } from '../src/lib/servers';
 import { ServerProvider } from '../src/lib/session';
 import { ListsPage } from '../src/pages/Lists';
@@ -30,7 +30,7 @@ const listView = (id: string, name: string, facts = [] as ReturnType<typeof fact
 const sfRoutes = (): Parameters<typeof mockFetch>[0] => ({
   'GET /v0/server': () => SF,
   'POST /v0/query': () => ({ results: [{ id: MEET, kind: 'list', name: 'People to meet', reasons: [] }, { id: 'rbx:list:staff-picks', kind: 'list', name: 'Staff picks', reasons: [] }], next: null }),
-  [`GET /v0/entities/${encodeURIComponent(MEET)}`]: () => listView(MEET, 'People to meet', [fact({ predicate: 'includes_remote', subject: ref(MEET, 'People to meet'), value: ORBIT })]),
+  [`GET /v0/entities/${encodeURIComponent(MEET)}`]: () => listView(MEET, 'People to meet', [fact({ predicate: 'includes_remote', subject: ref(MEET, 'People to meet'), value: ORBIT, source_ref: `${BOOKS_URL}|${ORBIT.id}` })]),
   [`GET /v0/entities/${encodeURIComponent(MEET)}/edges*`]: () => ({ edges: [fact({ predicate: 'includes', subject: ref(MEET, 'People to meet'), object: ODILE, value: { note: 'met at a dinner' } })], next: null }),
   'POST /v0/me/claims': () => ({ written: 1, minted: 0 }),
   'POST /v0/me/forget': () => ({ deleted: 1, entities: 0 }),
@@ -87,8 +87,34 @@ describe('lists across servers', () => {
     expect(lists.map((l) => [l.id, l.name])).toEqual([[MEET, 'People to meet']]);
     expect(lists[0]!.items).toEqual([
       { server: HOME, id: ODILE.id, kind: 'person', name: 'Odile Fernsby', note: 'met at a dinner' },
-      { server: 'books.example.com', id: ORBIT.id, kind: 'book', name: 'The Long Orbit' },
+      { server: 'books.example.com', id: ORBIT.id, kind: 'book', name: 'The Long Orbit', ref: `${BOOKS_URL}|${ORBIT.id}` },
     ]);
+  });
+
+  it('files a thing under its server\'s permanent id, so a move neither loses nor doubles it', async () => {
+    const m = mockFetch(sfRoutes());
+    const s = shelf(m, SF, HOME, '');
+    const before = [{ key: HOME, url: '' }, { key: 'books.example.com', url: BOOKS_URL, id: 'rbxs_books' }];
+    const list = { shelf: s, id: MEET, name: 'People to meet', items: [] };
+    await addItem(list, { server: 'books.example.com', id: ORBIT.id, kind: 'book', name: ORBIT.name }, before, ORIGIN);
+    const written = (m.calls[0]!.body as { claims: { value: unknown; source_ref: string }[] }).claims[0]!;
+    expect(written).toMatchObject({ value: { server: BOOKS_URL, server_id: 'rbxs_books', id: ORBIT.id }, source_ref: `rbxs_books|${ORBIT.id}` });
+
+    const stored = () => listView(MEET, 'People to meet', [fact({ predicate: 'includes_remote', subject: ref(MEET, 'People to meet'), value: written.value, source_ref: written.source_ref })]);
+    const moved = [{ key: HOME, url: '' }, { key: 'new.example.com', url: 'https://new.example.com', id: 'rbxs_books', was: ['books.example.com'] }];
+    const after = mockFetch({ ...sfRoutes(), [`GET /v0/entities/${encodeURIComponent(MEET)}`]: stored });
+    const [read] = await readLists(shelf(after, SF, HOME, ''), ORIGIN, moved);
+    expect(read!.items.at(-1)).toMatchObject({ server: 'new.example.com', id: ORBIT.id, ref: `rbxs_books|${ORBIT.id}` });
+    expect(holds(read!, { server: 'new.example.com', id: ORBIT.id })).toBe(true);
+    await removeItem(read!, { server: 'new.example.com', id: ORBIT.id }, moved, ORIGIN);
+    expect(after.calls.at(-1)!.body).toEqual({ layer: 'user/ada/lists', claims: [{ subject: MEET, predicate: 'includes_remote', source_ref: `rbxs_books|${ORBIT.id}` }] });
+  });
+
+  it('finds a thing saved by address before ids existed once its server has moved', async () => {
+    const m = mockFetch(sfRoutes());
+    const moved = [{ key: HOME, url: '' }, { key: 'new.example.com', url: 'https://new.example.com', was: ['books.example.com'] }];
+    const [read] = await readLists(shelf(m, SF, HOME, ''), ORIGIN, moved);
+    expect(read!.items.at(-1)).toMatchObject({ server: 'new.example.com', id: ORBIT.id, ref: `${BOOKS_URL}|${ORBIT.id}` });
   });
 
   it('saves a thing from the same server as an edge, and from another server by its address', async () => {
