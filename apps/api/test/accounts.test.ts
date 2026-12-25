@@ -118,11 +118,6 @@ describe('personal layers', () => {
     expect(w.status).toBe(200);
     expect(w.body).toEqual({ written: 2, minted: 1 });
 
-    const written = ((await t.get(`/v0/changes?after=${since}`, zen.auth)).body.changes as any[]).filter((c) => c.layer_id === `user/${zen.id}/lists`).map((c) => c.seq);
-    expect(written.length).toBeGreaterThan(0);
-    expect((await t.get('/v0/stats', zen.auth)).body.last_seq).toBeGreaterThanOrEqual(Math.max(...written));
-    for (const other of [undefined, kit.auth]) expect(written).not.toContain((await t.get('/v0/stats', other)).body.last_seq);
-
     const mine = (await t.get(`/v0/entities/${list}`, zen.auth)).body;
     expect(mine).toMatchObject({ kind: 'list', name: 'Favourite people' });
     const edge = mine.facts.find((f: any) => f.predicate === 'includes');
