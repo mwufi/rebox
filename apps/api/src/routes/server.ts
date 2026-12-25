@@ -46,6 +46,7 @@ export function serverRoutes(deps: RouteDeps) {
       contact: s.contact,
       access: s.access,
       writes: s.writes,
+      ...(config.movedTo ? { moved_to: config.movedTo } : {}),
       kinds: canRead ? [...kinds].filter((k) => k !== '*').sort() : [],
       you,
     });

@@ -206,6 +206,7 @@ Every decision writes `resolution_log`. Batch-local cache so one batch resolves 
 | `REBOX_DESCRIPTION` | api | one line saying what this graph holds (optional) |
 | `REBOX_ACCESS` | api | `public` (default) \| `private` (every read needs a token, §2) |
 | `REBOX_ORIGINS` | api | comma-separated addresses this server answers at, e.g. `https://graph.example.org` (default `http://localhost:<PORT>`); needed for explorers to pin it (§15) |
+| `REBOX_MOVED_TO` | api | set at an address the server has left: the address it lives at now, shown as `moved_to` on the card so explorers follow it (§15) |
 | `USER_AGENT` | worker | `rebox-bot/0.1 (+https://rebox.example)` |
 | `GITHUB_TOKEN` | worker (optional) | enables live GitHub connector |
 | `X_BEARER_TOKEN` | worker (optional) | enables live X connectors |
@@ -282,6 +283,7 @@ A Rebox server holds one graph with its own vocabulary. An explorer served from 
 - The explorer browses the server that served it at `/` and any other server under `/s/<host[:port]>/…`, with the same pages, so a link carries its server. It reaches other servers over https (plain http only for `localhost`). The list of servers and one account token per server live in the browser's `localStorage`; a token is sent only to the server it was entered for (identity, below). Kind colours and the home page's examples come from that server's card and predicates.
 - Identity (migration 0010): a server makes one ECDSA P-256 key pair on first use and keeps it in its database, so the identity moves with the data and a server rebuilt from scratch is a new one. `key` is the public key (SPKI DER, base64url) and `id` is `rbxs_` + the first 20 hex of its sha256. The proof's `signature` (r‖s, base64url) is over the text `rebox-proof-v1\n<nonce>\n<origin>`, and the server signs only for the addresses in `REBOX_ORIGINS`, so a proof cannot be passed along from another address.
 - The explorer asks for a proof before it sends a saved token to any server other than the one that served it. The first valid proof pins that key next to the token. After that the token goes out only when whoever answers at the address proves the same key; otherwise nothing is sent and the page says the address no longer proves it is that server. Signing in again pins the new key. A server that gives no proof and was never pinned (one from before identities, or one whose `REBOX_ORIGINS` does not list its address) is treated as before.
+- Moving: run the server at its new address with that address in `REBOX_ORIGINS`, and keep something answering `GET /v0/server` at the old address with `REBOX_MOVED_TO` set to the new one, so its card carries `moved_to`. An explorer that sees `moved_to` asks the new address for a proof. It re-points its saved entry (name, token and pin) and reopens the same page there only when the proof is valid and, for a server it has pinned, shows the pinned key. Whoever answers at the old address therefore cannot send a signed-in person anywhere but the real server. Without a valid proof the explorer stays where it is.
 
 ## 16. Accounts and personal layers (migration 0009)
 
