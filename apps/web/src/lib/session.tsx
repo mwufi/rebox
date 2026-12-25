@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ApiError, createClient, type Client, type ServerCard } from '../api';
 import { syncGraphs, unfollow } from './follow';
+import { toast } from '../ui/Toast';
 import { ApiContext } from './hooks';
 import { kindLooks, lookOf, type Look } from './kinds';
 import { HOME, entryFor, moveServer, readServers, removeServer, saveServer, serverHref, successorOf, type ServerEntry } from './servers';
@@ -19,6 +20,8 @@ export interface Session {
   loading: boolean;
   signIn(token: string): void;
   signOut(): void;
+  /** Reads the server card again, after a change to what it says. */
+  refresh(): void;
   /** Saves a server and opens it. One already saved under another address (same id) is re-pointed, sign-in included when it proves the pinned key. */
   open(entry: ServerEntry): void;
   forget(key: string): void;
@@ -33,6 +36,7 @@ const DEFAULT: Session = {
   loading: false,
   signIn: noop,
   signOut: noop,
+  refresh: noop,
   open: noop,
   forget: noop,
 };
@@ -123,7 +127,18 @@ export function ServerProvider({
         // A home server from before the server card existed still browses fine.
         if (serverKey === HOME && err instanceof ApiError && err.status === 404) setState({ problem: null, loading: false });
         else if (trust === 'changed' && err instanceof ApiError) setState({ problem: 'changed', loading: false });
-        else setState({ problem: err instanceof ApiError && err.status === 401 ? 'denied' : 'unreachable', loading: false });
+        else if (!(err instanceof ApiError && err.status === 401)) setState({ problem: 'unreachable', loading: false });
+        else if (given) setState({ problem: 'denied', loading: false });
+        else
+          void createClient({ base: server.url })
+            .server({ signal: ctl.signal })
+            .catch(() => undefined)
+            .then((card) => {
+              if (ctl.signal.aborted) return;
+              if (!card?.you.can_read) return setState({ card, problem: 'denied', loading: false });
+              setServers(saveServer({ ...entryFor(serverKey), token: undefined }));
+              toast('Your sign-in has ended');
+            });
       });
     return () => ctl.abort();
   }, [client, given, serverKey, trust, successor]);
@@ -141,7 +156,14 @@ export function ServerProvider({
       },
       signOut() {
         saveServer({ ...server, token: undefined });
-        window.location.reload();
+        const told = state.card?.you.role === 'user' ? client.signOut().catch(() => {}) : Promise.resolve();
+        void Promise.race([told, new Promise((done) => setTimeout(done, 2000))]).then(() => window.location.reload());
+      },
+      refresh() {
+        client.server().then(
+          (card) => setState((s) => ({ ...s, card })),
+          () => {},
+        );
       },
       open(entry) {
         void (async () => {
@@ -163,7 +185,7 @@ export function ServerProvider({
         if (key === serverKey) go('/');
       },
     }),
-    [server, servers, state, serverKey],
+    [client, server, servers, state, serverKey],
   );
 
   return (

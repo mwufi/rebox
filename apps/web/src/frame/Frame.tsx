@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Outlet, useLocation } from 'react-router-dom';
 import { MovedNotice } from '../components/Notices';
 import { ServerGate } from '../components/Servers';
+import { SignInReturn } from '../components/SignIn';
 import { graphColors } from '../lib/graphColor';
 import { kindLooks, kindStyles } from '../lib/kinds';
 import { hostLabel } from '../lib/servers';
@@ -20,7 +21,7 @@ export const useOpenSearch = () => useContext(SearchContext);
 
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable);
 
-function useGraphColor() {
+export function useGraphColor() {
   const { server, servers } = useSession();
   const color = useMemo(
     () => graphColors(servers.some((s) => s.key === server.key) ? servers : [...servers, server], window.location.host).get(server.key)!,
@@ -105,6 +106,7 @@ export function Layout() {
           </div>
         )}
         <CommandPalette open={searching} onOpenChange={setSearching} />
+        <SignInReturn />
         <Toaster />
       </SearchContext.Provider>
     </TooltipProvider>

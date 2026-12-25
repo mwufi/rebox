@@ -1,56 +1,15 @@
 /** The graph menu, and the gate shown when the current server will not let us read. */
 import { ChevronsUpDown, Lock, X } from 'lucide-react';
 import { useState, type CSSProperties, type FormEvent } from 'react';
-import { ApiError, createClient, type ServerCard } from '../api';
+import type { ServerCard } from '../api';
 import { HOME, hostLabel, parseServerUrl, serverHref, type ServerEntry } from '../lib/servers';
 import { initials } from '../lib/format';
 import { graphColors } from '../lib/graphColor';
 import { useSession } from '../lib/session';
 import { Button, IconButton, Input, Popover } from '../ui';
+import { SignIn, probe } from './SignIn';
 
 const homeHost = () => window.location.host;
-
-async function probe(url: string, token?: string): Promise<ServerCard> {
-  try {
-    return await createClient({ base: url, token }).server();
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 401) throw new Error('That token was not accepted.');
-    throw new Error('No graph answered at that address.');
-  }
-}
-
-export function TokenForm({ server, label, onDone }: { server: ServerEntry; label: string; onDone: (token: string) => void }) {
-  const [token, setToken] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    const t = token.trim();
-    if (!t) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await probe(server.url, t);
-      onDone(t);
-    } catch (err) {
-      setError((err as Error).message);
-      setBusy(false);
-    }
-  };
-  return (
-    <form className="server-form" onSubmit={submit}>
-      <Input type="password" autoComplete="off" placeholder="Your token" aria-label={label} value={token} onChange={(e) => setToken(e.target.value)} />
-      <Button type="submit" variant="primary" disabled={busy || !token.trim()}>
-        Sign in
-      </Button>
-      {error && (
-        <p className="server-error" role="alert">
-          {error}
-        </p>
-      )}
-    </form>
-  );
-}
 
 export function AddServer() {
   const { open } = useSession();
@@ -119,15 +78,17 @@ export function AddServer() {
           </p>
           {found.card.description && <p className="server-found-desc">{found.card.description}</p>}
           <div className="server-form">
-            <Input
-              type="password"
-              autoComplete="off"
-              placeholder={found.card.access === 'private' ? 'Your token' : 'Your token (optional)'}
-              aria-label="Token for this graph"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-            />
-            <Button type="submit" variant="primary" disabled={busy || (found.card.access === 'private' && !token.trim())}>
+            {!found.card.sign_in?.length && (
+              <Input
+                type="password"
+                autoComplete="off"
+                placeholder={found.card.access === 'private' ? 'Your token' : 'Your token (optional)'}
+                aria-label="Token for this graph"
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+              />
+            )}
+            <Button type="submit" variant="primary" disabled={busy || (found.card.access === 'private' && !found.card.sign_in?.length && !token.trim())}>
               Open
             </Button>
           </div>
@@ -219,24 +180,16 @@ export function ServerGate() {
             belong to someone else.
           </p>
           <p className="lede">Sign in again only if whoever runs {name} told you about the change. Otherwise forget the token and browse it as a visitor.</p>
-          <TokenForm server={server} label={`Token for ${name}`} onDone={session.signIn} />
+          <SignIn />
           <Button variant="ghost" size="sm" onClick={session.signOut}>
             Forget the saved token
           </Button>
         </>
       ) : (
         <>
-          <h1 className="page-title">{problem === 'denied' ? `${name} did not accept your token` : `${name} is private`}</h1>
-          <p className="lede">
-            {card?.description ? `${card.description} ` : ''}
-            Sign in with the token its owner gave you. It stays in this browser.
-          </p>
-          <TokenForm server={server} label={`Token for ${name}`} onDone={session.signIn} />
-          {problem === 'denied' && (
-            <Button variant="ghost" size="sm" onClick={session.signOut}>
-              Forget the saved token
-            </Button>
-          )}
+          <h1 className="page-title">{problem === 'denied' ? `Your sign-in to ${name} has ended` : `${name} is private`}</h1>
+          {card?.description && <p className="lede">{card.description}</p>}
+          <SignIn />
         </>
       )}
     </div>
