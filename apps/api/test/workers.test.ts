@@ -365,13 +365,17 @@ describe('worker stats API', () => {
     const tsLayer = `public/ts${tag}`;
     const tw = await t.worker(tsLayer, { name: `ts${tag}` });
     const ids = Array.from({ length: 4 }, (_, i) => uid(i < 3 ? 'person' : 'company', `ts${i}`));
-    await t.write(tsLayer, ids.map((id) => nameClaim(id, `TS ${id}`)), { worker: tw });
-    await t.write(tsLayer, [{ subject: ref(ids[0]!), predicate: 'headline', value: 'later', source_ref: 'h' }], { worker: tw });
-    // Pin the change rows to known hours, 3 days ago.
-    const [{ base }] = (await t.owner`select date_trunc('hour', now()) - interval '3 days' as base`) as unknown as [{ base: Date }];
-    await t.owner`update change set at = ${base} where layer_id = ${tsLayer} and predicate = 'name' and subject = any(${ids.slice(0, 2)})`;
-    await t.owner`update change set at = ${base}::timestamptz + interval '1 hour' where layer_id = ${tsLayer} and predicate = 'name' and subject = any(${ids.slice(2)})`;
-    await t.owner`update change set at = ${base}::timestamptz + interval '2 hours' where layer_id = ${tsLayer} and predicate = 'headline'`;
+    const [{ base }] = (await t.owner`select date_trunc('hour', now(), 'UTC') - interval '3 days' as base`) as unknown as [{ base: Date }];
+    // Each write is moved to a known hour, 3 days ago.
+    const writeAt = async (hours: number, claims: any[]) => {
+      await t.write(tsLayer, claims, { worker: tw });
+      await t.owner`
+        update activity_hour set hour = ${base}::timestamptz + ${hours} * interval '1 hour'
+        where layer_id = ${tsLayer} and hour > now() - interval '1 day'`;
+    };
+    await writeAt(0, ids.slice(0, 2).map((id) => nameClaim(id, `TS ${id}`)));
+    await writeAt(1, ids.slice(2).map((id) => nameClaim(id, `TS ${id}`)));
+    await writeAt(2, [{ subject: ref(ids[0]!), predicate: 'headline', value: 'later', source_ref: 'h' }]);
     const h0 = base.toISOString();
     const h1 = new Date(base.getTime() + 3600e3).toISOString();
     const h2 = new Date(base.getTime() + 7200e3).toISOString();
@@ -398,5 +402,50 @@ describe('worker stats API', () => {
     expect((await t.get('/v0/stats/timeseries?since=yesterday')).status).toBe(400);
     expect((await t.get('/v0/stats/timeseries?bucket=hour&since=2001-01-01')).status).toBe(400);
     expect((await t.get('/v0/stats/timeseries')).status).toBe(200);
+  });
+
+  it('stored counts match the claims and entities after edits, deletes and merges', async () => {
+    const pub = `public/cnt${tag}`;
+    const cw = await t.worker(pub, { name: `cnt${tag}` });
+    const other = await t.worker(pub, { name: `cnu${tag}` });
+    const [a, b, c] = ['a', 'b', 'c'].map((x) => uid('person', `cnt${x}`)) as [string, string, string];
+    await t.write(pub, [a, b, c].map((id) => nameClaim(id, `Count ${id}`)), { worker: cw });
+    // A changed value, an unchanged re-send, and another worker taking a claim over.
+    await t.write(pub, [nameClaim(a, 'Count renamed'), nameClaim(b, `Count ${b}`)], { worker: cw });
+    await t.write(pub, [nameClaim(c, 'Count taken over')], { worker: other });
+    await t.owner`update entity set merged_into = ${b} where id = ${a}`;
+    // A private layer that writes about a public entity does not make it new again.
+    await t.owner`insert into claim (layer_id, subject, predicate, value, source_ref)
+      values ('user/alice/notes', ${b}, 'headline', '"note"', ${`cnt${tag}`})`;
+    await t.owner`delete from claim where layer_id = ${pub} and subject = ${c}`;
+
+    const counts = (await t.get('/v0/workers')).body as any[];
+    expect(counts.find((w: any) => w.id === cw)).toMatchObject({ claims_total: 2, claims_24h: 4 });
+    expect(counts.find((w: any) => w.id === other)).toMatchObject({ claims_total: 0, claims_24h: 1 });
+    // Every stored count equals a fresh count of the whole database.
+    expect(await t.owner`select layer_id, worker_id, predicate, sum(claims)::int as n from claim_count
+        group by 1, 2, 3 having sum(claims) <> 0 order by 1, 2, 3`)
+      .toEqual(await t.owner`select layer_id, coalesce(worker_id, '') as worker_id, predicate, count(*)::int as n from claim
+        group by 1, 2, 3 order by 1, 2, 3`);
+    expect(await t.owner`select layer_id, kind, sum(entities)::int as n from entity_count
+        group by 1, 2 having sum(entities) <> 0 order by 1, 2`)
+      .toEqual(await t.owner`select home_layer as layer_id, kind, count(*)::int as n from entity where merged_into is null
+        group by 1, 2 order by 1, 2`);
+    expect(await t.owner`select sum(entities)::int as n from activity_hour where layer_id = ${pub}`).toEqual([{ n: 3 }]);
+    expect(await t.owner`select sum(claims)::int as n from activity_hour`)
+      .toEqual(await t.owner`select count(*)::int as n from change where op in ('insert', 'update') and subject is not null`);
+  });
+
+  it('counts of a private layer are shown only to people who can see it', async () => {
+    await t.owner`insert into claim (layer_id, subject, predicate, value, source_ref)
+      select 'user/alice/notes', id, 'headline', '"private"', ${`priv${tag}`} from entity where home_layer like 'public/%' limit 1`;
+    const layers = async (h?: Record<string, string>) => (await t.get('/v0/stats', h)).body.layers.map((l: any) => l.id);
+    const keys = async (h?: Record<string, string>) =>
+      (await t.get('/v0/stats/timeseries?by=layer', h)).body.buckets.map((x: any) => x.key);
+    const alice = { 'x-rebox-viewer': 'alice' };
+    expect(await layers(alice)).toContain('user/alice/notes');
+    expect(await keys(alice)).toContain('user/alice/notes');
+    expect(await layers()).not.toContain('user/alice/notes');
+    expect(await keys()).not.toContain('user/alice/notes');
   });
 });
