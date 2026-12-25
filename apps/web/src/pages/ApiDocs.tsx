@@ -20,8 +20,8 @@ interface Endpoint {
   /** What it is for, in a few words. */
   title: string;
   more: string;
-  /** Needs the token of a steward. */
-  steward?: boolean;
+  /** Whose token it needs. */
+  needs?: 'steward' | 'bot';
   /** The example's path, when it differs from `path`. */
   try?: (x: Example) => string;
   body?: (x: Example) => unknown;
@@ -59,12 +59,37 @@ export const ENDPOINTS: { title: string; list: Endpoint[] }[] = [
     ],
   },
   {
+    title: 'Write',
+    list: [
+      {
+        method: 'POST',
+        path: '/internal/claims',
+        title: 'Add facts as a bot',
+        more: 'Worker and layer are on the page of the bot, as Id and Writes to. Mint makes an entry, or finds the one it made before. Every fact needs a source_ref, which replaces what the bot said under it last time, and evidence.',
+        needs: 'bot',
+        body: (x) => ({
+          worker: 'BOT_ID',
+          layer: 'public/BOT_SOURCE',
+          claims: [
+            {
+              subject: { mint: { id: `rbx:${x.kind}:my-first-one`, kind: x.kind } },
+              predicate: 'name',
+              value: 'My first one',
+              source_ref: 'my-first-one:name',
+              evidence: [{ url: 'https://example.com/where-it-says-so' }],
+            },
+          ],
+        }),
+      },
+    ],
+  },
+  {
     title: 'Duplicates',
     list: [
-      { method: 'GET', path: '/v0/review', title: 'Pairs that may be the same', more: 'Takes status: open, merged or dismissed.', steward: true, try: () => '/v0/review?status=open' },
-      { method: 'POST', path: '/v0/admin/merge', title: 'Merge one entry into another', more: 'Both must be of the same kind. Add review_id to close the pair it came from.', steward: true, body: () => ({ from: 'ID_TO_FOLD_IN', into: 'ID_TO_KEEP' }) },
-      { method: 'POST', path: '/v0/admin/split', title: 'Undo a merge', more: 'Takes the id that was merged away.', steward: true, body: () => ({ id: 'ID_THAT_WAS_MERGED' }) },
-      { method: 'POST', path: '/v0/admin/review/:id/dismiss', title: 'Say a pair is not the same', more: 'The pair leaves the queue.', steward: true, try: () => '/v0/admin/review/REVIEW_ID/dismiss' },
+      { method: 'GET', path: '/v0/review', title: 'Pairs that may be the same', more: 'Takes status: open, merged or dismissed.', needs: 'steward', try: () => '/v0/review?status=open' },
+      { method: 'POST', path: '/v0/admin/merge', title: 'Merge one entry into another', more: 'Both must be of the same kind. Add review_id to close the pair it came from.', needs: 'steward', body: () => ({ from: 'ID_TO_FOLD_IN', into: 'ID_TO_KEEP' }) },
+      { method: 'POST', path: '/v0/admin/split', title: 'Undo a merge', more: 'Takes the id that was merged away.', needs: 'steward', body: () => ({ id: 'ID_THAT_WAS_MERGED' }) },
+      { method: 'POST', path: '/v0/admin/review/:id/dismiss', title: 'Say a pair is not the same', more: 'The pair leaves the queue.', needs: 'steward', try: () => '/v0/admin/review/REVIEW_ID/dismiss' },
     ],
   },
 ];
@@ -76,7 +101,7 @@ export function curlOf(e: Endpoint, origin: string, x: Example): string {
   const body = e.body?.(x);
   return [
     `curl -s ${e.method === 'POST' && !body ? '-X POST ' : ''}${quoted(origin + pathOf(e, x))}`,
-    ...(e.steward ? [`-H "authorization: Bearer $TOKEN"`] : []),
+    ...(e.needs ? [`-H "authorization: Bearer $TOKEN"`] : []),
     ...(body ? [`-H 'content-type: application/json'`, `-d ${quoted(JSON.stringify(body))}`] : []),
   ].join(' \\\n  ');
 }
@@ -113,12 +138,12 @@ function Row({ e, x, origin }: { e: Endpoint; x: Example; origin: string }) {
         <div className="endpoint-more">
           <p>
             {e.more}
-            {e.steward && ' Needs the token of a steward.'}
+            {e.needs && ` Needs the token of a ${e.needs}.`}
           </p>
           <div className="curl">
             <pre>{curl}</pre>
             <div className="curl-actions">
-              {!e.steward && (
+              {!e.needs && (
                 <Button variant="frame" size="sm" icon={<Play size={14} />} disabled={busy} onClick={go}>
                   Run
                 </Button>

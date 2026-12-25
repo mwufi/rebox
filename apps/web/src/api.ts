@@ -616,6 +616,11 @@ export function createClient(opts: ClientOptions = {}) {
       call<{ changes: Change[]; next: number }>('GET', `/v0/changes${qs({ after: p.after, limit: p.limit })}`, p),
     workers: (o: Sig = {}) => call<WorkerSummary[]>('GET', '/v0/workers', o),
     worker: (id: string, o: Sig = {}) => call<WorkerDetail>('GET', `/v0/workers/${enc(id)}`, o),
+    /** The token comes back this once. */
+    createWorker: (body: { name: string; source: string; layers: string[]; owner: string; description?: string }) =>
+      call<{ id: string; token: string }>('POST', '/v0/admin/workers', { body }),
+    changeWorker: (id: string, body: { status?: WorkerSummary['status'] }) => call<unknown>('PATCH', `/v0/admin/workers/${enc(id)}`, { body }),
+    newWorkerToken: (id: string) => call<{ token: string }>('POST', `/v0/admin/workers/${enc(id)}/token`, { body: {} }),
     timeseries: (
       p: { metric: 'entities' | 'claims'; by: 'kind' | 'worker' | 'layer'; bucket?: 'hour' | 'day'; since?: string } & Sig,
     ) =>
