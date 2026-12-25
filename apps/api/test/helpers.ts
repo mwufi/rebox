@@ -78,6 +78,7 @@ export function setupApp(opts: { env?: 'dev' | 'prod'; publicDir?: string; confi
 
   return {
     app,
+    deps: { config, db, vocab, writer },
     db,
     owner,
     logs,

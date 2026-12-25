@@ -433,6 +433,30 @@ export interface Me extends Account {
   entries: { by: { id: string; name: string | null }; how: 'link' | 'token'; at: string }[];
 }
 
+/** Who sees that a meeting took place: only its owner, the team, or the team with its title. */
+export type Share = 'me' | 'when' | 'title';
+
+/** Something a person connected from outside (CONTRACTS §24). */
+export interface Connection {
+  id: string;
+  type: 'calendar';
+  name: string;
+  share: Share;
+  synced_at: string | null;
+  error: string | null;
+  /** How many past ones it knows. */
+  meetings: number;
+}
+
+/** Someone from the meetings who is not in the space it shares with. */
+export interface Met {
+  email: string;
+  name: string | null;
+  entity: EntityRef | null;
+  times: number;
+  last_at: string;
+}
+
 export interface GraphSettings {
   name: string;
   description: string | null;
@@ -685,6 +709,13 @@ export function createClient(opts: ClientOptions = {}) {
     ownSignInLink: () => call<{ link: string; expires_at: string }>('POST', '/v0/me/sign-in-link', { body: {} }),
     me: (o: Sig = {}) => call<Me>('GET', '/v0/me', o),
     renameMe: (name: string) => call<Me>('PATCH', '/v0/me', { body: { name } }),
+    connections: (o: Sig = {}) => call<{ connections: Connection[] }>('GET', '/v0/connections', o),
+    connect: (link: string, share: Share) => call<Connection>('POST', '/v0/connections', { body: { type: 'calendar', link, share } }),
+    shareConnection: (id: string, share: Share) => call<Connection>('PATCH', `/v0/connections/${id}`, { body: { share } }),
+    syncConnection: (id: string) => call<Connection>('POST', `/v0/connections/${id}/sync`, { body: {} }),
+    disconnect: (id: string) => call<unknown>('DELETE', `/v0/connections/${id}`),
+    met: (id: string, o: Sig = {}) => call<{ people: Met[] }>('GET', `/v0/connections/${id}/people`, o),
+    addMet: (id: string, emails: string[]) => call<{ added: number }>('POST', `/v0/connections/${id}/people`, { body: { emails } }),
     settings: (o: Sig = {}) => call<GraphSettings>('GET', '/v0/settings', o),
     saveSettings: (body: Partial<Omit<GraphSettings, 'access_locked'>>) => call<GraphSettings>('PATCH', '/v0/settings', { body }),
     savePredicates: (predicates: Predicate[]) => call<unknown>('POST', '/v0/admin/predicates', { body: { predicates } }),

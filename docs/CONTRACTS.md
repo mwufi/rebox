@@ -556,6 +556,30 @@ Editors and up. A member may not, even where public editing is open (§17): a fi
 - Sending a batch again changes nothing more. An id that someone else used, or that was undone, is refused.
 - Facts go through the same writer as every edit by hand, so removed entries (§20) stay out.
 
+## 24. Connections (migration 0034)
+
+A connection belongs to one person, reads one outside source every hour, and never writes to a `public/*` layer. The first type is `calendar`, read through its private iCalendar link; it needs no app at Google or anywhere else.
+
+| Method + path | Effect |
+| --- | --- |
+| `GET /v0/connections` | the caller's own: `{connections: [{id, type, name, share, synced_at, error, meetings}]}` |
+| `POST /v0/connections {"type": "calendar", "link", "share?"}` | editors and up: reads the calendar, then keeps the connection; 400 says what is wrong with the link |
+| `PATCH /v0/connections/{id} {"share"}` | changes what is shared, also for what is already there |
+| `POST /v0/connections/{id}/sync` | reads it now |
+| `GET /v0/connections/{id}/people` | who the caller met that is not in the space: `{people: [{email, name, entity, times, last_at}]}`, at most 100 |
+| `POST /v0/connections/{id}/people {"emails"}` | adds them, with their meetings |
+| `DELETE /v0/connections/{id}` | removes it, what it read, and what it shared |
+
+- `share` says who sees a meeting. `when` (the default): the team sees who met whom and when. `title`: the team sees its title too. `me`: it goes to the person's own space, and the team sees nothing.
+- What was read stays in the person's own layer (`user/<id>/crm`, tables `crm_connection` and `crm_connection_item`), other guests and titles included. What is shared is copied to `crm_meeting` in the space, one row for each entry and meeting. `GET /v0/crm/{space}/entries/{id}` lists them as `meetings`, and they count towards `last_touch` and `known_by` (§21). `own_title` there is a title only the caller sees.
+- An address stands for the entry of the space that has it as `email`, or in a Team field of type email, and for the company with its `domain`. The lookup sees only what the space sees. Entries that are not in the space are never added by themselves.
+- Left out: events marked private or confidential, cancelled or declined, all-day events, meetings with nobody outside the person's own firm, and those with more than 25 people. It reads from a year back to 60 days ahead, and keeps older meetings it has read before.
+- Google's secret address says who was invited. A link that does not is refused.
+- The link is a secret: no route returns it and no message repeats it. It is stored as it is, so whoever can read the database can read the calendar.
+- The server follows only `https` links to public addresses, on port 443, at most 20 MB and three redirects. `REBOX_ENV=dev` lifts this.
+- Somebody who leaves the team keeps their connection but it is no longer read. They can still remove it.
+- Another source is one file that returns the same items as `apps/api/src/connect/calendar.ts`.
+
 ## 50. Starter templates (migration 0051)
 
 A server set up with `./rebox up` has no vocabulary until its owner picks a template. `GET /v0/server` then carries `needs_template: true`.

@@ -44,6 +44,8 @@ const ELSEWHERE = [
   /^POST \/v0\/admin\/(merge|split|review\/:id\/dismiss)$/,
   /^PATCH \/v0\/me$/,
   /^(POST|PUT|PATCH) \/v0\/crm\//,
+  // Someone's own connection is nobody else's business.
+  /^\w+ \/v0\/connections/,
   /^\w+ \/internal\//,
   /^(GET|POST) \/auth\//,
   /^POST \/v0\/auth\/(start|invite)$/,

@@ -5,6 +5,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, RouteDeps } from '../app.js';
+import { ownTitles } from '../connect/connections.js';
 import type { Tx } from '../db.js';
 import { badRequest } from '../errors.js';
 import { identityOf } from '../identity.js';
@@ -160,7 +161,12 @@ export function crmRoutes({ audit, db, vocab, writer }: RouteDeps) {
     });
     return c.json({ deleted });
   });
-  app.get('/v0/crm/:space/entries/:id', async (c) => c.json(await within(c, (tx, s) => entryPanel(tx, s, entity(c)), true)));
+  app.get('/v0/crm/:space/entries/:id', async (c) => {
+    const panel = await within(c, (tx, s) => entryPanel(tx, s, entity(c)), true);
+    // Read apart from the space, which never sees what someone keeps to themselves.
+    const own = await ownTitles(db, c.get('principal').viewer!, panel.meetings.filter((m) => !m.title).map((m) => m.key));
+    return c.json({ ...panel, meetings: panel.meetings.map((m) => ({ ...m, own_title: own.get(m.key) ?? null })) });
+  });
   app.patch('/v0/crm/:space/entries/:id', async (c) => {
     const body = await json(c);
     return c.json(

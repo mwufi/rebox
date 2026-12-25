@@ -419,3 +419,46 @@
   justify-self: start;
   margin-left: -10px;
 }
+
+.settings-connect {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.settings-connect > .labeled,
+.shares {
+  width: 100%;
+}
+
+.shares {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 8px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.shares legend {
+  margin-bottom: 6px;
+  font-weight: 500;
+}
+
+.settings-problem {
+  color: var(--bad);
+}
+
+.settings-list.met li {
+  min-height: 52px;
+}
+
+.met .grow {
+  display: grid;
+}
+
+.met .grow > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
