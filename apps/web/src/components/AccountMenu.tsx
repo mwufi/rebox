@@ -12,7 +12,7 @@ export const ROLE_NAMES: Record<GraphRole, string> = { member: 'Member', editor:
 const TOKENS: Partial<Record<ServerCard['you']['role'], string>> = { admin: 'Operator', worker: 'Bot', ingest: 'Bot' };
 
 export function AccountMenu() {
-  const { card, problem, signOut, asEveryone } = useSession();
+  const { card, problem, signOut, lens } = useSession();
   const [theme, toggleTheme] = useTheme();
   const [signingIn, setSigningIn] = useState(false);
   const dark = theme === 'dark' || (theme === 'system' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -35,7 +35,7 @@ export function AccountMenu() {
 
   return (
     <div className="account">
-      {!signedIn && !asEveryone && card && !problem && (
+      {!signedIn && lens === 'me' && card && !problem && (
         <Button variant="frame" icon={<LogIn size={15} />} onClick={() => setSigningIn(true)} className="account-sign-in">
           Sign in
         </Button>

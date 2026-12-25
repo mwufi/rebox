@@ -3,15 +3,16 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient, type EntityView, type ServerCard } from '../src/api';
-import { SeeingNotice } from '../src/components/Audience';
+import { LensNotice, LensSwitch } from '../src/components/Lens';
 import { privateCounts, spaceOfId, spaceOfLayer } from '../src/lib/audience';
-import { clearCache } from '../src/lib/hooks';
+import { clearCache, useApi, useAsync } from '../src/lib/hooks';
 import { fieldsFor, toRow } from '../src/lib/kindTable';
 import { openAll } from '../src/lib/lists';
-import { seeAsEveryone, seeingAsEveryone } from '../src/lib/see';
+import { keepLens, lensOn, type Lens } from '../src/lib/see';
 import { HOME, saveServer } from '../src/lib/servers';
 import { ServerProvider, useSession } from '../src/lib/session';
 import { EntityPage } from '../src/pages/Entity';
+import { Toaster, TooltipProvider } from '../src/ui';
 import { PREDICATES, fact, mockFetch, ref } from './fixtures';
 
 const FIRM: ServerCard = {
@@ -42,7 +43,7 @@ const VIEW: EntityView = {
 beforeEach(() => clearCache());
 afterEach(() => {
   vi.unstubAllGlobals();
-  seeAsEveryone(null);
+  keepLens(HOME, 'me');
 });
 
 function open(view: EntityView, card: ServerCard = FIRM) {
@@ -82,19 +83,20 @@ describe('who can see a thing', () => {
     expect(within(await screen.findByRole('dialog')).getByText('All members')).toBeTruthy();
   });
 
-  it('says under the name how much of the page only some can see', async () => {
+  it('says under the name how much each audience adds, and lights it up when pointed at', async () => {
     open(VIEW);
-    const who = await screen.findByRole('button', { name: /^All members/ });
-    expect(who.textContent).toBe('All membersTeam2Only me1');
-    await userEvent.click(who);
-    expect(await screen.findByRole('button', { name: 'See what all members see' })).toBeTruthy();
+    const who = await screen.findByRole('group', { name: 'Who can see this' });
+    expect(within(who).getAllByRole('button').map((b) => b.textContent)).toEqual(['All members2', 'Team2', 'Only me1']);
+    await userEvent.hover(within(who).getByRole('button', { name: /^Team/ }));
+    expect(document.documentElement.dataset.lit).toBe('team');
+    await userEvent.unhover(within(who).getByRole('button', { name: /^Team/ }));
+    expect(document.documentElement.dataset.lit).toBeUndefined();
   });
 
   it('says so when the whole entry is private', async () => {
     open({ ...VIEW, id: FUND.id, name: FUND.name, incoming: [], facts: [fact({ predicate: 'name', value: FUND.name, subject: FUND, layer: 'firm/crm' })] });
-    await userEvent.click(await screen.findByRole('button', { name: 'Only your team can see this' }));
-    expect(await screen.findByText('Cannot see it, nor find it by its name')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^See what/ })).toBeNull();
+    const who = await screen.findByRole('group', { name: 'Who can see this' });
+    expect(who.textContent).toBe('Only your team can see this');
   });
 
   it('marks a table cell only when nothing in it is known to everyone', () => {
@@ -112,54 +114,101 @@ describe('who can see a thing', () => {
   });
 });
 
-describe('seeing what everyone sees', () => {
+describe('the lens', () => {
+  /** Something kept only for the person, asked for again with every lens. */
   function Name() {
-    const { card, asEveryone } = useSession();
-    return <p>{card ? `${card.you.role} ${asEveryone ? 'as everyone' : 'as myself'}` : 'loading'}</p>;
+    const { card, lens } = useSession();
+    const client = useApi();
+    const secret = useAsync('secret', () => client.request<{ says: string }>('GET', '/v0/secret'));
+    return (
+      <p>
+        {card ? `${card.you.role} as ${lens}` : 'loading'}: {secret.data?.says}
+      </p>
+    );
   }
+  const says = (text: string) => screen.findByText((_, el) => el?.tagName === 'P' && el.textContent === text);
+
   /** A home server that knows the header, or one from before it did. */
-  function visit(access: 'public' | 'private', { old = false } = {}) {
-    const sent: { auth?: string; see?: string }[] = [];
-    vi.stubGlobal('fetch', async (_url: string, init: RequestInit = {}) => {
+  function visit(access: 'public' | 'private', { old = false, lens = 'me' as Lens } = {}) {
+    const sent: { path: string; auth?: string; see?: string }[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
       const h = (init.headers ?? {}) as Record<string, string>;
-      sent.push({ auth: h.authorization, see: h['x-rebox-see'] });
-      const as = h.authorization && (old || !h['x-rebox-see']) ? FIRM.you : { role: 'anonymous', can_read: access === 'public' || !!h.authorization };
-      return new Response(JSON.stringify({ ...FIRM, access, you: as }), { status: 200 });
+      const see = old ? undefined : h['x-rebox-see'];
+      sent.push({ path: url, auth: h.authorization, see: h['x-rebox-see'] });
+      const who = !h.authorization || see === 'everyone' ? 'everyone' : (see ?? 'me');
+      const you = who === 'everyone' ? { role: 'anonymous', can_read: access === 'public' || !!h.authorization } : { ...FIRM.you, ...(who === 'team' ? { seeing: 'team' } : {}) };
+      return new Response(JSON.stringify(url.endsWith('/v0/secret') ? { says: `for ${who}` } : { ...FIRM, access, you }), { status: 200 });
     });
     saveServer({ key: HOME, url: '', access, token: 'rbxu_ines_x' });
-    seeAsEveryone(HOME);
+    keepLens(HOME, lens, true);
     render(
       <ServerProvider serverKey={HOME}>
-        <SeeingNotice />
+        <TooltipProvider>
+          <LensSwitch />
+        </TooltipProvider>
+        <LensNotice />
         <Name />
+        <Toaster />
       </ServerProvider>,
     );
     return sent;
   }
+  const choose = async (name: string) => userEvent.click(await screen.findByRole('button', { name }));
+  const pressed = () => screen.getAllByRole('button', { pressed: true }).map((b) => b.textContent);
 
-  it('leaves the token out on a public graph', async () => {
-    const sent = visit('public');
-    await screen.findByText('anonymous as everyone');
-    expect(sent).toEqual([{ auth: undefined, see: undefined }]);
-    expect(screen.getByRole('status').textContent).toContain('everyone on the internet');
-  });
-
-  it('asks a members-only graph to leave out what is private', async () => {
+  it('turns the open page to the team, to everyone and back, and keeps no answer meant for other eyes', async () => {
     const sent = visit('private');
-    await screen.findByText('anonymous as everyone');
-    expect(sent).toEqual([{ auth: 'Bearer rbxu_ines_x', see: 'everyone' }]);
-    expect(screen.getByRole('status').textContent).toContain('every member');
-  });
+    await says('user as me: for me');
+    expect(pressed()).toEqual(['You']);
 
-  it('stops rather than pass off a private view as everyone’s, on a server that does not know how', async () => {
-    visit('private', { old: true });
-    await screen.findByText('user as myself');
-    await waitFor(() => expect(seeingAsEveryone(HOME)).toBe(false));
+    await choose('Team');
+    await says('user as team: for team');
+    expect(screen.queryByText(/for me/)).toBeNull();
+    expect(lensOn(HOME)).toBe('team');
+    expect(screen.getByRole('status').textContent).toContain('You see what your team sees');
+
+    await choose('All members');
+    await says('anonymous as everyone: for everyone');
+    expect(pressed()).toEqual(['All members']);
+    // The way back to the team is still there, although the card no longer says there is one.
+    expect(screen.getByRole('button', { name: 'Team' })).toBeTruthy();
+    expect(sent.filter((r) => r.path.endsWith('/v0/secret')).map((r) => [r.auth, r.see])).toEqual([
+      ['Bearer rbxu_ines_x', undefined],
+      ['Bearer rbxu_ines_x', 'team'],
+      ['Bearer rbxu_ines_x', 'everyone'],
+    ]);
+
+    await choose('Back to my view');
+    await says('user as me: for me');
     expect(screen.queryByRole('status')).toBeNull();
+    expect(lensOn(HOME)).toBe('me');
   });
 
-  it('shows no lists, not even the reader’s own from other graphs', async () => {
-    seeAsEveryone(HOME);
+  it('leaves the token out to see a public graph as everyone', async () => {
+    const sent = visit('public', { lens: 'everyone' });
+    await says('anonymous as everyone: for everyone');
+    expect(new Set(sent.map((r) => r.auth))).toEqual(new Set([undefined]));
+    expect(screen.getByRole('status').textContent).toContain('You see what visitors see');
+  });
+
+  it.each(['team', 'everyone'] as const)('does not pass off a private view as that of %s, on a server that does not know how', async (lens) => {
+    visit('private', { old: true });
+    await says('user as me: for me');
+    await choose(lens === 'team' ? 'Team' : 'All members');
+    await screen.findAllByText(/needs a newer version/);
+    expect(pressed()).toEqual(['You']);
+    expect(lensOn(HOME)).toBe('me');
+  });
+
+  it('gives up a lens kept from before when the server cannot show it', async () => {
+    visit('private', { old: true, lens: 'team' });
+    await says('user as me: for me');
+    await waitFor(() => expect(lensOn(HOME)).toBe('me'));
+    expect(screen.queryByText(/You see what/)).toBeNull();
+  });
+
+  it.each(['team', 'everyone'] as const)('shows no lists as %s, not even the reader’s own from other graphs', async (lens) => {
+    keepLens(HOME, lens);
     const client = createClient({ fetch: mockFetch({}).fetch });
     expect(await openAll([{ key: HOME, url: '', token: 'x' }, { key: 'b.example.com', url: 'https://b.example.com', token: 'y' }], { key: HOME, client, card: FIRM })).toEqual({ shelves: [], missed: [] });
   });

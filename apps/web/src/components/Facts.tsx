@@ -23,17 +23,17 @@ export function attrText(v: unknown): string {
 }
 
 function Value({ fact }: { fact: Fact }) {
-  if (typeof fact.value === 'number') return <span>{fact.value.toLocaleString('en-US', { useGrouping: !YEARLIKE.test(fact.predicate), maximumFractionDigits: 20 })}</span>;
+  if (typeof fact.value === 'number') return <span className="said">{fact.value.toLocaleString('en-US', { useGrouping: !YEARLIKE.test(fact.predicate), maximumFractionDigits: 20 })}</span>;
   const text = attrText(fact.value);
   const href = hrefFor(fact.predicate, fact.value);
   if (href) {
     return (
-      <a href={href} target="_blank" rel="noopener noreferrer nofollow">
+      <a className="said" href={href} target="_blank" rel="noopener noreferrer nofollow">
         {text}
       </a>
     );
   }
-  return <span>{text}</span>;
+  return <span className="said">{text}</span>;
 }
 
 export function FactList({ groups }: { groups: FactGroup[] }) {

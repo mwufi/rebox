@@ -493,11 +493,13 @@ select.field {
 [data-space='team'] {
   --space-paper: var(--team-paper);
   --space-ink: var(--team-ink);
+  --space-line: solid var(--team-line);
 }
 
 [data-space='me'] {
   --space-paper: var(--me-paper);
   --space-ink: var(--me-ink);
+  --space-line: dotted var(--me-line);
 }
 
 .private-mark {
@@ -516,9 +518,6 @@ select.field {
 }
 
 .space-tag[data-space] {
-  padding: 0 6px;
-  border-radius: 4px;
-  background: var(--space-paper);
   color: var(--space-ink);
 }
 

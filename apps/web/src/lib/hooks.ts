@@ -17,8 +17,12 @@ export interface Async<T> {
 const cache = new Map<string, { at: number; value: unknown }>();
 const TTL = 60_000;
 
+/** Whose eyes the page is seen with (lib/see.ts). Answers for one are never shown to another. */
+let eyes = '';
+const seen = (key: string) => `${eyes} ${key}`;
+
 export function primeCache(key: string, value: unknown) {
-  cache.set(key, { at: Date.now(), value });
+  cache.set(seen(key), { at: Date.now(), value });
 }
 
 const onScreen = new Set<() => void>();
@@ -40,6 +44,14 @@ export function clearCache() {
   for (const again of [...onScreen]) again();
 }
 
+/** Turns to another lens: what is on the page is asked for again, and nothing of the last answer stays. */
+export function lookWith(who: string) {
+  if (who === eyes) return;
+  eyes = who;
+  for (const forget of elsewhere) forget();
+  for (const again of [...onScreen]) again();
+}
+
 /** Runs `fn` each time clearCache asks the page to read again. */
 export function useAgain(fn: (() => void) | null) {
   const latest = useRef(fn);
@@ -52,7 +64,8 @@ export function useAgain(fn: (() => void) | null) {
 }
 
 /** Runs `fn` when `key` changes (null = idle); aborts stale requests; serves cached data first. */
-export function useAsync<T>(key: string | null, fn: (signal: AbortSignal) => Promise<T>, opts: { cache?: boolean } = {}): Async<T> {
+export function useAsync<T>(asked: string | null, fn: (signal: AbortSignal) => Promise<T>, opts: { cache?: boolean } = {}): Async<T> {
+  const key = asked === null ? null : seen(asked);
   const useCache = opts.cache !== false;
   const cached = key && useCache ? (cache.get(key) as { at: number; value: T } | undefined) : undefined;
   const [state, setState] = useState<Async<T> & { key: string | null }>(() => ({

@@ -36,8 +36,10 @@
   /* The paper of what only some can see (lib/audience.ts). Shared things have none. */
   --team-paper: light-dark(#fff3c4, #37300f);
   --team-ink: light-dark(#76580a, #e8c75c);
+  --team-line: light-dark(#e2ab10, #b48c1f);
   --me-paper: light-dark(#f6e4f3, #392237);
   --me-ink: light-dark(#8b2f78, #eba9dc);
+  --me-line: light-dark(#c65bae, #b0669f);
   --shadow: 0 0 0 1px light-dark(rgb(20 20 30 / 0.07), rgb(255 255 255 / 0.09)), 0 12px 32px -8px rgb(10 10 20 / 0.24), 0 2px 6px rgb(10 10 20 / 0.07);
 
   --k-person: light-dark(#2a5fc4, #8fb4ff);

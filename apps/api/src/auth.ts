@@ -23,6 +23,8 @@ export interface Principal {
    * a visitor does, but it is let into a graph for members only, where everyone means every member.
    */
   seenBy?: string;
+  /** The account asked to be answered as the rest of its team is (X-Rebox-See: team): its own layers stay out of sight. */
+  asTeam?: true;
 }
 
 /** Whether a caller gets past the door of a graph for members only (CONTRACTS §15). */
@@ -163,15 +165,15 @@ export async function authenticate(
   }
 
   const see = headers.see?.trim();
-  if (see && see !== 'everyone') throw badRequest('X-Rebox-See must be everyone');
-  if (see && role === 'user') return { role: 'anonymous', viewer: null, seenBy: viewer! };
+  if (see && see !== 'everyone' && see !== 'team') throw badRequest('X-Rebox-See must be everyone or team');
+  if (see === 'everyone' && role === 'user') return { role: 'anonymous', viewer: null, seenBy: viewer! };
 
   const rawViewer = headers.viewer?.trim();
   if (rawViewer && config.env === 'dev' && role !== 'user') {
     if (!VIEWER_RE.test(rawViewer)) throw badRequest('X-Rebox-Viewer must match [a-z0-9][a-z0-9_.-]*');
     viewer = rawViewer;
   }
-  return { role, viewer, ...(workerId ? { workerId } : {}), ...(graphRole ? { graphRole } : {}) };
+  return { role, viewer, ...(workerId ? { workerId } : {}), ...(graphRole ? { graphRole } : {}), ...(see === 'team' && role === 'user' ? { asTeam: true } : {}) };
 }
 
 export function requireRole(p: Principal, role: Exclude<Role, 'anonymous'>, ...more: Exclude<Role, 'anonymous'>[]): void {
@@ -244,7 +246,7 @@ export async function viewerLayers(db: Db, viewer: string): Promise<string[]> {
 
 /** The layers a caller sees on top of the public ones (CONTRACTS §2, §17). */
 export async function privateLayers(db: Db, p: Principal): Promise<string[]> {
-  const own = p.viewer ? await viewerLayers(db, p.viewer) : [];
+  const own = p.viewer && !p.asTeam ? await viewerLayers(db, p.viewer) : [];
   if (can(p, 'closed').team) return [...(await db.withView(NO_VIEW, teamLayers)), ...own];
   if (p.role === 'worker') return db.withView(NO_VIEW, (tx) => workerLayers(tx, p.workerId!));
   return own;

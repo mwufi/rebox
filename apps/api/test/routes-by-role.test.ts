@@ -12,8 +12,8 @@ const closed = setupApp({ env: 'prod', config: { access: 'private' } });
 const admin = { authorization: `Bearer ${ADMIN}` };
 const tag = `${process.pid}`;
 
-/** `seeing` is the owner asking to be answered as everyone is (X-Rebox-See): a visitor, except that a members-only graph lets them in. */
-const CALLERS = ['visitor', 'seeing', 'member', 'editor', 'steward', 'owner', 'admin', 'ingest', 'bot'] as const;
+/** `seeing` is the owner asking to be answered as everyone is (X-Rebox-See): a visitor, except that a members-only graph lets them in. `asTeam` is the owner asking for what the team sees: allowed all an owner is, minus sight of their own space. */
+const CALLERS = ['visitor', 'seeing', 'asTeam', 'member', 'editor', 'steward', 'owner', 'admin', 'ingest', 'bot'] as const;
 type Caller = (typeof CALLERS)[number];
 const headers = {} as Record<Caller, Record<string, string> | undefined>;
 
@@ -185,6 +185,7 @@ beforeAll(async () => {
     headers[role] = { authorization: `Bearer ${r.body.token}` };
   }
   headers.seeing = { ...headers.owner, 'x-rebox-see': 'everyone' };
+  headers.asTeam = { ...headers.owner, 'x-rebox-see': 'team' };
   const bot = await t.post('/v0/admin/workers', { name: 'walk', owner: 'us', source: 'walk', layers: ['public/walk'] }, admin);
   headers.bot = { authorization: `Bearer ${bot.body.token}` };
 
@@ -238,7 +239,7 @@ describe('every route, every caller', () => {
     for (const caller of CALLERS) {
       const { status } = await call(t, w, caller);
       const refused = status === 401 || status === 403;
-      expect([caller, refused ? status : 'allowed']).toEqual([caller, w.allowed.includes(caller) ? 'allowed' : caller === 'visitor' || caller === 'seeing' ? 401 : 403]);
+      expect([caller, refused ? status : 'allowed']).toEqual([caller, w.allowed.includes(caller === 'asTeam' ? 'owner' : caller) ? 'allowed' : caller === 'visitor' || caller === 'seeing' ? 401 : 403]);
       expect(status).not.toBe(500);
     }
     expect([w.route, (await call(closed, w, 'visitor')).status === 401]).toEqual([w.route, !OPEN.includes(w.route)]);
@@ -253,8 +254,16 @@ describe('every route, every caller', () => {
         for (const word of Object.keys(seen)) if (text.includes(word)) seen[word]!.add(caller);
       }
     }
-    expect([...seen[TEAM_WORD]!]).toEqual(team);
-    expect([...seen[firm]!]).toEqual(team);
+    expect([...seen[TEAM_WORD]!]).toEqual(['asTeam', ...team]);
+    expect([...seen[firm]!]).toEqual(['asTeam', ...team]);
     expect([...seen[OWN_WORD]!]).toEqual(['owner']);
+  });
+
+  it('says on the card whose eyes it is, and refuses any others', async () => {
+    const card = async (see: string) => (await t.get('/v0/server', { ...headers.owner, 'x-rebox-see': see })).body.you;
+    expect(await card('team')).toMatchObject({ role: 'user', id: `walk_owner_${tag}`, graph_role: 'owner', seeing: 'team' });
+    expect((await card('team')).local_ids).toBeUndefined();
+    expect((await t.get('/v0/crm/me', headers.asTeam)).status).toBe(403);
+    expect((await t.get('/v0/server', { ...headers.owner, 'x-rebox-see': 'noor' })).status).toBe(400);
   });
 });

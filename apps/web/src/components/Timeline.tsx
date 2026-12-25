@@ -38,11 +38,13 @@ function Event({ e }: { e: SourcedEvent }) {
       </time>
       <span className="tl-title">
         {url ? (
-          <a href={url} target="_blank" rel="noopener noreferrer nofollow">
+          <a className="said" href={url} target="_blank" rel="noopener noreferrer nofollow">
             {e.title}
           </a>
         ) : (
-          <Title e={e} />
+          <span className="said">
+            <Title e={e} />
+          </span>
         )}
       </span>
       {e.fact && <SourceButton fact={e.fact} {...(isCluster(e) ? { links: sources, count: sourceCount(e) } : {})} />}

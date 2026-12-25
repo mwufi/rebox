@@ -28,6 +28,8 @@ export interface DataColumn {
   label: string;
   type: CellType;
   icon?: ReactNode;
+  /** Everything in the column is private to this space, so its header says it once for all cells. */
+  space?: PrivateSpace;
   width?: number;
   editable?: boolean;
   sortable?: boolean;

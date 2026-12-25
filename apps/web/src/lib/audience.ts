@@ -1,7 +1,7 @@
 /**
  * Who can see a thing. The graph's own colour says which graph you are in; the two private spaces
- * have a paper of their own (--team, --me in base.css), so what is not tinted is what the graph says
- * to everybody it lets in.
+ * have a colour of their own (--team-*, --me-* in base.css), so what has no mark is what the graph
+ * says to everybody it lets in.
  */
 import type { ServerCard } from '../api';
 import { scopeOf } from './format';

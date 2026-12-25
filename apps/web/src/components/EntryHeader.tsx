@@ -8,11 +8,11 @@ import { displayName, handleOf, kindLabel, valueText } from '../lib/format';
 import { useApi } from '../lib/hooks';
 import { useSession } from '../lib/session';
 import { Avatar, Dialog, IconButton, Menu, toast, type MenuItem } from '../ui';
-import { EntryAudience } from './Audience';
 import { HandleHint, entityPath, graphPath, historyPath } from './bits';
 import { EditFact, useMayEdit } from './EditFact';
 import { EditButton } from './Editing';
 import { useEntryActions } from './EntryActions';
+import { EntryLens } from './Lens';
 import { SaveToList } from './SaveToList';
 import { SourceButton } from './Source';
 
@@ -27,7 +27,7 @@ const copy = async (text: string, said: string) => {
 
 export function EntryHeader({ view, tab, children }: { view: EntityView; tab: 'overview' | 'graph' | 'history'; children?: ReactNode }) {
   const client = useApi();
-  const { asEveryone } = useSession();
+  const { lens } = useSession();
   const handle = handleOf(view);
   const about = view.facts.find((f) => f.predicate === 'description') ?? view.facts.find((f) => f.predicate === 'headline');
   const entity = { id: view.id, kind: view.kind, name: view.name };
@@ -60,10 +60,10 @@ export function EntryHeader({ view, tab, children }: { view: EntityView; tab: 'o
           ) : (
             <p className="muted">{kind.charAt(0).toUpperCase() + kind.slice(1)}</p>
           )}
-          <EntryAudience view={view} />
+          <EntryLens view={view} />
         </div>
         <div className="entry-actions">
-          {view.kind !== 'list' && !asEveryone && <SaveToList entity={entity} saved={view.incoming.some((f) => f.predicate === 'includes' && f.subject.id.startsWith('local:list:'))} />}
+          {view.kind !== 'list' && lens === 'me' && <SaveToList entity={entity} saved={view.incoming.some((f) => f.predicate === 'includes' && f.subject.id.startsWith('local:list:'))} />}
           <AddToWorkspace entity={entity} />
           <Menu label="More" align="end" items={more} trigger={<IconButton label="More" icon={<Ellipsis size={16} />} tooltip={false} />} />
         </div>

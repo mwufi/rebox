@@ -3,10 +3,11 @@ import { Dialog as Base } from '@base-ui/react/dialog';
 import { Menu as MenuIcon, Search } from 'lucide-react';
 import { Suspense, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
-import { AccessIcon, SeeingNotice } from '../components/Audience';
+import { AccessIcon } from '../components/Audience';
 import { AddContext } from '../components/AddEntry';
 import { Boundary } from '../components/Boundary';
 import { NewEntry, type Asked } from '../components/EditFact';
+import { LensNotice } from '../components/Lens';
 import { MovedNotice, StaleNotice } from '../components/Notices';
 import { ServerGate } from '../components/Servers';
 import { SignInReturn } from '../components/SignIn';
@@ -38,7 +39,7 @@ export function useGraphColor() {
 }
 
 export function Layout() {
-  const { problem, card, server, servers } = useSession();
+  const { problem, card, server, servers, lens } = useSession();
   const { pathname } = useLocation();
   const phone = usePhone();
   const [searching, setSearching] = useState(false);
@@ -78,13 +79,13 @@ export function Layout() {
   const rail = servers.length > 1;
   const page = (
     <main id="main" ref={sheet} className={`sheet${pathname === '/' || problem ? ' on-frame' : ''}`}>
-      <SeeingNotice />
+      <LensNotice />
       <MovedNotice />
       <StaleNotice />
       {problem ? (
         <ServerGate />
       ) : (
-        <Boundary at={pathname}>
+        <Boundary key={lens} at={pathname}>
           <Suspense fallback={null}>
             <Outlet />
           </Suspense>
@@ -130,7 +131,7 @@ export function Layout() {
             </div>
           )}
           <CommandPalette open={searching} onOpenChange={setSearching} />
-          <NewEntry {...asked} open={adding} onClose={() => setAdding(false)} />
+          <NewEntry key={lens} {...asked} open={adding} onClose={() => setAdding(false)} />
           <SignInReturn />
           <Toaster />
         </AddContext.Provider>

@@ -1,10 +1,10 @@
 import { Fragment, createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ApiError, createClient, type Client, type ServerCard } from '../api';
 import { syncGraphs, unfollow } from './follow';
-import { ApiContext } from './hooks';
+import { ApiContext, lookWith } from './hooks';
 import { nameKinds } from './format';
 import { OWN_KINDS, kindLooks, lookOf, type Look } from './kinds';
-import { seeAsEveryone, seeingAsEveryone } from './see';
+import { answersAs, hadTeam, keepLens, lensOn, type Lens } from './see';
 import { HOME, entryFor, moveServer, readServers, removeServer, saveServer, serverHref, successorOf, type ServerEntry } from './servers';
 import { checkServer, followMove, noteMove, proveServer, type Trust } from './trust';
 import { toast } from '../ui';
@@ -22,10 +22,11 @@ export interface Session {
   /** The server refused the saved token but lets anyone read, so the page is shown as a visitor sees it. */
   stale: boolean;
   loading: boolean;
-  /** The person is signed in, and is looking at what everyone else sees. */
-  asEveryone: boolean;
-  /** Starts or stops looking as everyone does. The page loads again, so nothing private is left in it. */
-  seeAs(everyone: boolean): void;
+  /** Whose eyes the graph is seen with. */
+  lens: Lens;
+  /** The lenses this person can choose from, widest audience first; none for someone who is not signed in. */
+  lenses: Lens[];
+  look(lens: Lens): Promise<void>;
   signIn(token: string): void;
   signOut(): void;
   /** Reads the server card again, after a change to what it says. */
@@ -43,8 +44,9 @@ const DEFAULT: Session = {
   problem: null,
   stale: false,
   loading: false,
-  asEveryone: false,
-  seeAs: noop,
+  lens: 'me',
+  lenses: [],
+  look: async () => {},
   signIn: noop,
   signOut: noop,
   refresh: noop,
@@ -73,6 +75,8 @@ export function useLook(): (kind: string) => Look {
     return (kind: string) => lookOf(kind, looks);
   }, [card]);
 }
+
+const cannotLook = (card: ServerCard) => `${card.name} cannot show this yet. It needs a newer version of Rebox.`;
 
 const go = (href: string) => window.location.assign(href);
 /** The page now open, at the same path on another server. */
@@ -108,30 +112,36 @@ export function ServerProvider({
   }, [guarded, server.key, server.url, server.token]);
   const [refused, setRefused] = useState(false);
   useEffect(() => setRefused(false), [server.key, server.token]);
-  const [asEveryone, setAsEveryone] = useState(() => !!server.token && seeingAsEveryone(serverKey));
-  // A public graph is read as a visitor reads it. One for members only has to be told who asks.
-  const sendToken = (trust === 'ok' || trust === 'unverified') && !refused && !(asEveryone && server.access !== 'private');
-  const client = useMemo(
-    () => given ?? createClient({ base: server.url, token: sendToken ? server.token : undefined, asEveryone }),
-    [given, server.url, server.token, sendToken, asEveryone],
-  );
+  const [lens, setLens] = useState<Lens>(() => {
+    const kept = server.token ? lensOn(serverKey) : 'me';
+    lookWith(kept);
+    return kept;
+  });
+  const sendToken = (trust === 'ok' || trust === 'unverified') && !refused;
+  // Everyone on a public graph is a visitor. One for members only has to be told who asks.
+  const asVisitor = server.access !== 'private';
+  const clientFor = (lens: Lens) =>
+    given ?? createClient({ base: server.url, token: sendToken && !(lens === 'everyone' && asVisitor) ? server.token : undefined, see: lens === 'me' ? undefined : lens });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- who may read changes the client only for one lens
+  const client = useMemo(() => clientFor(lens), [given, server.url, server.token, sendToken, lens, lens === 'everyone' && asVisitor]);
   const [state, setState] = useState<{ card?: ServerCard; problem: Session['problem']; loading: boolean }>({ problem: null, loading: true });
 
   useEffect(() => {
     if (trust === null || successor) return;
     const ctl = new AbortController();
-    setState({ problem: null, loading: true });
+    setState(({ card }) => ({ card, problem: null, loading: true }));
     client
       .server({ signal: ctl.signal })
       .then(async (card) => {
         const moved = given ? null : await followMove(entryFor(serverKey), card.moved_to, window.location.origin);
         if (ctl.signal.aborted) return;
         if (moved) return go(pageAt(serverKey, moved.key));
-        // A graph from before it could do this answers as itself: better to stop than to call that everyone's view.
-        if (asEveryone && card.you.role !== 'anonymous') {
-          seeAsEveryone(null);
-          setAsEveryone(false);
-          toast(`${card.name} cannot show this yet. It needs a newer version of Rebox.`, { tone: 'error' });
+        // Better to stop than to call the person's own view somebody else's.
+        if (!answersAs(card, lens)) {
+          keepLens(serverKey, 'me');
+          lookWith('me');
+          setLens('me');
+          toast(cannotLook(card), { tone: 'error' });
           return;
         }
         nameKinds(card.kind_names);
@@ -154,7 +164,11 @@ export function ServerProvider({
         else setState({ problem: err instanceof ApiError && err.status === 401 ? 'denied' : 'unreachable', loading: false });
       });
     return () => ctl.abort();
-  }, [client, given, serverKey, trust, successor, refused, sendToken, server.token, asEveryone]);
+  }, [client, given, serverKey, trust, successor, refused, sendToken, server.token, lens]);
+
+  const signedIn = state.card?.you.role === 'user';
+  const team = signedIn ? !!state.card?.you.can?.team : hadTeam(serverKey);
+  const lenses = useMemo<Lens[]>(() => (signedIn || lens !== 'me' ? ['everyone', ...(team ? (['team'] as const) : []), 'me'] : []), [signedIn, lens, team]);
 
   const session = useMemo<Session>(
     () => ({
@@ -164,13 +178,23 @@ export function ServerProvider({
       problem: state.problem,
       stale: refused && state.problem === null && !state.loading,
       loading: state.loading,
-      asEveryone,
-      seeAs(everyone) {
-        seeAsEveryone(everyone ? serverKey : null);
-        window.location.reload();
+      lens,
+      lenses,
+      async look(next) {
+        if (next === lens) return;
+        try {
+          const card = await clientFor(next).server();
+          if (!answersAs(card, next)) return void toast(cannotLook(card), { tone: 'error' });
+          keepLens(serverKey, next, team);
+          lookWith(next);
+          setState({ card, problem: null, loading: false });
+          setLens(next);
+        } catch (err) {
+          toast((err as Error).message, { tone: 'error' });
+        }
       },
       signIn(token) {
-        seeAsEveryone(null);
+        keepLens(serverKey, 'me');
         saveServer({ ...server, token: token.trim(), pin: undefined });
         window.location.reload();
       },
@@ -208,7 +232,7 @@ export function ServerProvider({
         if (key === serverKey) go('/');
       },
     }),
-    [client, server, servers, state, serverKey, refused, asEveryone],
+    [client, server, servers, state, serverKey, refused, lens, lenses, team],
   );
 
   return (

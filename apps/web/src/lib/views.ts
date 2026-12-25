@@ -75,10 +75,16 @@ function subscribe(changed: () => void) {
 const COLUMNS = ['view_name', 'view_kind', 'view_params'] as const;
 type Cells = { cells?: Record<string, { items: { value?: unknown }[] }> };
 
-function spacesOf(card: ServerCard | undefined): { me: Space; team: Space | null } | null {
+interface Spaces {
+  /** Null while the person looks as their team does, which has no views but its own. */
+  me: Space | null;
+  team: Space | null;
+}
+
+function spacesOf(card: ServerCard | undefined): Spaces | null {
   const you = card?.you;
-  if (you?.role !== 'user' || !you.id || !you.local_ids || !card!.kinds.includes('view')) return null;
-  return { me: { layer: `user/${you.id}/views`, ids: you.local_ids }, team: you.can?.team && you.team_ids ? { layer: 'firm/views', ids: you.team_ids } : null };
+  if (you?.role !== 'user' || !you.id || !(you.local_ids || you.seeing) || !card!.kinds.includes('view')) return null;
+  return { me: you.local_ids ? { layer: `user/${you.id}/views`, ids: you.local_ids } : null, team: you.can?.team && you.team_ids ? { layer: 'firm/views', ids: you.team_ids } : null };
 }
 
 const entityOf = (id: string) => `local:view:${id}`;
@@ -89,19 +95,19 @@ const write = (client: Client, layer: string, v: View) =>
     [v.name, v.kind, v.params].map((value, i) => ({ subject: { mint: { id: entityOf(v.id), kind: 'view' } }, predicate: COLUMNS[i]!, value, source_ref: entityOf(v.id) })),
   );
 
-async function readAccount(client: Client, spaces: { me: Space; team: Space | null }, server: string, signal: AbortSignal): Promise<View[]> {
+async function readAccount(client: Client, { me }: Spaces, server: string, signal: AbortSignal): Promise<View[]> {
   const query = { find: 'view', where: [], limit: 200, columns: COLUMNS.map((predicate) => ({ predicate })) } as Query;
   const { results } = await client.query(query, { signal });
   const views = (results as (QueryResult['results'][number] & Cells)[]).flatMap((r): View[] => {
     const [name, kind, params] = COLUMNS.map((c) => r.cells?.[c]?.items[0]?.value);
     const id = r.id.slice(entityOf('').length);
     if (typeof name !== 'string' || typeof kind !== 'string') return [];
-    return [{ id, name, kind, params: typeof params === 'string' ? params : '', ...(id.startsWith(spaces.me.ids) ? {} : { shared: true }) }];
+    return [{ id, name, kind, params: typeof params === 'string' ? params : '', ...(me && id.startsWith(me.ids) ? {} : { shared: true }) }];
   });
   // What was saved here before signing in moves into the account. The ids stay, so doing it twice changes nothing.
-  for (const { server: at, ...local } of readKept().filter((v) => v.server === server)) {
-    const moved = { ...local, id: spaces.me.ids + local.id };
-    await write(client, spaces.me.layer, moved);
+  for (const { server: at, ...local } of me ? readKept().filter((v) => v.server === server) : []) {
+    const moved = { ...local, id: me!.ids + local.id };
+    await write(client, me!.layer, moved);
     if (!views.some((v) => v.id === moved.id)) views.push(moved);
     keep(readKept().filter((v) => v.server !== at || v.id !== local.id));
   }
@@ -151,7 +157,11 @@ export function useViews(): Views {
       };
     }
     const show = (next: View[]) => updateCache(KEY, [...next].sort((a, b) => a.name.localeCompare(b.name)));
-    const spaceOf = (view: Pick<View, 'shared'>) => (view.shared && spaces.team) || spaces.me;
+    const spaceOf = (view: Pick<View, 'shared'>) => {
+      const space = (view.shared && spaces.team) || spaces.me;
+      if (!space) throw new Error('Go back to your own view to keep this for yourself.');
+      return space;
+    };
     const save: Views['save'] = async (view) => {
       const at = spaceOf(view);
       const next: View = { ...view, id: view.id ?? at.ids + newId() };
@@ -168,9 +178,9 @@ export function useViews(): Views {
         await drop(view);
         show(views.filter((v) => v.id !== view.id));
       },
-      share: spaces.team
+      share: spaces.team && spaces.me
         ? async (view, shared) => {
-            const next: View = { ...view, shared, id: (shared ? spaces.team! : spaces.me).ids + newId() };
+            const next: View = { ...view, shared, id: (shared ? spaces.team! : spaces.me!).ids + newId() };
             await write(client, spaceOf(next).layer, next);
             await drop(view);
             show([...views.filter((v) => v.id !== view.id), next]);

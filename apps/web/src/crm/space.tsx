@@ -88,7 +88,9 @@ export function useSpaces(): SpaceId[] {
   const { card } = useSession();
   const you = card?.you;
   if (you?.role !== 'user' || !you.can) return [];
-  return you.can.team ? ['team', 'me'] : ['me'];
+  // Seen with the team's eyes, one's own space is not there (lib/see.ts).
+  const own: SpaceId[] = you.seeing ? [] : ['me'];
+  return you.can.team ? ['team', ...own] : own;
 }
 
 export const useMe = () => useSession().card?.you.id ?? '';

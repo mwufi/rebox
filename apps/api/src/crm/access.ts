@@ -36,6 +36,7 @@ export async function openSpace(db: Db, identity: () => Promise<Identity>, p: Pr
   const team = id === 'team';
   if (team) requireCan(p, 'team');
   requireRole(p, 'user');
+  if (!team && p.asTeam) throw forbidden('your own space is out of sight while you see what your team sees');
   const account = p.viewer!;
   const layer = team ? TEAM_LAYER : ownLayer(account);
   // Working in Team, a person's own layers are out of sight: otherwise a private entry of theirs could
