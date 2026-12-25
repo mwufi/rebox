@@ -38,7 +38,11 @@ locals {
     api = {
       cpu     = 512, memory = 1024, image = local.api_image, role = "api"
       command = null, entryPoint = null
-      env     = concat(local.common_env, [{ name = "PORT", value = "3000" }])
+      env = concat(local.common_env, [
+        { name = "PORT", value = "3000" },
+        # The load balancer adds the caller to X-Forwarded-For.
+        { name = "REBOX_TRUST_PROXY", value = "true" },
+      ])
       secrets = [for k in ["DATABASE_URL", "INGEST_TOKEN", "ADMIN_TOKEN"] : { name = k, valueFrom = local.secret_arn[k] }]
       ports   = [{ containerPort = 3000, protocol = "tcp" }]
     }

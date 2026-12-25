@@ -88,6 +88,8 @@ services:
       REBOX_ORIGINS: ${REBOX_URL:?}
       # Daily backups: one that is two hours late is a problem.
       REBOX_BACKUP_MAX_AGE_HOURS: "26"
+      # With a domain, people arrive through the https service below.
+      REBOX_TRUST_PROXY: ${REBOX_TRUST_PROXY:-${REBOX_DOMAIN:+true}}
       POSTGRES_PASSWORD: ""
     ports: ["${REBOX_BIND:-127.0.0.1}:${REBOX_PORT:-3000}:3000"]
     depends_on:

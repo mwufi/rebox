@@ -233,6 +233,7 @@ Every decision writes `resolution_log`. Batch-local cache so one batch resolves 
 | `REBOX_SETUP_TOKEN` | api | 32 or more characters; makes the first owner (§18) |
 | `REBOX_SESSION_DAYS` | api | `30` (how long a browser stays signed in, §18) |
 | `REBOX_ALERT_URL`, `REBOX_BACKUP_MAX_AGE_HOURS` | api | unset (§51) |
+| `REBOX_TRUST_PROXY`, `REBOX_RATE_LIMITS` | api | `false`, on in production (§52) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `COSIGN_CLIENT_ID` | api (optional) | offer sign-in with that provider (§18, docs/SIGN_IN.md) |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`, `OIDC_TRUST_EMAIL` | api (optional) | offer sign-in with the graph's own OpenID Connect provider (§18) |
 | `USER_AGENT` | worker | `rebox-bot/0.1 (+https://rebox.example)` |
@@ -440,7 +441,6 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 - The reason an owner gives is kept with the opaque id. Do not write the person's name in it.
 - What it does not reach: files in the raw store (`RAW_STORE`), backups, copies on other servers, and the text of other entries' facts, such as a milestone that names the person. Someone known only by name, with no handle or site, can be collected again under a new id.
 
-
 ## 21. The CRM (migration 0030)
 
 Private working notes on top of the graph: owners, custom fields, pipelines, notes, tasks and who knows whom, about any entity, public or private. Code: `apps/api/src/crm/`.
@@ -522,3 +522,17 @@ A server set up with `./rebox up` has no vocabulary until its owner picks a temp
 
 - Problems: the last backup failed, or none for `REBOX_BACKUP_MAX_AGE_HOURS` (unset = nobody makes backups here); a bot of `REBOX_SOURCES` whose newest job used up its retries; bots that have picked up nothing for 6 hours; less than 2 GB of free disk.
 - The API checks every 5 minutes and writes each new problem to its log. With `REBOX_ALERT_URL` it also posts `{"text"}` there, once when a problem starts and once when it is over. Table `problem` holds what was told, so restarts and a second API instance do not repeat it. A message that did not arrive is tried again at the next check.
+
+## 52. Request limits
+
+In production every caller has a budget a minute. It refills evenly, so a short burst is fine. Over it, the answer is 429 `{error: "rate_limited", message, retry_after}` with a `Retry-After` header, in seconds.
+
+| What | Visitor, by address | Account or external bot |
+| --- | --- | --- |
+| `GET /v0/search`, `POST /v0/query` | 120 | 300 |
+| any other call under `/v0` that is not a GET | 60 | 300 |
+| `/v0/auth/*`, `/v0/setup` | 30 | 30, by address |
+
+- Other reads are not limited, and neither are the admin and ingest tokens.
+- An IPv6 /64 counts as one address. Behind a proxy, set `REBOX_TRUST_PROXY=true` and the API takes the last address in `X-Forwarded-For`; without it, everyone behind the proxy shares one budget. `./rebox up --domain` and the AWS stack set it.
+- Budgets live in the memory of each API process. Several processes allow that many times more. `REBOX_RATE_LIMITS=off` turns them off, and `REBOX_ENV=dev` has none.
