@@ -10,10 +10,13 @@ curl -fsSL https://raw.githubusercontent.com/mwufi/rebox/main/install.sh | sh -s
 
 This makes a folder called `rebox`, starts the server and prints two things: its address, and a **setup link**. Open the link to become the owner. It works once.
 
-The page then asks what the graph is about: people and companies, authors and books, or a blank start. The same choice from the command line:
+The page then asks what the graph is about: people and companies, funds and rounds, groups and events, research papers, authors and books, or a blank start. The same choice from the command line:
 
 ```bash
 ./rebox template people --sample   # people, companies, launches: a firm or a startup scene
+./rebox template venture --sample  # the same, with funds and funding rounds
+./rebox template community --sample # groups, events and who comes: clubs and organisers
+./rebox template research --sample # papers, researchers, labs: a reading group or a field
 ./rebox template books --sample    # authors, books, series: readers and fan communities
 ./rebox template blank             # topics and links; add your own kinds
 ```
@@ -49,7 +52,7 @@ For a fan site, a reading group or a map of a local scene, run by one person on 
 1. Install it with an address: `./rebox up --name "Gothic novels" --domain novels.example.org`.
 2. Open the setup link, enter your name and choose **Everyone** under who can read it. Then pick the template and press **Start**.
 3. Let people in. Under **Settings → People**, **Invite** makes a link you can post in a chat. To let strangers join by themselves, turn on a [way to sign in](SIGN_IN.md) and set **Who can join** to anyone who signs in.
-4. Under **Settings → Graph**, add a contact address for corrections and removals, and the licence of the data. **Changes by members** says what happens when a member edits: with the books and blank templates it goes to a steward first, and with the people template it is not taken until you change this. Make the people you trust to check changes stewards.
+4. Under **Settings → Graph**, add a contact address for corrections and removals, and the licence of the data. **Changes by members** says what happens when a member edits: with most templates it goes to a steward first, and with the people and venture templates it is not taken until you change this. Make the people you trust to check changes stewards.
 5. Set up [alerts](#alerts), and copy the [backups](#backups) to another machine.
 
 ## A graph for a firm

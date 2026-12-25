@@ -562,12 +562,13 @@ A server set up with `./rebox up` has no vocabulary until its owner picks a temp
 
 | Method + path | Effect |
 | --- | --- |
-| `GET /v0/templates` | `[{id, name, description, kinds, access, writes, sample}]`; `sample` counts the sample entries |
+| `GET /v0/templates` | `[{id, name, description, kinds, extends?, access, writes, sample}]`; `sample` counts the sample entries |
 | `POST /v0/admin/template {"id", "sample?"}` | owner: adds the template's kinds and predicates, and its sample entries when `sample` is true → `{sample_facts}` |
 | `DELETE /v0/admin/sample` | owner: → `{removed, kept}` |
 
 - A template is `db/templates/<id>.sql` plus an entry in `apps/api/src/templates/`. The SQL only adds: on a predicate the graph already has it adds subject kinds and changes nothing else. A change to an existing predicate needs a migration.
-- The first template also sets `writes`, and `access` when no owner has chosen it yet (`/setup` asks). When the graph is then members-only, `people` also gives Team the CRM template `deal-flow` (§21), so the sidebar starts with **Deals**. A later template leaves all of this alone.
+- A template that `extends` another adds both; `venture` is `people` plus funds and rounds.
+- The first template also sets `writes`, and `access` when no owner has chosen it yet (`/setup` asks). When the graph is then members-only, `people` and `venture` also give Team the CRM template `deal-flow` (§21), so the sidebar starts with **Deals**. A later template leaves all of this alone.
 - In the explorer, `/start` offers the templates. An owner lands there from `/setup` and from the home page while `needs_template` is set.
 - Table `template` lists the templates in use. An upgrade runs their SQL again, so new predicates arrive without a migration.
 - Sample entries live in `public/sample`, written by `sample-connector-000000` with trust 0.1. Removing the sample deletes them, except an entry that anyone has written about in another layer, private ones included: that one stays with its sample facts and counts as `kept`.

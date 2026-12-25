@@ -10,6 +10,7 @@ import type { AppEnv, RouteDeps } from '../app.js';
 import { actorId, requireCan } from '../auth.js';
 import { badRequest } from '../errors.js';
 import { applyTemplate, removeSample, TEMPLATES } from '../templates/index.js';
+import { sampleCount } from '../templates/sample.js';
 
 const body = z.object({ id: z.enum(TEMPLATES.map((t) => t.id) as [string, ...string[]]), sample: z.boolean().default(false) }).strict();
 
@@ -17,7 +18,7 @@ export function templateRoutes(deps: RouteDeps) {
   const app = new Hono<AppEnv>();
 
   app.get('/v0/templates', (c) =>
-    c.json(TEMPLATES.map(({ sample, team, ...t }) => ({ ...t, sample: sample.length }))),
+    c.json(TEMPLATES.map(({ sample, team, ...t }) => ({ ...t, sample: sampleCount(sample) }))),
   );
 
   app.post('/v0/admin/template', async (c) => {

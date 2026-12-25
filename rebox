@@ -31,7 +31,7 @@ Usage: ./rebox <command>
       --private-tls       with --domain: use a private certificate (a VPN or test address)
       --port N            the port on this machine without a domain (default 3000)
       --members-only      only signed-in people can read, whatever the owner sets
-      --template NAME     start as people, books or blank (else pick one in the browser)
+      --template NAME     start as people, venture, books... (else pick one in the browser)
       --sample            with --template: add a few sample entries
   template NAME [--sample]    add a starter template to a running server
   template --remove-sample    delete the sample entries
@@ -251,7 +251,7 @@ cmd_up() {
   done
   case "$domain" in *[!a-zA-Z0-9.-]*) die "--domain takes a bare address such as graph.example.org" ;; esac
   case "$port" in *[!0-9]*) die "--port takes a number" ;; esac
-  case "$template" in *[!a-z]*) die "--template takes a name such as people, books or blank" ;; esac
+  case "$template" in *[!a-z]*) die "--template takes a name such as people, venture or books" ;; esac
   [ -z "$sample" ] || [ -n "$template" ] || die "--sample goes with --template"
   check_docker
   make_home
@@ -299,12 +299,12 @@ cmd_template() { # NAME [--sample] | --remove-sample
         say "Removed $(printf '%s' "$reply" | field removed) sample entries. Kept because somebody added to them: $(printf '%s' "$reply" | field kept)"
         return
         ;;
-      *[!a-z]*) die "usage: ./rebox template people|books|blank [--sample]" ;;
+      *[!a-z]*) die "usage: ./rebox template people|venture|community|research|books|blank [--sample]" ;;
       *) id="$1" ;;
     esac
     shift
   done
-  [ -n "$id" ] || die "usage: ./rebox template people|books|blank [--sample]"
+  [ -n "$id" ] || die "usage: ./rebox template people|venture|community|research|books|blank [--sample]"
   reply="$(api POST /v0/admin/template "{\"id\":\"$id\",\"sample\":$sample}")" || die "$(printf '%s' "$reply" | field message)"
   say "Added the template $id."
   if [ "$(api GET /v0/server | field access)" = private ]; then say "Only signed-in people can read this graph; its owner can change that in Settings."; fi

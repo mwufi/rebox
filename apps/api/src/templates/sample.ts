@@ -25,9 +25,13 @@ type Link = string | { to: string; from?: string; until?: string; props?: Record
 export interface SampleEntry {
   kind: string;
   name: string;
+  /** A list is one fact for each value. */
   facts?: Record<string, unknown>;
   links?: Record<string, readonly [kind: string, ...links: Link[]]>;
 }
+
+/** An entry can be listed more than once, to say more about it. */
+export const sampleCount = (entries: readonly SampleEntry[]) => new Set(entries.map((e) => `${e.kind} ${e.name}`)).size;
 
 export function sampleClaims(entries: readonly SampleEntry[]): SampleClaim[] {
   const ref = (kind: string, name: string) => ({ mint: { id: `rbx:${kind}:sample-${slug(name)}`, kind } });
@@ -36,7 +40,8 @@ export function sampleClaims(entries: readonly SampleEntry[]): SampleClaim[] {
     const subject = ref(e.kind, e.name);
     const id = subject.mint.id;
     for (const [predicate, value] of Object.entries({ name: e.name, ...e.facts })) {
-      claims.push({ subject, predicate, value, source_ref: `sample:${id}:${predicate}` });
+      if (Array.isArray(value)) claims.push(...value.map((v: string) => ({ subject, predicate, value: v, source_ref: `sample:${id}:${predicate}:${slug(v)}` })));
+      else claims.push({ subject, predicate, value, source_ref: `sample:${id}:${predicate}` });
     }
     for (const [predicate, [kind, ...links]] of Object.entries(e.links ?? {})) {
       for (const link of links as Link[]) {
