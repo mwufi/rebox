@@ -136,6 +136,8 @@ services:
       REBOX_VERSION: ${REBOX_VERSION:-dev}
       BACKUP_AT: ${BACKUP_AT:-03:30}
       BACKUP_KEEP: ${BACKUP_KEEP:-14}
+    # A changed rebox.env is a new file, which a running container does not see: start a new one.
+    labels: { rebox.settings: "${REBOX_ENV_SUM:-}" }
     volumes:
       - ./backup.sh:/deploy/backup.sh:ro
       - ${REBOX_ENV_FILE:?run ./rebox up}:/deploy/rebox.env:ro

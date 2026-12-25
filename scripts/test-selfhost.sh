@@ -108,6 +108,8 @@ restore_over_live_data() {
   same "the same sign-in works and its list is back" Shelf "$(name_of "$list" "$token")"
   head -c 20000 "$file" >"$work/cut.tar"
   if "$home/rebox" restore "$work/cut.tar" --yes >/dev/null 2>&1; then fail "a broken backup was accepted"; fi
+  head -c "$(($(wc -c <"$sealed") - 20000))" "$sealed" >"$work/cut.tar"
+  if "$home/rebox" restore "$work/cut.tar" --yes >/dev/null 2>&1; then fail "a broken encrypted backup was accepted"; fi
   same "a broken backup changes nothing" "Jane Austen" "$(name_of rbx:person:e2e-austen)"
 }
 
@@ -136,7 +138,9 @@ empty_machine() {
   # The code and the settings can live apart, and the folder for the settings need not exist yet.
   place "$work/code" e2e-one
   export REBOX_HOME="$home"
-  "$work/code/rebox" restore "$file" --yes
+  if REBOX_BACKUP_KEY=wrong "$work/code/rebox" restore "$sealed" --yes >/dev/null 2>&1; then fail "a wrong key opened a backup"; fi
+  if [ -e "$home" ]; then fail "a wrong key left something behind"; else ok "a wrong key opens nothing and changes nothing"; fi
+  REBOX_BACKUP_KEY="$key" "$work/code/rebox" restore "$sealed" --yes
   ln -s "$work/code/rebox" "$home/rebox"
   same "facts are there" "Jane Austen" "$(name_of rbx:person:e2e-austen)"
   same "all of a larger table is there" 100000 "$(docker exec "$(container db)" psql -U postgres -At rebox -c 'select count(*) from e2e_bulk')"
@@ -177,6 +181,11 @@ has "status says what is wrong" "$(cat "$work/status")" "The last backup failed:
 file="$("$home/rebox" backup)"
 has "and that it is over" "$("$home/rebox" status)" "no problems found"
 has "the backup is private" "$(ls -l "$file")" "-rw------- "
+key="$("$home/rebox" backup-key | sed -n 's/^  //p')"
+same "the key is kept for the nightly backup" "$key" "$(docker exec "$(container backup)" sed -n 's/^BACKUP_KEY=//p' /deploy/rebox.env)"
+sealed="$("$home/rebox" backup)"
+same "an encrypted backup shows only its first lines" "manifest rebox.env.gpg db.dump.gpg raw.tar.gpg" "$(tar -tf "$sealed" | xargs)"
+has "status says it is encrypted" "$("$home/rebox" status)" "$(basename "$sealed"), encrypted"
 
 # The restored server takes its settings, port included, from the backup.
 port=3901

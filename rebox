@@ -44,6 +44,7 @@ Usage: ./rebox <command>
   bots off              stop the bots
   worker ARGS ...       run one rebox-worker command, such as: worker dedupe --dry-run
   backup                back up everything into one file in backups/
+  backup-key [new|off]  encrypt backups, and print the key that opens them
   restore FILE [--yes]  replace this server's data with a backup
   upgrade [VERSION]     back up, then move to the newest release (or VERSION)
   rollback [--yes]      go back to the version and data from before the last upgrade
@@ -129,6 +130,7 @@ compose() {
   # Exported shell variables would win over rebox.env, so pass only what is ours.
   env -u POSTGRES_PASSWORD -u APP_DB_PASSWORD -u METRICS_DB_PASSWORD -u REBOX_DOMAIN -u REBOX_PORT -u REBOX_URL \
     REBOX_VERSION="$(version)" REBOX_ENV_FILE="$env_file" REBOX_BACKUPS="$backups" \
+    REBOX_ENV_SUM="$(cksum <"$env_file")" \
     docker compose --env-file "$env_file" -f "$code/deploy/compose.yml" \
     ${REBOX_COMPOSE_OVERLAY:+-f "$REBOX_COMPOSE_OVERLAY"} \
     ${profiles[@]+"${profiles[@]}"} "$@"
@@ -339,7 +341,7 @@ cmd_status() {
   if healthy; then step "server       healthy"; else step "server       NOT ANSWERING (./rebox logs api)"; fi
   local last
   last="$(find "$backups" -maxdepth 1 -name 'rebox-*.tar' 2>/dev/null | sort | tail -n 1)"
-  step "last backup  $([ -n "$last" ] && basename "$last" || echo none)"
+  step "last backup  $([ -n "$last" ] && basename "$last" || echo none)$([ -n "$last" ] && sealed "$last" && echo ', encrypted')"
   step "bots         $(get REBOX_SOURCES | grep . || echo off)"
   step "database     $(compose exec -T db psql -U postgres -XAt rebox -c "select pg_size_pretty(pg_database_size('rebox'))" 2>/dev/null || echo unknown)"
   step "free disk    $(df -h "$home" | awk 'NR==2 {print $4}')"
@@ -425,7 +427,47 @@ cmd_backup() { # [label]
   say "$backups/$file"
 }
 
+cmd_backup_key() { # [new|off]
+  need_env
+  case "${1:-}" in
+    '') [ -n "$(get BACKUP_KEY)" ] || put BACKUP_KEY "$(random)" ;;
+    new) put BACKUP_KEY "$(random)" ;;
+    off)
+      put BACKUP_KEY ""
+      start || die "the server did not start with the new setting; ./rebox logs"
+      say "New backups are not encrypted. Those made with a key still need it."
+      return
+      ;;
+    *) die "usage: ./rebox backup-key [new|off]" ;;
+  esac
+  start || die "the server did not start with the new setting; ./rebox logs"
+  say "New backups are encrypted with this key:"
+  say "  $(get BACKUP_KEY)"
+  say "Keep it where you keep passwords, away from the backups: without it nobody can open them."
+  say "Files made before stay as they are."
+}
+
 manifest() { tar -xOf "$1" manifest 2>/dev/null; }
+sealed() { manifest "$1" | grep -qx encrypted=yes; }
+
+settings_in() { # FILE: the rebox.env inside a backup, opened with $BACKUP_KEY if it is encrypted
+  docker run --rm --network none -e BACKUP_KEY -v "$1:/restore.tar:ro" -v "$code/deploy/backup.sh:/deploy/backup.sh:ro" \
+    --entrypoint /bin/bash "$(sed -n 's/^ *image: \(postgres:.*\)/\1/p' "$code/deploy/compose.yml" | head -n 1)" /deploy/backup.sh settings
+}
+
+# Finds the key of an encrypted backup before anything is changed, and exports it as BACKUP_KEY.
+find_key() { # FILE
+  export BACKUP_KEY="${REBOX_BACKUP_KEY:-$(get BACKUP_KEY)}"
+  sealed "$1" || return 0
+  if [ -n "$BACKUP_KEY" ] && settings_in "$1" >/dev/null 2>&1; then return; fi
+  [ -z "${REBOX_BACKUP_KEY:-}" ] || die "REBOX_BACKUP_KEY does not open this backup"
+  # Not stdin: that is the script itself in `curl ... | sh`.
+  { : </dev/tty; } 2>/dev/null || die "this backup is encrypted; put its key in REBOX_BACKUP_KEY"
+  printf 'The key of this backup: ' >/dev/tty
+  read -rs BACKUP_KEY </dev/tty
+  printf '\n' >/dev/tty
+  settings_in "$1" >/dev/null 2>&1 || die "that key does not open this backup"
+}
 
 cmd_restore() {
   local file='' yes="${yes:-}"
@@ -446,13 +488,14 @@ cmd_restore() {
   say "Backup of $(printf '%s\n' "$about" | sed -n 's/^created_at=//p'):"
   printf '%s\n' "$about" | grep -E '^(entries|facts|accounts)=' | sed 's/^/  /; s/=/ /'
 
+  find_key "$file"
   make_home
   if [ ! -f "$env_file" ]; then
     if docker volume inspect "${REBOX_PROJECT:-rebox}_pgdata" >/dev/null 2>&1; then
       die "this machine already has a Rebox database but $env_file is missing"
     fi
     step "Taking the settings from the backup"
-    (umask 077; tar -xOf "$file" rebox.env >"$env_file")
+    (umask 077; if sealed "$file"; then settings_in "$file"; else tar -xOf "$file" rebox.env; fi >"$env_file")
     [ -z "${REBOX_PROJECT:-}" ] || put REBOX_PROJECT "$REBOX_PROJECT"
     set_url
   fi
@@ -466,7 +509,7 @@ cmd_restore() {
   fi
   step "Restoring"
   compose --profile bots --profile https stop api worker scheduler backup >/dev/null 2>&1 || true
-  if ! compose --progress quiet run --rm --no-deps -T -v "$file:/restore.tar:ro" backup restore >/dev/null; then
+  if ! compose --progress quiet run --rm --no-deps -T -e BACKUP_KEY -v "$file:/restore.tar:ro" backup restore >/dev/null; then
     start || true
     die "the restore failed; the server still has its old data"
   fi
@@ -574,6 +617,7 @@ case "$command" in
   bots) cmd_bots "$@" ;;
   worker) cmd_worker "$@" ;;
   backup) cmd_backup ;;
+  backup-key) cmd_backup_key "$@" ;;
   restore) cmd_restore "$@" ;;
   upgrade) cmd_upgrade "$@" ;;
   rollback) cmd_rollback "$@" ;;
