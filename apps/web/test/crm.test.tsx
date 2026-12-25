@@ -121,6 +121,11 @@ describe('who sees which space', () => {
     expect(t.calls.filter((c) => c.url.includes('/crm/team'))).toEqual([]);
   });
 
+  it('a team filter in a link tells an outsider what it is', async () => {
+    open('/t/company?w=crm~team~tracked~is', { 'POST /v0/query': () => ({ results: [], next: null }) }, 'member');
+    expect(await screen.findByRole('button', { name: 'Team only' })).toBeTruthy();
+  });
+
   it('a visitor has neither, on any page', async () => {
     const t = open('/entry', {}, 'visitor');
     await settle();
