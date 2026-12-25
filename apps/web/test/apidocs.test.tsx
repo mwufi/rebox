@@ -6,6 +6,8 @@ import { createClient } from '../src/api';
 import { Boundary } from '../src/components/Boundary';
 import { ApiContext, clearCache } from '../src/lib/hooks';
 import { ApiPage, ENDPOINTS, curlOf } from '../src/pages/ApiDocs';
+import { HOME } from '../src/lib/servers';
+import { ServerProvider } from '../src/lib/session';
 import { mockFetch, ref } from './fixtures';
 
 const x = { id: "rbx:company:o'neill", kind: 'company', word: "O'Neill" };
@@ -39,6 +41,24 @@ it('runs an example on an entry of this graph and shows the answer', async () =>
   await userEvent.click(screen.getByRole('button', { name: /One entry with its facts/ }));
   await userEvent.click(screen.getByRole('button', { name: /Merge one entry/ }));
   expect(screen.queryByRole('button', { name: 'Run' })).toBeNull();
+});
+
+it('takes its example from a kind the graph has', async () => {
+  clearCache();
+  const m = mockFetch({
+    'GET /v0/server': () => ({ rebox: 'v0', name: 'Books', description: null, access: 'public', kinds: ['author', 'book'], you: { role: 'anonymous', can_read: true } }),
+    'POST /v0/query': () => ({ results: [ref('rbx:author:odile', 'Odile Fernsby')], next: null }),
+  });
+  render(
+    <ServerProvider serverKey={HOME} client={createClient({ fetch: m.fetch })}>
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <ApiPage />
+      </MemoryRouter>
+    </ServerProvider>,
+  );
+  await userEvent.click(screen.getByRole('button', { name: /One entry with its facts/ }));
+  await screen.findByText(/entities\/rbx%3Aauthor%3Aodile'/);
+  expect(m.calls.filter((c) => c.method === 'POST').map((c) => (c.body as { find: string }).find)).toEqual(['author']);
 });
 
 it('keeps going after a page breaks, once another page is opened', () => {
