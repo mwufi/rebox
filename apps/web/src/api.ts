@@ -181,6 +181,8 @@ export interface Predicate {
   cardinality: 'one' | 'many';
   meta: {
     label?: string;
+    /** A link's label on the entry it points at: "Cited by". */
+    inverse?: string;
     value_type?: 'text' | 'url' | 'date' | 'int' | 'number' | 'bool';
     identity?: boolean;
     normalize?: string;

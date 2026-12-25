@@ -17,6 +17,7 @@ const kind = z.string().regex(/^[a-z]+$/, 'must match [a-z]+');
 const meta = z
   .object({
     label: z.string().min(1).max(100).optional(),
+    inverse: z.string().trim().min(1).max(100).optional(),
     value_type: z.enum(['text', 'url', 'date', 'int', 'number', 'bool', 'json']).optional(),
     identity: z.boolean().optional(),
     normalize: z.string().refine(isNormalizerName, 'must be a normalizer name (qid, handle, domain, url, email, exact)').optional(),
@@ -43,6 +44,7 @@ const predicate = z
   .refine((p) => !p.meta?.identity || p.object_kind == null, 'an identity predicate must be an attribute')
   .refine((p) => !p.meta?.identity || p.meta.normalize !== undefined, 'an identity predicate needs meta.normalize')
   .refine((p) => !p.meta?.options || (p.object_kind == null && (p.meta.value_type ?? 'text') === 'text'), 'only a text attribute can be one of a list')
+  .refine((p) => !p.meta?.inverse || p.object_kind != null, 'only a link has a name on the other side')
   .refine((p) => !p.meta?.format || (p.object_kind == null && !p.meta.options && FORMATTED[p.meta.format].includes(p.meta.value_type ?? 'text')), 'meta.format does not fit this value_type')
   .refine((p) => (p.meta?.format === 'currency') === (p.meta?.currency !== undefined), 'meta.format currency and meta.currency go together');
 const body = z.object({ predicates: z.array(z.unknown()).min(1).max(MAX_PREDICATES) }).strict();

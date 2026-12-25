@@ -130,6 +130,7 @@ it('reads what a person types the way the field is kept', async () => {
   const save = (...predicates: object[]) => t.post('/v0/admin/predicates', { predicates }, admin);
   expect((await save(field('margin', 'text', { format: 'percent' }))).status).toBe(400);
   expect((await save(field('raised', 'number', { format: 'currency' }))).status).toBe(400);
+  expect((await save(field('raised', 'number', { inverse: 'Raised by' }))).status).toBe(400);
   expect((await save(field('margin', 'number', { format: 'percent' }), field('raised', 'number', { format: 'currency', currency: 'USD' }), field('score', 'number', { format: 'rating' }), field('press', 'text', { format: 'email' }))).status).toBe(200);
   expect((await t.get('/v0/server')).body.field_formats).toContain('percent');
 
