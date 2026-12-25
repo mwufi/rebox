@@ -7,14 +7,17 @@ import './styles/frame.css';
 import './styles/table.css';
 import './styles/entry.css';
 import './styles/home.css';
+import './styles/settings.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { AppRoutes } from './App';
 import { locate } from './lib/servers';
 import { ServerProvider } from './lib/session';
+import { returnFromProvider } from './lib/signin';
 
 const here = locate(window.location.pathname);
+await returnFromProvider();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

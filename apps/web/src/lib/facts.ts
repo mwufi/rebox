@@ -12,10 +12,10 @@ export interface FactGroup {
   predicate: string;
   label: string;
   facts: Fact[];
-  /** The total stopped being counted there: it is at least this many. */
-  capped?: boolean;
   /** Edges in the group, including any the view did not carry (S13 counts); else facts.length. */
   total: number;
+  /** The server stopped counting at `total`: there are more. */
+  capped: boolean;
 }
 
 export interface GroupedFacts {
@@ -79,6 +79,9 @@ export function compareEdges(a: Fact, b: Fact, side: 'object' | 'subject'): numb
   return na < nb ? -1 : na > nb ? 1 : 0;
 }
 
+/** Where the server stops counting edges (CONTRACTS §6). */
+const MAX_EDGE_COUNT = 10_000;
+
 const isEdgeFact = (f: Fact) => f.object !== null;
 
 function group(facts: Fact[], label: (p: string) => string, counts?: Record<string, number>, capped: string[] = []): FactGroup[] {
@@ -93,7 +96,8 @@ function group(facts: Fact[], label: (p: string) => string, counts?: Record<stri
     label: label(predicate),
     facts: list,
     total: Math.max(list.length, counts?.[predicate] ?? 0),
-    ...(capped.includes(predicate) && counts?.[predicate] ? { capped: true } : {}),
+    // Named without a direction, so only a total at the server's limit is the one that stopped.
+    capped: capped.includes(predicate) && (counts?.[predicate] ?? 0) >= MAX_EDGE_COUNT,
   }));
 }
 

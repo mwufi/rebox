@@ -13,6 +13,20 @@ import { isIsoDate, isoToMs } from './dates.js';
 import { canonicalIds, entityRefs, mergedFrom, type EntityRef } from './entities.js';
 import { validation, type ErrorDetail } from './errors.js';
 import {
+  crmCells,
+  crmColumnSchema,
+  crmFilterSchema,
+  crmNames,
+  crmReason,
+  crmSet,
+  crmSortCte,
+  crmSortSchema,
+  type CrmColumn,
+  type CrmFilter,
+  type CrmNames,
+  type CrmSort,
+} from './crm/query.js';
+import {
   MAX_COLUMNS,
   columnSchema,
   isSortKey,
@@ -22,6 +36,7 @@ import {
   sortCte,
   sortOrder,
   sortSchema,
+  sortsByNumber,
   type Cell,
   type Column,
   type Sort,
@@ -67,7 +82,7 @@ const attrFilter = z
       }),
   })
   .strict();
-const filterSchema = z.union([nameFilter, edgeFilter, attrFilter]);
+const filterSchema = z.union([nameFilter, edgeFilter, attrFilter, crmFilterSchema]);
 
 export const querySchema = z
   .object({
@@ -75,8 +90,8 @@ export const querySchema = z
     where: z.array(z.unknown()).max(MAX_FILTERS).default([]),
     limit: z.number().int().min(1).max(MAX_LIMIT).default(50),
     cursor: z.string().nullish(),
-    columns: z.array(columnSchema).max(MAX_COLUMNS).default([]),
-    sort: sortSchema.nullish(),
+    columns: z.array(z.union([columnSchema, crmColumnSchema])).max(MAX_COLUMNS).default([]),
+    sort: z.union([sortSchema, crmSortSchema]).nullish(),
     count: z.boolean().default(false),
   })
   .strict();
@@ -89,7 +104,9 @@ export type CompiledFilter =
   | { type: 'name'; text: string }
   /** `targets`: `f.to` with everything merged into the same entity, filled in when the query runs. */
   | { type: 'edge'; p: Predicate; f: EdgeFilter; targets?: string[] }
-  | { type: 'attr'; p: Predicate; f: AttrFilter };
+  | { type: 'attr'; p: Predicate; f: AttrFilter }
+  | { type: 'crm'; f: CrmFilter };
+type ClaimFilter = Exclude<CompiledFilter, { type: 'crm' }>;
 
 export interface QueryPlan {
   find: string;
@@ -97,7 +114,8 @@ export interface QueryPlan {
   limit: number;
   after: string | null;
   columns: Column[];
-  sort: Sort | null;
+  crmColumns: CrmColumn[];
+  sort: Sort | CrmSort | null;
   sortAfter: SortKey | null;
   count: boolean;
 }
@@ -127,10 +145,14 @@ export function planQuery(body: unknown, vocab: Vocab): QueryPlan {
   q.where.forEach((raw, index) => {
     const r = filterSchema.safeParse(raw);
     if (!r.success) {
-      details.push({ index, message: `filter must be one of {name}, {edge}, {attr}: ${zodMessage(r.error)}` });
+      details.push({ index, message: `filter must be one of {name}, {edge}, {attr}, {crm}: ${zodMessage(r.error)}` });
       return;
     }
     const f = r.data;
+    if ('crm' in f) {
+      filters.push({ type: 'crm', f: f.crm });
+      return;
+    }
     if ('name' in f) {
       filters.push({ type: 'name', text: (f as NameFilter).name });
       return;
@@ -173,8 +195,10 @@ export function planQuery(body: unknown, vocab: Vocab): QueryPlan {
     details.push({ index: -1, message: c });
     return [];
   };
-  const columns = q.columns.flatMap(column);
-  const sort = q.sort ? (column(q.sort).map((c) => ({ ...c, order: q.sort!.order }))[0] ?? null) : null;
+  const columns = q.columns.flatMap((c) => ('crm' in c ? [] : column(c)));
+  const crmColumns = q.columns.flatMap((c) => ('crm' in c ? [c] : []));
+  const by = q.sort;
+  const sort = !by ? null : 'crm' in by ? by : (column(by).map((c) => ({ ...c, order: by.order }))[0] ?? null);
   if (details.length) throw validation(details);
   return {
     find: q.find,
@@ -182,6 +206,7 @@ export function planQuery(body: unknown, vocab: Vocab): QueryPlan {
     limit: q.limit,
     after: sort ? null : (decodeCursor(q.cursor, isIdCursor)?.id ?? null),
     columns,
+    crmColumns,
     sort,
     sortAfter: sort ? decodeCursor(q.cursor, isSortKey) : null,
     count: q.count,
@@ -217,7 +242,7 @@ function upperBound(to: string): { op: 'lt' | 'le'; at: string } {
  * anchor test is a plain equality (index-friendly). The anti-join on c2 is the fold expressed
  * per row: c must be the winner for its fold key, and not retracted.
  */
-function filterSource(tx: Tx, cf: CompiledFilter, anchorExpr: Frag) {
+function filterSource(tx: Tx, cf: ClaimFilter, anchorExpr: Frag) {
   const dir = cf.type === 'edge' ? cf.f.dir : 'out';
   const predicate = cf.type === 'name' ? 'name' : cf.p.id;
 
@@ -256,7 +281,7 @@ export function anchoredClaims(tx: Tx, dir: 'out' | 'in') {
 }
 
 /** The filter's own predicate on the claim `c` (value / other side / validity). */
-function matchCondition(tx: Tx, cf: CompiledFilter) {
+function matchCondition(tx: Tx, cf: ClaimFilter) {
   if (cf.type === 'name') {
     // CONTRACTS §2a: compare values through value_text, never value #>> '{}'.
     return tx`c.value_text ilike ${likePattern(cf.text)}`;
@@ -322,10 +347,10 @@ function attrCondition(tx: Tx, p: Predicate, a: AttrFilter) {
 /**
  * Canonical ids of entities that have at least one visible claim the filter could match: a
  * superset of the filter's results, read straight from an index (claim_value_text_idx for
- * attributes, claim_object_idx / claim_subject_idx for edges). The per-row fold check in
+ * attributes, claim_in_idx / claim_out_idx for edges). The per-row fold check in
  * filterSource decides whether the matching claim is effective and its other side visible.
  */
-function claimCandidates(tx: Tx, cf: Exclude<CompiledFilter, { type: 'name' }>) {
+function claimCandidates(tx: Tx, cf: Exclude<ClaimFilter, { type: 'name' }>) {
   if (cf.type === 'attr') {
     return tx`(
       select coalesce(cn.root, c.subject) from claim c left join entity_merge cn on cn.member = c.subject
@@ -334,6 +359,8 @@ function claimCandidates(tx: Tx, cf: Exclude<CompiledFilter, { type: 'name' }>) 
   const { during, dir } = cf.f;
   const [anchor, other] = dir === 'out' ? [tx`c.subject`, tx`c.object_id`] : [tx`c.object_id`, tx`c.subject`];
   const parts: Frag[] = [];
+  // Without a target, claim_edge_predicate_idx (migration 0012) finds the edges by predicate alone.
+  const samePredicate = cf.targets ? tx`c.predicate = ${cf.p.id}` : tx`c.predicate collate "C" = ${cf.p.id}`;
   if (cf.targets) parts.push(tx`and ${other} = any(${cf.targets}::text[])`);
   if (during?.to) {
     const ub = upperBound(during.to);
@@ -342,7 +369,7 @@ function claimCandidates(tx: Tx, cf: Exclude<CompiledFilter, { type: 'name' }>) 
   if (during?.from) parts.push(tx`and (c.valid_to is null or c.valid_to >= ${during.from}::timestamptz)`);
   return tx`(
     select coalesce(cn.root, ${anchor}) from claim c left join entity_merge cn on cn.member = ${anchor}
-    where c.predicate = ${cf.p.id} and c.object_id is not null ${parts.reduce((acc, p) => tx`${acc} ${p}`, tx``)})`;
+    where ${samePredicate} and c.object_id is not null ${parts.reduce((acc, p) => tx`${acc} ${p}`, tx``)})`;
 }
 
 /**
@@ -362,6 +389,7 @@ function nameCandidates(tx: Tx, text: string) {
 
 /** Select-list expression returning the matched fact for reasons (or null). */
 function reasonColumn(tx: Tx, cf: CompiledFilter) {
+  if (cf.type === 'crm') return tx`null::jsonb`;
   return tx`(select jsonb_build_object(
       'value', c.value, 'other', case when c.other is null then null else ${canonOf(tx, tx`c.other`)} end,
       'from', c.valid_from, 'to', c.valid_to)
@@ -390,13 +418,29 @@ export async function runQuery(tx: Tx, plan: QueryPlan): Promise<QueryResult> {
   // drives a nested loop over `entity`; each row then runs the per-filter fold checks as
   // correlated subplans (`offset 0` keeps Postgres from flattening them into hash joins over
   // every claim of the predicate), so the work stops once `limit + 1` rows have matched.
+  const crm = await crmNames(tx, {
+    filters: plan.filters.flatMap((cf, index) => (cf.type === 'crm' ? [{ index, f: cf.f }] : [])),
+    columns: plan.crmColumns,
+    sort: plan.sort && 'crm' in plan.sort ? plan.sort : null,
+  });
   const candidateCtes: Frag[] = [];
+  const drivers: Frag[] = [];
   const filters = await Promise.all(
     plan.filters.map(async (cf) => (cf.type === 'edge' && cf.f.to ? { ...cf, targets: await mergeGroup(tx, cf.f.to) } : cf)),
   );
   const checks = filters.map((cf, i) => {
-    const cand = cf.type === 'name' ? nameCandidates(tx, cf.text) : claimCandidates(tx, cf);
-    candidateCtes.push(tx`${tx(`cand_${i}`)}(id) as materialized ${cand}`);
+    const drive = (cand: Frag) => {
+      candidateCtes.push(tx`${tx(`cand_${i}`)}(id) as materialized ${cand}`);
+      drivers.push(tx`select id from ${tx(`cand_${i}`)}`);
+    };
+    if (cf.type === 'crm') {
+      // One layer, so there is no fold to check: the set is the answer.
+      const { ids, not } = crmSet(tx, cf.f, crm, canonOf);
+      if (not) return tx`and e.id not in ${ids}`;
+      drive(ids);
+      return tx``;
+    }
+    drive(cf.type === 'name' ? nameCandidates(tx, cf.text) : claimCandidates(tx, cf));
     return tx`and exists (select 1 ${filterSource(tx, cf, tx`e.id`)} offset 0)`;
   });
   const reasonCols = filters.map((cf) => reasonColumn(tx, cf));
@@ -406,31 +450,31 @@ export async function runQuery(tx: Tx, plan: QueryPlan): Promise<QueryResult> {
   const allChecks = checks.reduce((acc, c) => tx`${acc} ${c}`, tx``);
 
   // `matches` is every match; `inner` is one page of them.
+  const driver = drivers.length ? drivers.reduce((acc, sel) => tx`${acc} intersect ${sel}`) : null;
   const matches =
-    plan.filters.length === 0
-      ? tx`entity e where e.kind = ${plan.find} and e.merged_into is null`
-      : tx`(${plan.filters.map((_, i) => tx`select id from ${tx(`cand_${i}`)}`).reduce((acc, sel) => tx`${acc} intersect ${sel}`)}) k
+    driver === null
+      ? tx`entity e where e.kind = ${plan.find} and e.merged_into is null ${allChecks}`
+      : tx`(${driver}) k
           join entity e on e.id = k.id
           where e.kind = ${plan.find} and e.merged_into is null ${allChecks}`;
   let inner: Frag;
   if (plan.sort) {
-    candidateCtes.push(sortCte(tx, plan.sort));
+    const sorted = 'crm' in plan.sort ? crmSortCte(tx, plan.sort, crm, canonOf) : { cte: sortCte(tx, plan.sort), numeric: sortsByNumber(plan.sort) };
+    const by = { order: plan.sort.order, numeric: sorted.numeric };
+    candidateCtes.push(sorted.cte);
     inner = tx`
-      select e.id, e.kind, s.v::text as v, row_number() over (order by ${sortOrder(tx, plan.sort)}) as ord
+      select e.id, e.kind, s.v::text as v, row_number() over (order by ${sortOrder(tx, by)}) as ord
       from (select e.id, e.kind from ${matches}) e left join sorted s on s.id = e.id
-      where true ${sortAfter(tx, plan.sort, plan.sortAfter)}
+      where true ${sortAfter(tx, by, plan.sortAfter)}
       order by ord limit ${plan.limit + 1}`;
-  } else if (plan.filters.length === 0) {
+  } else if (driver === null) {
     const after = plan.after ? tx`and e.id > ${plan.after}` : tx``;
     inner = tx`
       select e.id, e.kind, null as v, 0 as ord from entity e
-      where e.kind = ${plan.find} and e.merged_into is null ${after}
+      where e.kind = ${plan.find} and e.merged_into is null ${after} ${allChecks}
       order by e.id
       limit ${plan.limit + 1}`;
   } else {
-    const driver = plan.filters
-      .map((_, i) => tx`select id from ${tx(`cand_${i}`)}`)
-      .reduce((acc, sel) => tx`${acc} intersect ${sel}`);
     const after = plan.after ? tx`where k.id > ${plan.after}` : tx``;
     inner = tx`
       select e.id, e.kind, null as v, 0 as ord
@@ -457,12 +501,16 @@ export async function runQuery(tx: Tx, plan: QueryPlan): Promise<QueryResult> {
   const last = page[page.length - 1];
   const refIds = page.flatMap((r) => [r.id, ...r.reasons.flatMap((m) => (m?.other ? [m.other] : []))]);
   const refs = await entityRefs(tx, refIds);
-  const cells = plan.columns.length ? await readCells(tx, page.map((r) => r.id), plan.columns) : null;
+  const pageIds = page.map((r) => r.id);
+  const [cells, crmCellsOf] = await Promise.all([
+    plan.columns.length ? readCells(tx, pageIds, plan.columns) : null,
+    plan.crmColumns.length ? crmCells(tx, pageIds, plan.crmColumns) : null,
+  ]);
   return {
     results: page.map((r) => ({
       ...(refs.get(r.id) ?? { id: r.id, kind: r.kind, name: null }),
-      reasons: plan.filters.map((cf, i) => formatReason(cf, r.reasons[i] ?? null, (id) => refs.get(id)?.name ?? id)),
-      ...(cells ? { cells: cells.get(r.id)! } : {}),
+      reasons: plan.filters.map((cf, i) => (cf.type === 'crm' ? crmReason(cf.f, crm) : formatReason(cf, r.reasons[i] ?? null, (id) => refs.get(id)?.name ?? id))),
+      ...(cells || crmCellsOf ? { cells: { ...cells?.get(r.id), ...crmCellsOf?.get(r.id) } } : {}),
     })),
     next: rows.length > plan.limit && last ? encodeCursor(plan.sort ? { v: last.v, id: last.id } : { id: last.id }) : null,
     ...(counted ? { count: counted.n } : {}),
@@ -494,7 +542,7 @@ function valueText(v: unknown): string {
   return typeof v === 'string' ? v : JSON.stringify(v);
 }
 
-export function formatReason(cf: CompiledFilter, m: Matched | null, nameOf: (id: string) => string): string {
+export function formatReason(cf: ClaimFilter, m: Matched | null, nameOf: (id: string) => string): string {
   if (cf.type === 'name') return m ? `name ${valueText(m.value)}` : `name ~ ${cf.text}`;
   if (!m) return cf.p.id;
   if (cf.type === 'attr') return `${cf.p.id} ${valueText(m.value)}`;

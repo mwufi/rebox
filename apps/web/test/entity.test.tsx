@@ -49,6 +49,12 @@ describe('groupFacts', () => {
     expect(g.key.map((x) => x.predicate)).toEqual(['headline']);
   });
 
+  it('marks a total the server stopped counting', () => {
+    const g = groupFacts({ ...HUB, incoming_counts: { based_in: 10_000 }, counts_capped: ['based_in'] });
+    expect(g.incoming[0]).toMatchObject({ total: 10_000, capped: true });
+    expect(groupFacts(HUB).incoming[0]!.capped).toBe(false);
+  });
+
   it('uses the view counts for group totals (S13) and falls back to the facts carried', () => {
     const g = groupFacts(HUB, PRED_INDEX);
     expect(g.incoming.map((x) => [x.predicate, x.facts.length, x.total])).toEqual([['based_in', 12, 30]]);

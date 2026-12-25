@@ -1,5 +1,6 @@
 /** Taking an entity down for good, and keeping it down (CONTRACTS §20). */
 import { sha256Hex } from './auth.js';
+import { forgetEverywhere } from './crm/entries.js';
 import type { Db, Tx } from './db.js';
 import { getEntity, mergedFrom } from './entities.js';
 import { notFound } from './errors.js';
@@ -55,6 +56,14 @@ export async function removedClaims(tx: Tx, claims: readonly IncomingClaim[], ne
   return claims.map((c, i) => removed.has(c.subject) || (c.object !== null && removed.has(c.object)) || hashes[i]!.some((h) => removed.has(h)));
 }
 
+/** For each entry a person is about to add, whether one of its keys belonged to something removed. */
+export async function removedIdentities(tx: Tx, vocab: Vocab, entries: readonly { kind: string; keys: readonly { predicate: string; value: string }[] }[]): Promise<boolean[]> {
+  const identity = new Set(identityKeys(vocab));
+  const hashes = entries.map((e) => e.keys.filter((k) => identity.has(k.predicate)).map((k) => identityHash(e.kind, k.predicate, k.value)));
+  const found = new Set((await tx<{ key: string }[]>`select key from removed_key where key = any(${[...new Set(hashes.flat())]}::text[])`).map((r) => r.key));
+  return hashes.map((of) => of.some((h) => found.has(h)));
+}
+
 export interface Takedown {
   removal_id: number;
   entities: number;
@@ -102,6 +111,7 @@ export async function takeDown(db: Db, vocab: Vocab, id: string, by: string, rea
     const values = [...new Set(identities.map((i) => i.value.toLowerCase()))];
     await tx`update frontier set status = 'skipped', label = null, payload = null where lower(key) = any(${values}::text[]) or lower(ltrim(label, '@')) = any(${values}::text[])`;
     await tx`delete from removal where entity_id = any(${group}::text[]) and status = 'open'`;
+    await forgetEverywhere(tx, group);
     const claims = await tx`delete from claim where subject = any(${group}::text[]) or object_id = any(${group}::text[])`;
     const entities = await tx`delete from entity where id = any(${group}::text[])`;
     return { removal_id: Number(removal!.id), entities: entities.count, claims: claims.count };

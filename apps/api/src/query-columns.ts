@@ -75,7 +75,7 @@ export function sortCte(tx: Tx, s: Sort): Frag {
       from claim c
       left join entity_merge a on a.member = ${anchor}
       left join entity_merge o on o.member = ${other}
-      where c.predicate = ${s.p.id} and not c.retract
+      where c.predicate collate "C" = ${s.p.id} and c.object_id is not null and not c.retract
         and exists (select 1 from entity oe where oe.id = coalesce(o.root, ${other}))
       group by 1)`;
   }
@@ -96,15 +96,20 @@ export function sortCte(tx: Tx, s: Sort): Frag {
     ) w where not retract)`;
 }
 
-const numericSort = (s: Sort) => isEdge(s.p) || isNumeric(s.p);
+export const sortsByNumber = (s: Sort) => isEdge(s.p) || isNumeric(s.p);
+
+export interface SortBy {
+  order: 'asc' | 'desc';
+  numeric: boolean;
+}
 
 /** Entities without a value come last in either order. */
-export const sortOrder = (tx: Tx, s: Sort) => (s.order === 'asc' ? tx`(s.v is null), s.v asc, e.id` : tx`(s.v is null), s.v desc, e.id`);
+export const sortOrder = (tx: Tx, s: SortBy) => (s.order === 'asc' ? tx`(s.v is null), s.v asc, e.id` : tx`(s.v is null), s.v desc, e.id`);
 
-export function sortAfter(tx: Tx, s: Sort, after: SortKey | null): Frag {
+export function sortAfter(tx: Tx, s: SortBy, after: SortKey | null): Frag {
   if (!after) return tx``;
   if (after.v === null) return tx`and s.v is null and e.id > ${after.id}`;
-  const v = numericSort(s) ? tx`${after.v}::text::numeric` : tx`${after.v}::text`;
+  const v = s.numeric ? tx`${after.v}::text::numeric` : tx`${after.v}::text`;
   return s.order === 'asc'
     ? tx`and (s.v is null or s.v > ${v} or (s.v = ${v} and e.id > ${after.id}))`
     : tx`and (s.v is null or s.v < ${v} or (s.v = ${v} and e.id > ${after.id}))`;

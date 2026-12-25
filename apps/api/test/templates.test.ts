@@ -65,9 +65,10 @@ describe('starter templates', () => {
     await t.owner`
       insert into claim (layer_id, subject, predicate, value, source_ref)
       values ('user/ada/notes', 'rbx:book:sample-emma', 'description', '"Lend to Ruth"', 'n')`;
+    await t.owner`insert into crm_record (layer_id, entity_id, kind, added_by) values ('firm/crm', 'rbx:book:sample-frankenstein', 'book', 'ada')`;
 
     const r = await t.del('/v0/admin/sample', admin);
-    expect(r.body).toEqual({ removed: TEMPLATES[1]!.sample.length - 2, kept: 2 });
+    expect(r.body).toEqual({ removed: TEMPLATES[1]!.sample.length - 3, kept: 3 });
     expect((await t.get(`/v0/entities/${mary}`)).body.name).toBe('Mary Shelley');
     expect(await t.owner`select value from claim where layer_id = 'user/ada/notes'`).toHaveLength(1);
     expect((await t.get('/v0/entities/rbx:book:sample-dracula')).status).toBe(404);
