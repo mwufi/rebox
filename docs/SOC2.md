@@ -78,4 +78,5 @@ SOC 2 is an auditor's report on how a firm works, measured against the [Trust Se
 - The security log records downloads of the Team's data and of the lists above. Somebody who reads many pages one by one is only in the request log (`./rebox logs api`), with name and address.
 - What the operator does with `./rebox` is logged as `admin`, whoever it was. Who was logged in to the machine is in the machine's own log.
 - Backups made by hand with `./rebox backup` stay until you delete them.
+- Nobody outside the project has tried to break into Rebox. An auditor may want a penetration test of your server. (CC4.1)
 - Rebox runs on one machine. If your report covers availability, say how long a restore takes, and that this is how you come back.
