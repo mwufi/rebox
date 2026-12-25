@@ -110,7 +110,7 @@ export function WorkersPage() {
   const columns = useMemo<DataColumn[]>(() => {
     const byId = new Map((r.data ?? []).map((w) => [w.id, w]));
     return [
-      { id: 'does', label: 'What it does', type: 'text', width: 220 },
+      { id: 'does', label: 'What it does', type: 'text', width: 140 },
       { id: 'day', label: 'Written today', type: 'number', width: 140 },
       {
         id: 'hours',
