@@ -1,5 +1,5 @@
 /** Your lists, from every graph you are signed in to (CONTRACTS §16), and one list opened. */
-import { ChevronLeft, Download, Ellipsis, ListPlus, Plus, Table2, Trash2, X } from 'lucide-react';
+import { ChevronLeft, Download, Ellipsis, ListPlus, ListX, Plus, Table2, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { createClient, type EntityRef } from '../api';
@@ -235,8 +235,9 @@ function OneList({ list, onRemove, onDelete }: { list: MyList; onRemove: (items:
         onSelectedChange={setSelected}
         selectionActions={(ids, clear) => (
           <Button
+            variant="frame"
             size="sm"
-            icon={<X size={14} />}
+            icon={<ListX size={15} />}
             onClick={() => {
               void attempt(onRemove([...ids].map(itemOf)));
               clear();

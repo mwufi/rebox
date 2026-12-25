@@ -133,6 +133,8 @@ describe('personal layers', () => {
     const found = (await t.post('/v0/query', { find: 'list', where: [] }, zen.auth)).body.results;
     expect(found.map((r: any) => r.id)).toEqual([list]);
     expect((await t.get('/v0/search?q=favourite%20people', zen.auth)).body.map((h: any) => h.id)).toContain(list);
+    const inList = { find: 'person', where: [{ edge: { predicate: 'includes', dir: 'in', to: list } }] };
+    expect((await t.post('/v0/query', inList, zen.auth)).body.results.map((r: any) => r.id)).toEqual([person]);
     const changes = (await t.get(`/v0/changes?after=${since}&limit=1000`, zen.auth)).body.changes;
     expect(changes.some((ch: any) => ch.layer_id === `user/${zen.id}/lists`)).toBe(true);
 
@@ -140,6 +142,7 @@ describe('personal layers', () => {
       expect((await t.get(`/v0/entities/${list}`, headers)).status).toBe(404);
       expect((await t.get(`/v0/entities/${person}`, headers)).body.incoming).toEqual([]);
       expect((await t.post('/v0/query', { find: 'list', where: [] }, headers)).body.results).toEqual([]);
+      expect((await t.post('/v0/query', inList, headers)).body.results ?? []).toEqual([]);
       expect((await t.get('/v0/search?q=favourite%20people', headers)).body).toEqual([]);
       const seen = (await t.get(`/v0/changes?after=${since}&limit=1000`, headers)).body.changes;
       expect(seen.some((ch: any) => ch.layer_id === `user/${zen.id}/lists`)).toBe(false);
