@@ -80,6 +80,7 @@ const ROUTES: Walk[] = [
   { route: 'POST /v0/admin/predicates', allowed: stewards },
   { route: 'POST /v0/admin/kinds', allowed: stewards },
   { route: 'POST /v0/admin/workers', allowed: stewards },
+  { route: 'POST /v0/admin/workers/:id/token', allowed: stewards, path: '/v0/admin/workers/none/token' },
   { route: 'PATCH /v0/admin/workers/:id', allowed: stewards, path: '/v0/admin/workers/none' },
   { route: 'GET /v0/me', allowed: signedIn },
   { route: 'PATCH /v0/me', allowed: signedIn },

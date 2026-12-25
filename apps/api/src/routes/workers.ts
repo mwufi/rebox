@@ -7,6 +7,7 @@
  *   PATCH /internal/runs/:id      status / stats (merged) / error
  * Steward or admin token:
  *   POST  /v0/admin/workers       create an external worker → {id, token} (token shown once)
+ *   POST  /v0/admin/workers/:id/token  a new token for an external worker → {token}; the old one stops working
  *   PATCH /v0/admin/workers/:id   trust / status / description / layers / config (shallow merge)
  * Read (anonymous):
  *   GET /v0/workers, GET /v0/workers/:id, GET /v0/stats/timeseries
@@ -350,6 +351,16 @@ export function workerRoutes(deps: Deps) {
       return { ...workerJson(w!), token };
     });
     return c.json(out, 201);
+  });
+
+  app.post('/v0/admin/workers/:id/token', async (c) => {
+    requireCan(c.get('principal'), 'review');
+    const id = c.req.param('id');
+    const { token, hash } = newWorkerToken(id);
+    // The graph's own workers and the one that stands for its people never sign in with a token.
+    const done = await db.withView(NO_VIEW, (tx) => tx`update worker set token_hash = ${hash} where id = ${id} and token_hash is not null`);
+    if (!done.count) throw notFound(`no worker ${id} with a token`);
+    return c.json({ token });
   });
 
   app.patch('/v0/admin/workers/:id', async (c) => {
