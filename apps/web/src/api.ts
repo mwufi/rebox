@@ -274,6 +274,15 @@ export interface ServerCard {
   };
 }
 
+/** One claim in a POST /v0/me/claims body (§16). */
+export interface MyClaim {
+  subject: { id: string } | { mint: { id: string; kind: string } };
+  predicate: string;
+  value?: unknown;
+  object?: { id: string };
+  source_ref: string;
+}
+
 const enc = encodeURIComponent;
 
 function qs(params: Record<string, string | number | null | undefined>): string {
@@ -346,6 +355,11 @@ export function createClient(opts: ClientOptions = {}) {
         `/v0/stats/timeseries${qs({ metric: p.metric, by: p.by, bucket: p.bucket, since: p.since })}`,
         p,
       ),
+
+    // ── Your own layers (§16) ──
+    writeMine: (layer: string, claims: MyClaim[]) => call<{ written: number; minted: number }>('POST', '/v0/me/claims', { body: { layer, claims } }),
+    forgetMine: (layer: string, claims: { subject: string; predicate?: string; object?: string; source_ref?: string }[]) =>
+      call<{ deleted: number; entities: number }>('POST', '/v0/me/forget', { body: { layer, claims } }),
 
     // ── Admin (§7) ──
     review: (token: string, status: ReviewItem['status'] = 'open', o: Sig = {}) =>

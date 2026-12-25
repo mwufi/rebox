@@ -15,6 +15,7 @@ import { ReviewPage } from './pages/Review';
 import { ApiPage } from './pages/ApiDocs';
 import { NotFound } from './pages/NotFound';
 import { WorkerPage, WorkersPage } from './pages/Workers';
+import { ListsPage } from './pages/Lists';
 
 // d3-force is only needed on the graph page.
 const GraphPage = lazy(() => import('./pages/Graph'));
@@ -123,6 +124,7 @@ export function Layout() {
           {problem ? <div className="top-search" aria-hidden="true" style={{ visibility: 'hidden' }} /> : <TopSearch />}
           <nav className="nav" aria-label="Main">
             <NavLink to="/query">Query</NavLink>
+            <NavLink to="/lists">Lists</NavLink>
             <NavLink to="/review" className="hide-sm">
               Review
             </NavLink>
@@ -181,6 +183,7 @@ export function AppRoutes() {
         <Route path="review" element={<ReviewPage />} />
         <Route path="workers" element={<WorkersPage />} />
         <Route path="workers/:id" element={<WorkerPage />} />
+        <Route path="lists" element={<ListsPage />} />
         <Route path="api" element={<ApiPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>

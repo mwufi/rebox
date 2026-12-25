@@ -25,7 +25,7 @@ An open graph of people, companies, launches and events, starting with the San F
 | Path | What |
 | --- | --- |
 | `apps/api` | Hono API: `/v0/*` reads, timelines, wikis, `/internal/*` writes and runs, admin merge/split/workers; serves the explorer |
-| `apps/web` | Explorer UI (React + Vite): search, entity pages with timeline + wiki + provenance, graph, query, review, workers; connects to any number of Rebox servers |
+| `apps/web` | Explorer UI (React + Vite): search, entity pages with timeline + wiki + provenance, graph, query, review, workers; connects to any number of Rebox servers and keeps your own lists across them |
 | `apps/worker` | Connectors, spiders, parsers, raw store, resolver, job queue, CLI `rebox-worker` |
 | `config/` | `seeds.yaml` (who the spiders start from, Exa queries), `trust.yaml` (trust per source) |
 | `contracts/` | Cases both services must agree on (normalizers) |
