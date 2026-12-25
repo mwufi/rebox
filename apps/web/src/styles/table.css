@@ -657,7 +657,8 @@
   overflow-y: auto;
 }
 
-.filter-values .menu-item {
+.filter-values .menu-item,
+.save-lists button.menu-item {
   width: 100%;
   border: 0;
   background: none;
@@ -665,6 +666,7 @@
 }
 
 .filter-values .menu-item:hover,
+.save-lists button.menu-item:hover,
 .fields-list .menu-item:hover {
   background: var(--press);
 }

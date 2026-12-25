@@ -1,10 +1,11 @@
 /** "Save" on an entity page: tick the lists it belongs in, or start a new one. */
 import { Bookmark } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
-import { addItem, createList, holds, publicView, removeItem, useLists, type MyList, type Shelf, type Target } from '../lib/lists';
+import { Link, useNavigate } from 'react-router-dom';
+import { addItem, addMany, createList, holds, publicView, removeItem, useLists, type MyList, type Shelf, type Target } from '../lib/lists';
 import { useSession } from '../lib/session';
-import { Button, Popover } from '../ui';
+import { plural } from '../lib/format';
+import { Button, Popover, toast } from '../ui';
 
 export function NewList({ shelves, onCreate, cta = 'Create' }: { shelves: Shelf[]; onCreate: (shelf: Shelf, name: string) => Promise<void>; cta?: string }) {
   const { server } = useSession();
@@ -140,6 +141,68 @@ export function SaveToList({ entity, saved: hint = false }: { entity: Omit<Targe
               Your lists
             </Link>
           )}
+        </>
+      )}
+    </Popover>
+  );
+}
+
+/** Puts every ticked row in one list kept on this graph. */
+export function SaveMany({ ids, onDone }: { ids: ReadonlySet<string>; onDone: () => void }) {
+  const { server, card } = useSession();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const { shelves, lists, loading, error } = useLists(open);
+  if (card?.you.role !== 'user') return null;
+  const here = shelves.filter((s) => s.server.key === server.key);
+  const save = async (list: MyList) => {
+    const fresh = [...ids].filter((id) => !holds(list, { server: server.key, id }));
+    try {
+      await addMany(list, fresh);
+    } catch (err) {
+      return void toast(`Not saved. ${(err as Error).message}`, { tone: 'error' });
+    }
+    setOpen(false);
+    toast(fresh.length ? `${plural(fresh.length, 'entry', 'entries')} added to ${list.name}` : `Already in ${list.name}`, {
+      action: { label: 'Open', onClick: () => navigate(`/lists/${encodeURIComponent(list.id)}`) },
+    });
+    onDone();
+  };
+  return (
+    <Popover
+      label="Save to a list"
+      side="top"
+      width={300}
+      className="save-pop"
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
+        <Button variant="frame" size="sm" icon={<Bookmark size={15} />}>
+          Save
+        </Button>
+      }
+    >
+      {loading ? (
+        <p className="save-note">Loading…</p>
+      ) : error ? (
+        <p className="server-error" role="alert">
+          {error.message}
+        </p>
+      ) : (
+        <>
+          <ul className="save-lists">
+            {lists
+              .filter((l) => l.shelf.server.key === server.key)
+              .map((l) => (
+                <li key={l.id}>
+                  <button type="button" className="menu-item" onClick={() => void save(l)}>
+                    <span className="menu-label">{l.name}</span>
+                    <span className="menu-hint">{l.items.length}</span>
+                  </button>
+                </li>
+              ))}
+          </ul>
+          <NewList shelves={here} onCreate={async (shelf, name) => save(await createList(shelf, name))} cta="Create and save" />
         </>
       )}
     </Popover>

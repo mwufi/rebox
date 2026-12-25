@@ -1,10 +1,12 @@
 /** Search results from this graph and the others this browser knows. The palette's "All results" leads here. */
-import { Globe, Search } from 'lucide-react';
+import { Globe, Plus, Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { SearchHit } from '../api';
+import { useAddEntry } from '../components/AddEntry';
+import { RecentChanges } from '../components/Recent';
 import { SkelRows, entityPath } from '../components/bits';
-import { displayName, kindLabel, plural } from '../lib/format';
+import { displayName, kindLabel, plural, titled } from '../lib/format';
 import { useGraphSearch } from '../lib/graphSearch';
 import { useDebounced, useTitle } from '../lib/hooks';
 import { serverHref } from '../lib/servers';
@@ -12,7 +14,6 @@ import { useSession } from '../lib/session';
 import { Avatar, Button, EmptyState } from '../ui';
 
 const LIMITS = { here: 60, elsewhere: 12 };
-const titled = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function SearchPage() {
   const [params, setParams] = useSearchParams();
@@ -21,6 +22,7 @@ export function SearchPage() {
   const [kind, setKind] = useState('');
   const { server } = useSession();
   const { groups, loading, others, askOthers } = useGraphSearch(q, LIMITS);
+  const adding = useAddEntry();
   const list = useRef<HTMLDivElement>(null);
   useTitle(q.trim() ? `“${q.trim()}”` : 'Search');
 
@@ -95,7 +97,19 @@ export function SearchPage() {
             </ul>
           </section>
         ))}
-        {shown.length === 0 && q.trim() && (loading ? <SkelRows n={6} h={48} /> : <EmptyState title={`Nothing called “${q.trim()}”`} />)}
+        {shown.length === 0 && q.trim() && (loading ? <SkelRows n={6} h={48} /> : (
+            <EmptyState
+              title={`Nothing called “${q.trim()}”`}
+              action={
+                adding && (
+                  <Button icon={<Plus size={15} />} onClick={() => adding.add({ name: q.trim() })}>
+                    Add it
+                  </Button>
+                )
+              }
+            />
+          ))}
+        {!q.trim() && <RecentChanges />}
         {others > 0 && !loading && (
           <Button variant="ghost" icon={<Globe size={15} />} className="search-wider" onClick={askOthers}>
             Search {plural(others, 'other graph')}

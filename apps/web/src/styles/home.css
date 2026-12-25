@@ -1,6 +1,8 @@
 .home {
   display: flex;
+  flex: 1;
   flex-direction: column;
+  min-width: 0;
   min-height: 100%;
 }
 
@@ -65,7 +67,7 @@
   }
 
   .home-kinds {
-    gap: 20px 32px;
+    gap: 20px;
   }
 }
 
@@ -184,4 +186,61 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 550;
+}
+
+.start-kinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.start-kinds button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  height: 128px;
+  padding: 16px;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--frame);
+  color: var(--on-frame);
+  font-size: var(--t-lg);
+  font-weight: 600;
+  text-align: left;
+  transition: translate 0.18s var(--ease);
+}
+
+.start-kinds button:hover {
+  translate: 0 -3px;
+}
+
+.start-kinds .kind-glyph {
+  --k: currentColor;
+  grid-column: 1 / -1;
+  align-self: start;
+  margin: 3px;
+  scale: 1.8;
+  transform-origin: 0 0;
+}
+
+.start-kinds span:not(.kind-glyph)::first-letter {
+  text-transform: uppercase;
+}
+
+.start-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 16px 0 0 -10px;
+}
+
+@media (max-width: 860px) {
+  .start-kinds {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .start-kinds button {
+    height: 104px;
+  }
 }

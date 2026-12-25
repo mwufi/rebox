@@ -57,6 +57,7 @@
 }
 
 .sheet:not(.on-frame) :focus-visible,
+.full-sheet :focus-visible,
 .home-sheet :focus-visible {
   --focus: var(--accent);
 }
@@ -112,14 +113,21 @@
   padding: 10px 8px 8px;
 }
 
+.side-top {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+
 .graph-name {
   display: flex;
   align-items: center;
   gap: 6px;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   height: 36px;
   padding: 0 8px;
-  margin-bottom: 8px;
   border: 0;
   border-radius: var(--radius);
   background: none;
@@ -229,6 +237,7 @@
 
 .account {
   display: flex;
+  margin-top: auto;
   align-items: center;
   gap: 4px;
 }
@@ -384,15 +393,13 @@
 
 .server-gate {
   display: grid;
-  gap: 12px;
-  justify-items: start;
-  max-width: 560px;
-  padding-top: clamp(48px, 14vh, 140px);
+  place-items: center;
+  min-height: 100%;
+  padding: 24px 16px;
 }
 
-.server-gate .server-form {
-  width: 100%;
-  max-width: 380px;
+.phone .server-gate {
+  align-items: start;
 }
 
 /* Search. */
@@ -523,6 +530,8 @@
 }
 
 .phone > .sheet.on-frame {
+  display: flex;
+  flex-direction: column;
   border-radius: 0;
 }
 

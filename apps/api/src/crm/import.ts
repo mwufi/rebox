@@ -18,7 +18,7 @@ import type { Writer } from '../writer.js';
 import type { Space } from './access.js';
 import { addRecords, findByKeys, findByName, localId, makeEntries, normalizeKey, removeEntries, type Fact, type Key } from './entries.js';
 import { createField, getPipeline, loadFields, peopleIndex, spacePeople, type Pipeline } from './settings.js';
-import { ensureSpace, entityIdParam, idParam, label, logEvents, newId, parse } from './util.js';
+import { ensureSpace, entityIdParam, idParam, label, logEvents, newId, oneLine, parse } from './util.js';
 import { FIELD_TYPES, parseDate, parseNumber, parseValue, saveValues, type Field, type ValueChange } from './values.js';
 
 export const MAX_ROWS = 500;
@@ -140,15 +140,15 @@ function readRow(cx: Context, row: readonly string[]): ParsedRow {
   };
   sp.mapping.forEach((m, i) => {
     // A spreadsheet export guards cells that start like a formula with a quote mark.
-    const raw = (row[i] ?? '').trim().replace(/^'(?=[=+\-@])/, '');
+    const raw = (row[i] ?? '').replaceAll('\0', '').trim().replace(/^'(?=[=+\-@])/, '');
     if (!m || !raw) return;
     switch (m.to) {
       case 'name':
-        out.name = raw.slice(0, 300);
+        out.name = oneLine(raw).slice(0, 300) || null;
         break;
       case 'first_name':
       case 'last_name':
-        parts[m.to] = raw;
+        parts[m.to] = oneLine(raw);
         break;
       case 'fact': {
         const p = vocab.predicates.get(m.predicate)!;
@@ -180,7 +180,7 @@ function readRow(cx: Context, row: readonly string[]): ParsedRow {
         out.note = raw;
         break;
       case 'stage': {
-        const stage = cx.pipeline!.stages.find((x) => x.name.toLowerCase() === raw.toLowerCase());
+        const stage = cx.pipeline!.stages.find((x) => x.name.toLowerCase() === oneLine(raw).toLowerCase());
         if (stage) out.stage = stage.id;
         else out.problems.push(`Stage: ${cx.pipeline!.name} has no stage ${JSON.stringify(raw.slice(0, 60))}`);
         break;
@@ -193,7 +193,7 @@ function readRow(cx: Context, row: readonly string[]): ParsedRow {
       }
       case 'link': {
         const l = link(m.predicate);
-        if (m.by === NAMED) l.name = raw.slice(0, 300);
+        if (m.by === NAMED) l.name = oneLine(raw).slice(0, 300) || null;
         else {
           const key = normalizeKey(vocab, l.kind, m.by, raw);
           if (key) l.keys.push(key);

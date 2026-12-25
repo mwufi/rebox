@@ -2,6 +2,7 @@ import { House, Inbox, List, Plus, Search } from 'lucide-react';
 import { Link, NavLink, useSearchParams } from 'react-router-dom';
 import { AccountMenu } from '../components/AccountMenu';
 import { KindGlyph } from '../components/bits';
+import { useAddEntry } from '../components/AddEntry';
 import { AddServer, GraphTile, ServerSwitcher } from '../components/Servers';
 import { CrmNav } from '../crm';
 import { kindLabel } from '../lib/format';
@@ -40,10 +41,14 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
   const { card, problem } = useSession();
   const [params] = useSearchParams();
   const kinds = useKindCounts();
+  const adding = useAddEntry();
   const can = card?.you.can;
   return (
     <div className="sidebar">
-      <ServerSwitcher />
+      <div className="side-top">
+        <ServerSwitcher />
+        {adding && !problem && <IconButton variant="frame" label="Add an entry" icon={<Plus size={18} />} onClick={() => adding.add()} />}
+      </div>
       {!problem && (
         <nav className="side-nav" aria-label="Main">
           <button type="button" className="side-item" onClick={onSearch}>
@@ -74,7 +79,8 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
             {can?.review && (
               <NavLink to="/review" className="side-item">
                 <Inbox size={16} aria-hidden />
-                Review
+                <span className="side-label">Review</span>
+                <span className="side-hint">{count(card?.you.waiting || undefined)}</span>
               </NavLink>
             )}
           </div>

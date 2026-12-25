@@ -1,23 +1,25 @@
 /** Every entry of one kind, as a table or a gallery. All of its state is in the address, so a link reopens it. */
-import { Columns3, Download, Ellipsis, LayoutGrid, Link2, Pencil, Rows3, Save, Trash2 } from 'lucide-react';
+import { Columns3, Download, Ellipsis, LayoutGrid, Link2, Pencil, Plus, Rows3, Save, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Filters, canFilter } from '../components/Filters';
 import { Gallery } from '../components/Gallery';
 import { KindGlyph } from '../components/bits';
+import { useAddEntry } from '../components/AddEntry';
+import { SaveMany } from '../components/SaveToList';
 import { AddManyTo, useSpaceTable } from '../crm/table';
 import { downloadCsv, toCsv } from '../lib/csv';
-import { kindLabel } from '../lib/format';
+import { kindLabel, oneKind, titled } from '../lib/format';
 import { useApi, usePredicates, useTitle } from '../lib/hooks';
 import { MAX_FIELDS, defaultKeys, defaultSort, fieldsFor, tableQuery, toColumn, toRow, useRows, type Field } from '../lib/kindTable';
 import { decodeRow, encodeRow, type Row } from '../lib/queryState';
 import { useSession } from '../lib/session';
+import { usePhone } from '../lib/useMedia';
 import { deleteView, newViewId, saveView, useViews, viewHref, type View } from '../lib/views';
 import { Button, DataTable, Dialog, EmptyState, IconButton, Input, Menu, PageHeader, Popover, cellPhrase, cellText, toast, type DataRow, type MenuItem, type TableSort } from '../ui';
 
 const COUNT_CAP = 10_000;
 const EXPORT_CAP = 5_000;
-const titled = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const hrefOf = (row: DataRow) => `/e/${encodeURIComponent(row.id)}`;
 
 /** Fields picked for a kind from its first page, so a second visit asks only for those. */
@@ -62,6 +64,9 @@ function KindTable({ kind }: { kind: string }) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [starting, setStarting] = useState<string | null>(null);
   const [naming, setNaming] = useState<'new' | 'rename' | null>(null);
+
+  const adding = useAddEntry();
+  const phone = usePhone();
 
   const team = useSpaceTable(kind);
   const fields = useMemo(() => [...team.fields, ...fieldsFor(preds, kind)], [team.fields, preds, kind]);
@@ -162,6 +167,7 @@ function KindTable({ kind }: { kind: string }) {
   };
 
   const more: MenuItem[] = [
+    ...(phone ? [{ label: 'Copy link', icon: <Link2 size={15} />, onSelect: () => void copyLink() }] : []),
     { label: 'Export CSV', icon: <Download size={15} />, onSelect: () => void exportRows() },
     ...(view
       ? ([
@@ -196,11 +202,16 @@ function KindTable({ kind }: { kind: string }) {
           <>
             {changed && (
               <Button variant={view ? 'default' : 'ghost'} size="sm" icon={<Save size={15} />} onClick={() => (view ? keep(view.name, view.id) : setNaming('new'))}>
-                {view ? 'Save changes' : 'Save view'}
+                {phone ? 'Save' : view ? 'Save changes' : 'Save view'}
               </Button>
             )}
-            <IconButton label="Copy link" icon={<Link2 size={16} />} onClick={() => void copyLink()} />
+            {!phone && <IconButton label="Copy link" icon={<Link2 size={16} />} onClick={() => void copyLink()} />}
             <Menu label="More" align="end" items={more} trigger={<IconButton label="More" icon={<Ellipsis size={16} />} tooltip={false} />} />
+            {adding && (
+              <Button variant="primary" size="sm" icon={<Plus size={15} />} onClick={() => adding.add({ kind })}>
+                Add
+              </Button>
+            )}
           </>
         }
       />
@@ -278,6 +289,7 @@ function KindTable({ kind }: { kind: string }) {
           selectionActions={(ids, clear) => (
             <>
               {team.space && <AddManyTo space={team.space} kind={kind} ids={ids} onDone={clear} />}
+              <SaveMany ids={ids} onDone={clear} />
               <Button variant="frame" size="sm" icon={<Download size={15} />} onClick={() => void exportRows(ids)}>
                 Export
               </Button>
@@ -286,7 +298,7 @@ function KindTable({ kind }: { kind: string }) {
           empty={
             <EmptyState
               title={filters.length ? 'Nothing matches these filters' : `No ${kindLabel(kind)} yet`}
-              action={filters.length ? <Button onClick={() => setFilters([])}>Clear filters</Button> : undefined}
+              action={filters.length ? <Button onClick={() => setFilters([])}>Clear filters</Button> : adding ? <Button variant="primary" onClick={() => adding.add({ kind })}>{`Add ${oneKind(kind)}`}</Button> : undefined}
             />
           }
         />
