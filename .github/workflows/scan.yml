@@ -1,0 +1,67 @@
+# Looks for known vulnerabilities in the packages and images, and for secrets in the history.
+# Every week, before a release (release.yml), and on a pull request that changes what is installed:
+# on others a newly published vulnerability would stop work that has nothing to do with it.
+name: scan
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+  workflow_call:
+  pull_request:
+    paths:
+      - '**/package.json'
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - apps/worker/pyproject.toml
+      - apps/worker/uv.lock
+      - infra/docker/*.Dockerfile
+      - .github/workflows/scan.yml
+
+permissions:
+  contents: read
+
+env:
+  TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  GITLEAKS: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: astral-sh/setup-uv@v6
+      - name: JavaScript
+        run: pnpm audit
+      - name: Python
+        if: always()
+        working-directory: apps/worker
+        run: |
+          uv export --locked --no-emit-project -q -o "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit@2.10.1 --disable-pip --require-hashes -r "$RUNNER_TEMP/requirements.txt"
+
+  images:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [api, worker]
+    env:
+      APP: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f "infra/docker/$APP.Dockerfile" -t "scan-$APP" .
+      # Only what has a fix: the rest is up to Debian, and nobody here can do anything about it.
+      - run: docker save "scan-$APP" -o image.tar && docker run --rm -v "$PWD:/scan" "$TRIVY" image --input /scan/image.tar --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: docker run --rm -v "$PWD:/repo" "$GITLEAKS" git /repo --redact --no-banner

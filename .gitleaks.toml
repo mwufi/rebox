@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Tokens of throwaway servers that no longer exist"
+paths = ['''^fixtures/selfhost/''']
