@@ -63,6 +63,7 @@ function setup(you: ServerCard['you'], extra: Parameters<typeof mockFetch>[0] = 
     'GET /v0/review?status=open': () => [],
     'GET /v0/removals': () => [],
     'GET /v0/removals?status=done': () => [],
+    'GET /v0/removals?status=held': () => [],
     'GET /v0/entities/rbx%3Acompany%3Aquillwork': () => QUILLWORK,
     'GET /v0/entities/rbx%3Acompany%3Aquillwork-inc': () => DUPE,
     ...extra,
@@ -176,6 +177,16 @@ describe('removals', () => {
     expect(screen.queryByRole('button', { name: 'Take down' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Keep it' }));
     await waitFor(() => expect(posts()).toEqual([['/v0/removals/9/dismiss', {}]]));
+  });
+
+  it('asks an owner whether a new entry with a removed name is the same', async () => {
+    const held: Removal = { ...REMOVAL, id: 11, entity: ref('rbx:person:new', null), status: 'held', reason: 'asked by email', requested_by: null, found_by: { worker: 'books-spider-000001', url: 'https://books.example/a' } };
+    const { posts } = setup(OWNER, { 'GET /v0/removals?status=held': () => [held, { ...held, id: 12 }], 'POST /v0/removals/11/lift': () => ({ ok: true }), 'POST /v0/removals/12/keep-out': () => ({ ok: true }) });
+    const card = await screen.findByRole('listitem', { name: 'Held entry 11' });
+    expect(within(card).getByRole('link', { name: 'books.example' })).toBeTruthy();
+    await userEvent.click(within(card).getByRole('button', { name: 'Not the same' }));
+    await userEvent.click(within(await screen.findByRole('listitem', { name: 'Held entry 12' })).getByRole('button', { name: 'Keep out' }));
+    await waitFor(() => expect(posts().map(([url]) => url)).toEqual(['/v0/removals/11/lift', '/v0/removals/12/keep-out']));
   });
 
   it('lets an owner take it down, only with a reason', async () => {

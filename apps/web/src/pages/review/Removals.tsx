@@ -1,13 +1,23 @@
 import { useState } from 'react';
 import type { Removal } from '../../api';
 import { TakeDown } from '../../components/EntryActions';
-import { oneKind, relativeTime, titled } from '../../lib/format';
+import { hostOf, oneKind, relativeTime, titled } from '../../lib/format';
 import { useApi } from '../../lib/hooks';
 import { sentence } from '../../lib/signin';
 import { Button, EmptyState, EntityChip, toast } from '../../ui';
 import { useLoad } from '../../lib/load';
 
-export function Removals({ items, error, canRemove, onItems, onDecided }: { items?: Removal[]; error?: string; canRemove: boolean; onItems: (items: Removal[]) => void; onDecided: () => void }) {
+interface Props {
+  items?: Removal[];
+  held: Removal[];
+  error?: string;
+  canRemove: boolean;
+  onItems: (items: Removal[]) => void;
+  onHeld: (held: Removal[]) => void;
+  onDecided: () => void;
+}
+
+export function Removals({ items, held, error, canRemove, onItems, onHeld, onDecided }: Props) {
   const client = useApi();
   const past = useLoad((c, signal) => c.removals({ status: 'done', signal }));
   const [taking, setTaking] = useState<Removal | null>(null);
@@ -32,11 +42,48 @@ export function Removals({ items, error, canRemove, onItems, onDecided }: { item
       failed(err);
     }
   };
+  const decide = async (r: Removal, same: boolean) => {
+    try {
+      await (same ? client.keepOut(r.id) : client.liftRemoval(r.id));
+      onHeld(held.filter((x) => x !== r));
+      onDecided();
+      if (same) void past.reload();
+      toast(same ? 'Kept out' : 'It will be added when the bot finds it again');
+    } catch (err) {
+      failed(err);
+    }
+  };
   return (
     <>
-      {items.length === 0 && <EmptyState title="Nobody has asked for a removal" />}
-      {items.length > 0 && (
+      {items.length + held.length === 0 && <EmptyState title="Nobody has asked for a removal" />}
+      {items.length + held.length > 0 && (
         <ul className="queue">
+          {held.map((r) => (
+            <li key={r.id} aria-label={`Held entry ${r.id}`}>
+              <div className="queue-main">
+                <b>{titled(oneKind(r.entity.kind))} with the name of one that was taken down</b>
+                <p className="note">Taken down because: {r.reason}</p>
+                <p className="queue-by muted">
+                  {r.found_by?.worker} found it {relativeTime(r.requested_at)}
+                  {r.found_by?.url && (
+                    <>
+                      {' '}
+                      on <a className="text-link" href={r.found_by.url} target="_blank" rel="noreferrer">{hostOf(r.found_by.url)}</a>
+                    </>
+                  )}
+                  {!canRemove && '. An owner decides'}
+                </p>
+              </div>
+              {canRemove && (
+                <div className="queue-actions">
+                  <Button onClick={() => void decide(r, false)}>Not the same</Button>
+                  <Button variant="danger" onClick={() => void decide(r, true)}>
+                    Keep out
+                  </Button>
+                </div>
+              )}
+            </li>
+          ))}
           {items.map((r) => (
             <li key={r.id} aria-label={`Removal request ${r.id}`}>
               <div className="queue-main">

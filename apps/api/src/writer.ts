@@ -324,12 +324,13 @@ function checkMints(layer: ParsedLayer, claims: ClaimIn[], known: ReadonlySet<st
 }
 
 /** Leaves out what was removed on request: silently for a bot, which will keep finding it; with an answer for a person. */
-async function withoutRemoved(tx: Tx, actor: Actor, claims: ClaimIn[], newIds: string[], vocab: Vocab): Promise<ClaimIn[]> {
+async function withoutRemoved(tx: Tx, actor: Actor, bot: string | null, claims: ClaimIn[], newIds: string[], vocab: Vocab): Promise<ClaimIn[]> {
   const gone = await removedClaims(
     tx,
-    claims.map((c) => ({ subject: refId(c.subject), object: c.object ? refId(c.object) : null, predicate: c.predicate, value: c.value })),
+    claims.map((c) => ({ subject: refId(c.subject), object: c.object ? refId(c.object) : null, predicate: c.predicate, value: c.value, url: c.evidence?.[0]?.url })),
     newIds,
     vocab,
+    byPerson(actor) ? null : bot,
   );
   if (byPerson(actor) && gone.includes(true)) {
     throw new ApiError(409, 'removed', 'this was removed from the graph on request, so it cannot be added again');
@@ -562,7 +563,7 @@ export function createWriter(db: Db, vocabCache: VocabCache): Writer {
         const result = await db.withView(view, async (tx) => {
           await checkProvenance(tx, actor, parsed);
           if (layer.scope !== 'user' && !(actor.kind === 'people' && actor.rehearsal)) {
-            kept = await withoutRemoved(tx, actor, claims, [...mints.keys()], vocab);
+            kept = await withoutRemoved(tx, actor, parsed.worker, claims, [...mints.keys()], vocab);
             if (kept.length < claims.length) {
               ({ mints } = collectMints(kept));
               rows = claimRows(kept, claims);

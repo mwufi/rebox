@@ -498,12 +498,13 @@ export type HistoryEvent =
 export interface Removal {
   id: number;
   entity: EntityRef;
-  status: 'open' | 'done' | 'dismissed' | 'lifted';
+  status: 'open' | 'done' | 'dismissed' | 'lifted' | 'held';
   requested_by: Person | null;
   requested_at: string;
   reason: string | null;
   decided_by: Person | null;
   decided_at: string | null;
+  found_by?: { worker: string; url: string | null };
 }
 
 export interface Invite {
@@ -668,6 +669,7 @@ export function createClient(opts: ClientOptions = {}) {
     removals: (p: { status?: Removal['status'] } & Sig = {}) => call<Removal[]>('GET', `/v0/removals${qs({ status: p.status })}`, p),
     dismissRemoval: (id: number) => call<{ ok: true }>('POST', `/v0/removals/${id}/dismiss`, { body: {} }),
     takeDown: (id: string, reason: string) => call<{ removal_id: number; claims: number }>('POST', `/v0/entities/${enc(id)}/remove`, { body: { reason } }),
+    keepOut: (id: number) => call<{ ok: true }>('POST', `/v0/removals/${id}/keep-out`, { body: {} }),
     liftRemoval: (id: number) => call<{ ok: true }>('POST', `/v0/removals/${id}/lift`, { body: {} }),
 
     templates: (o: Sig = {}) => call<Template[]>('GET', '/v0/templates', o),
