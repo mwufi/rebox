@@ -95,6 +95,7 @@ describe('suggestions', () => {
     expect(await screen.findByText('No suggestions waiting')).toBeTruthy();
     await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(posts()).toEqual([['/v0/suggestions/3/accept', {}], ['/v0/edits/a1/undo', {}]]));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
   });
 
   it('declines with a reason', async () => {

@@ -96,6 +96,11 @@ a.note {
   gap: 8px;
 }
 
+.field-error a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .edit-actions {
   display: flex;
   justify-content: flex-end;
@@ -118,6 +123,7 @@ a.note {
 }
 
 .history li {
+  max-width: 860px;
   display: grid;
   gap: 6px;
 }
@@ -176,7 +182,15 @@ a.note {
 }
 
 .queue-main > .changes,
-.queue-main > .compare {
+.queue-main > .reason-text {
+  display: inline-block;
+}
+
+.reason-text::first-letter {
+  text-transform: uppercase;
+}
+
+.compare {
   width: 100%;
 }
 

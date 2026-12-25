@@ -3,7 +3,7 @@
  * it is published or goes to a steward. They render nothing for someone who may do neither.
  */
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ApiError, type EditBody, type EntityRef, type Fact, type Predicate } from '../api';
 import { labelOf } from '../lib/facts';
 import { POINT_IN_TIME, isUrlLike } from '../lib/format';
@@ -58,7 +58,7 @@ function useSend(onDone?: () => void) {
       return done;
     } catch (err) {
       const there = err instanceof ApiError && err.body?.error === 'exists' ? Object.values(err.body.entities ?? {})[0] : undefined;
-      setError(there ? <>That is already here as {there.name ?? there.id}. Pick it instead.</> : sentence(err));
+      setError(there ? <>That is already here: <Link to={`/e/${encodeURIComponent(there.id)}`}>{there.name ?? there.id}</Link></> : sentence(err));
       return null;
     } finally {
       setBusy(false);

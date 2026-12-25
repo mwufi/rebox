@@ -115,7 +115,7 @@ it('NewEntry says so when the entry is already here', async () => {
   await userEvent.type(await screen.findByLabelText('Name'), 'Quillwork');
   await userEvent.type(screen.getByLabelText('Domain'), 'quillwork.example');
   await userEvent.click(screen.getByRole('button', { name: 'Add' }));
-  expect((await screen.findByRole('alert')).textContent).toBe('That is already here as Quillwork. Pick it instead.');
+  expect((await screen.findByRole('alert')).textContent).toBe('That is already here: Quillwork');
 });
 
 describe('History', () => {
