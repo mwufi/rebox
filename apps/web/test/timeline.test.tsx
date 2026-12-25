@@ -7,7 +7,8 @@ import { factWhen, handleOf } from '../src/lib/format';
 import { ApiContext, clearCache } from '../src/lib/hooks';
 import { Markdown, parseMarkdown } from '../src/lib/markdown';
 import { TimelineView } from '../src/components/Timeline';
-import { eventDate, eventSources, groupByYear, hostOf, isCluster, sourceCount, type SourcedEvent } from '../src/lib/timeline';
+import { hostOf } from '../src/lib/format';
+import { eventDate, eventSources, groupByYear, isCluster, sourceCount, type SourcedEvent } from '../src/lib/timeline';
 import { EntityPage } from '../src/pages/Entity';
 import { HOME } from '../src/lib/servers';
 import { ServerProvider } from '../src/lib/session';
@@ -112,19 +113,20 @@ describe('EntityPage timeline and wiki', () => {
   it('renders a year-grouped timeline with linked entities, evidence and source badges', async () => {
     renderEntity({ 'GET /v0/entities/rbx%3Aperson%3Aodile/timeline': () => TIMELINE, 'GET /v0/entities/rbx%3Aperson%3Aodile/wiki': notFoundWiki });
     const tl = await screen.findByRole('list', { name: 'Timeline, newest first' });
-    expect(within(tl).getByLabelText('Year 2023')).toBeTruthy();
+    expect(within(tl).getByText('2023')).toBeTruthy();
     const items = within(tl).getAllByRole('listitem').filter((li) => li.classList.contains('tl-event'));
-    expect(items.map((li) => li.dataset.kind)).toEqual(['first_seen', 'joined', 'posted', 'founded', 'left']);
+    expect(items.map((li) => li.dataset.kind)).toEqual(['joined', 'posted', 'founded', 'left']);
     // Headline events are marked; the other entity is a link.
-    expect(items[2]!.classList.contains('headline')).toBe(true);
-    expect(items[1]!.classList.contains('headline')).toBe(false);
-    expect(within(items[1]!).getByRole('link', { name: 'Quillwork' }).getAttribute('href')).toBe('/e/rbx%3Acompany%3Aquillwork');
-    expect(within(items[1]!).getByRole('link', { name: /Source/ }).getAttribute('href')).toBe('https://example.com/post');
-    expect(within(items[1]!).getByText('2 sources')).toBeTruthy();
-    expect(within(items[2]!).getByLabelText(/source public\/hn/).textContent).toContain('HN');
+    expect(items[1]!.classList.contains('headline')).toBe(true);
+    expect(items[0]!.classList.contains('headline')).toBe(false);
+    expect(within(items[0]!).getByRole('link', { name: 'Quillwork' }).getAttribute('href')).toBe('/e/rbx%3Acompany%3Aquillwork');
+    expect(within(items[1]!).getByRole('button', { name: /^Source: Hacker News/ })).toBeTruthy();
     // Year-precision events show no month/day.
-    expect(items[3]!.querySelector('time')!.textContent).toBe('');
-    expect(screen.getByText('4 events')).toBeTruthy();
+    expect(items[2]!.querySelector('time')!.textContent).toBe('');
+    await userEvent.click(within(items[0]!).getByRole('button', { name: /^Source:.* and 1 more$/ }));
+    const panel = await screen.findByRole('dialog', { name: /^Source:/ });
+    expect(within(panel).getByText('2 sources agree')).toBeTruthy();
+    expect(within(panel).getByRole('link', { name: 'example.com' }).getAttribute('href')).toBe('https://example.com/post');
   });
 
   it('shows a cached wiki with footnotes, and regenerates for an admin', async () => {
@@ -134,25 +136,24 @@ describe('EntityPage timeline and wiki', () => {
       'GET /v0/entities/rbx%3Aperson%3Aodile/wiki': () => WIKI,
       'POST /v0/entities/rbx%3Aperson%3Aodile/wiki': () => fresh,
     }, 'admin');
-    const wiki = await screen.findByRole('region', { name: 'Wiki' });
+    const wiki = await screen.findByRole('region', { name: 'Article' });
     await waitFor(() => expect(within(wiki).getByText(/Odile Fernsby is the CEO/)).toBeTruthy());
     expect(within(wiki).getByRole('list', { name: 'Sources' }).textContent).toContain('Wikidata Q1');
     expect(within(wiki).getByRole('link', { name: 'Source 1' }).getAttribute('href')).toMatch(/#wiki-.*-fn-1$/);
-    expect(within(wiki).getByText(/Newer facts since/)).toBeTruthy();
+    expect(within(wiki).getByText('New facts since')).toBeTruthy();
 
     await userEvent.click(within(wiki).getByRole('button', { name: 'Update' }));
     await waitFor(() => expect(within(wiki).getByText('New article.')).toBeTruthy());
     const post = m.calls.find((c) => c.method === 'POST')!;
     expect(post.url).toBe('/v0/entities/rbx%3Aperson%3Aodile/wiki');
-    expect(within(wiki).getByRole('button', { name: 'Regenerate' })).toBeTruthy();
+    expect(within(wiki).getByRole('button', { name: 'Write again' })).toBeTruthy();
   });
 
-  it('offers no generation to someone who may not', async () => {
-    renderEntity({ 'GET /v0/entities/rbx%3Aperson%3Aodile/timeline': () => ({ events: [] }), 'GET /v0/entities/rbx%3Aperson%3Aodile/wiki': notFoundWiki });
-    const wiki = await screen.findByRole('region', { name: 'Wiki' });
-    await waitFor(() => expect(within(wiki).getByText(/No article about Odile Fernsby yet/)).toBeTruthy());
-    expect(within(wiki).queryByRole('button', { name: 'Generate' })).toBeNull();
-    expect(await screen.findByText('No dated facts yet.')).toBeTruthy();
+  it('leaves out the article and the timeline when there is nothing to read or do', async () => {
+    renderEntity({ 'GET /v0/entities/rbx%3Aperson%3Aodile/timeline': () => ({ events: [TIMELINE.events[0]!] }), 'GET /v0/entities/rbx%3Aperson%3Aodile/wiki': notFoundWiki });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Odile Fernsby' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Timeline' })).toBeNull());
+    expect(screen.queryByRole('region', { name: 'Article' })).toBeNull();
   });
 
   it('marks handle-only names with a hint', async () => {
@@ -173,9 +174,8 @@ describe('EntityPage timeline and wiki', () => {
         </MemoryRouter>
       </ApiContext.Provider>,
     );
-    const h1 = await screen.findByRole('heading', { level: 1, name: 'odilef' });
-    expect(h1.classList.contains('is-handle')).toBe(true);
-    expect(screen.getByText('HN handle')).toBeTruthy();
+    const h1 = await screen.findByRole('heading', { level: 1, name: /odilef/ });
+    expect(within(h1).getByText('HN handle')).toBeTruthy();
   });
 });
 
@@ -222,7 +222,7 @@ describe('clustered milestones (S18)', () => {
     expect(sourceCount(LEGACY)).toBe(1);
   });
 
-  it('a cluster shows title, date and "N sources" that expands to the links; singles look as before', async () => {
+  it('a cluster names every report in its source panel; a single one links its title', async () => {
     const user = userEvent.setup();
     render(
       <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
@@ -234,26 +234,17 @@ describe('clustered milestones (S18)', () => {
     const [cluster, single, legacy] = items as [HTMLElement, HTMLElement, HTMLElement];
     expect(within(cluster).getByText('Known raised $9.7M led by Forerunner Ventures')).toBeTruthy();
     expect(within(cluster).getByText('Dec 18')).toBeTruthy();
-    expect(within(cluster).queryByText('Link ↗')).toBeNull();
-    const toggle = within(cluster).getByRole('button', { name: /3 sources/ });
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(within(cluster).queryByRole('list', { name: /sources/ })).toBeNull();
-    await user.click(toggle);
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    const list = within(cluster).getByRole('list', { name: /sources/ });
+    expect(within(cluster).queryByRole('link')).toBeNull();
+    await user.click(within(cluster).getByRole('button', { name: /and 2 more$/ }));
+    const list = await screen.findByRole('list', { name: 'Sources' });
     const links = within(list).getAllByRole('link');
     expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['techcrunch.com ↗', 'https://techcrunch.com/known'],
-      ['whistlebuzz.com ↗', 'https://www.whistlebuzz.com/known'],
-      ['vctavern.com ↗', 'https://vctavern.com/known'],
+      ['Known raised $9.7M from Forerunner, NFX, Pear VC', 'https://techcrunch.com/known'],
+      ['Known raised $9.7M', 'https://www.whistlebuzz.com/known'],
+      ['Known raised $9.7M led by Forerunner Ventures', 'https://vctavern.com/known'],
     ]);
     expect(links.every((a) => a.getAttribute('rel')?.includes('noopener'))).toBe(true);
-    expect(within(list).getByText('Known raised $9.7M from Forerunner, NFX, Pear VC')).toBeTruthy();
-    await user.click(toggle);
-    expect(within(cluster).queryByRole('list', { name: /sources/ })).toBeNull();
-    for (const li of [single, legacy]) {
-      expect(within(li).queryByRole('button', { name: /sources/ })).toBeNull();
-      expect(within(li).getByText('Link ↗').getAttribute('href')).toBe('https://linkedin.com/posts/x');
-    }
+    expect(within(list).getByText('techcrunch.com')).toBeTruthy();
+    for (const li of [single, legacy]) expect(within(li).getByRole('link').getAttribute('href')).toBe('https://linkedin.com/posts/x');
   });
 });

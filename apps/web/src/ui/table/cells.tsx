@@ -1,19 +1,13 @@
 import { Check, Search } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { EntityRef } from '../../api';
-import { displayName, initials, isUrlLike, relativeTime, valueText } from '../../lib/format';
+import { dayText, displayName, initials, isUrlLike, relativeTime, valueText } from '../../lib/format';
 import { Avatar, EntityChip, OptionTag } from '../Entity';
 import { Checkbox } from '../Field';
 import type { DataColumn, Member, Records } from './types';
 
 const isRecords = (v: unknown): v is Records => typeof v === 'object' && v !== null && Array.isArray((v as Records).items);
 const isBlank = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0) || (isRecords(v) && v.items.length === 0);
-
-const day = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
-const dayOf = (iso: string) => {
-  const t = Date.parse(iso);
-  return Number.isNaN(t) ? iso : day.format(t);
-};
 
 const money = (n: number, currency = 'USD') => {
   try {
@@ -65,9 +59,9 @@ export function CellView({ column, value, onEdit, label }: { column: DataColumn;
     case 'currency':
       return typeof value === 'number' ? amount(column, value) : valueText(value);
     case 'date':
-      return dayOf(String(value));
+      return dayText(String(value));
     case 'relative-date':
-      return <span title={dayOf(String(value))}>{relativeTime(String(value))}</span>;
+      return <span title={dayText(String(value))}>{relativeTime(String(value))}</span>;
     case 'select': {
       const o = column.options?.find((x) => x.id === value);
       return o ? <OptionTag option={o} /> : String(value);
