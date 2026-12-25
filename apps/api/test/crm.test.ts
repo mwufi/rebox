@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { GraphRole } from '../src/auth.js';
 import { ADMIN, nameClaim, ref, setupApp, uid } from './helpers.js';
@@ -103,6 +104,15 @@ describe('entries', () => {
     const made = await Promise.all([ana, ben, ana, ben].map((p) => t.post(`${T}/entries`, body, p.auth)));
     expect(new Set(made.map((m) => m.body.id)).size).toBe(1);
     expect(made.filter((m) => m.body.added).length).toBe(1);
+  });
+
+  it('an outsider cannot work out its id, not even from an entry of their own', async () => {
+    const body = company(`Guess ${tag}`, `guess${tag}.com`);
+    const team = await ok(t.post(`${T}/entries`, body, ana.auth), 201);
+    const own = await ok(t.post('/v0/crm/me/entries', body, mia.auth), 201);
+    const suffix = (id: string) => id.split('-').at(-1);
+    expect(suffix(own.id)).not.toBe(suffix(team.id));
+    expect(suffix(team.id)).not.toBe(createHash('sha256').update(`company|domain|guess${tag}.com`).digest('hex').slice(0, 20));
   });
 
   it("does not use a teammate's personal entry for a team one", async () => {

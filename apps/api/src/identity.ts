@@ -1,4 +1,4 @@
-import { createHash, createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';
+import { createHash, createHmac, createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';
 import { NO_VIEW, type Db } from './db.js';
 
 /** This server's key pair (CONTRACTS §15). */
@@ -8,6 +8,8 @@ export interface Identity {
   key: string;
   /** ECDSA P-256 / SHA-256 signature of `text`, r||s, base64url. */
   sign(text: string): string;
+  /** A hex digest of `text` that only this server can work out. */
+  digest(text: string): string;
 }
 
 interface Row {
@@ -35,9 +37,22 @@ export async function loadIdentity(db: Db): Promise<Identity> {
     return kept!;
   });
   const key = createPrivateKey({ key: Buffer.from(row.private_key, 'base64url'), type: 'pkcs8', format: 'der' });
+  const secret = createHmac('sha256', row.private_key).update('rebox-digest-v1').digest();
   return {
     id: row.id,
     key: row.public_key,
     sign: (text) => sign('sha256', Buffer.from(text), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url'),
+    digest: (text) => createHmac('sha256', secret).update(text).digest('hex'),
   };
 }
+
+/** The identity, read once. */
+export function identityOf(db: Db): () => Promise<Identity> {
+  let loading: Promise<Identity> | null = null;
+  return () =>
+    (loading ??= loadIdentity(db).catch((err: unknown) => {
+      loading = null;
+      throw err;
+    }));
+}
+
