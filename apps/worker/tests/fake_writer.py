@@ -273,8 +273,9 @@ class FakeWriter:
                     (layer, m.group(1)),
                 )
             public = [r[0] for r in conn.execute("select id from layer where scope = 'public'")]
-            if layer not in public:
-                raise Rejected([{"index": -1, "message": f"unknown or non-public layer {layer!r}"}])
+            known = conn.execute("select 1 from layer where id = %s", (layer,)).fetchone()
+            if known is None:  # only public layers are created on the first write
+                raise Rejected([{"index": -1, "message": f"unknown layer {layer!r}"}])
             w = conn.execute("select kind, layers, status from worker where id = %s", (worker_id,)).fetchone()
             if w is None or w[2] != "active" or layer not in w[1]:
                 raise Rejected([{"index": -1, "message": f"worker {worker_id!r} may not write {layer}"}])
@@ -290,7 +291,7 @@ class FakeWriter:
                 ]
                 if missing:
                     raise Rejected(missing)
-            conn.execute("select rebox_set_view(%s::text[], %s::text[])", (public, [layer]))
+            conn.execute("select rebox_set_view(%s::text[], %s::text[])", (sorted({*public, layer}), [layer]))
             preds = {
                 r[0]: {"subject_kinds": r[1], "object_kind": r[2], "meta": r[3] or {}}
                 for r in conn.execute("select id, subject_kinds, object_kind, meta from predicate")

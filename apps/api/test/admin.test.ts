@@ -217,3 +217,42 @@ describe('dismiss', () => {
     expect((await t.get('/v0/review', admin)).body.map((i: any) => i.id)).not.toContain(id);
   });
 });
+
+describe('working tables', () => {
+  const PRIVATE = `firm/work${process.pid}`;
+  const rows = (visible: string[], table: string) =>
+    t.db.withView({ visible, writable: [] }, async (tx) =>
+      (await tx<{ layer_id: string }[]>`select distinct layer_id from ${tx(table)}`).map((r) => r.layer_id));
+
+  it('rows made for a private layer are read only by a view that sees it', async () => {
+    await t.owner`insert into layer (id, scope, source) values (${PRIVATE}, 'firm', 'work')`;
+    const secret = `local:company:t-work${process.pid}`;
+    await t.owner`insert into entity (id, kind, home_layer) values (${secret}, 'company', ${PRIVATE})`;
+    await t.owner`insert into claim (layer_id, subject, predicate, value, source_ref) values (${PRIVATE}, ${secret}, 'name', '"Codename"', 'x')`;
+    await t.db.withView({ visible: ['public/admintest', PRIVATE], writable: [] }, async (tx) => {
+      await tx`insert into review_item (kind, entity_ids, reason) values ('possible_duplicate', ${[secret, 'rbx:company:x']}::text[], 'codename')`;
+      await tx`insert into resolution_log (source, source_ref, kind, identity, decision, entity_id, confidence) values ('w', 'r', 'company', '{}', 'minted', ${secret}, 1)`;
+      await tx`insert into frontier (source, key, kind) values ('w', 'k', 'company')`;
+      await tx`insert into raw_record (source, external_id, content_hash, store_key, fetched_at) values ('w', 'k', 'h', 's', now())`;
+    });
+    for (const table of ['review_item', 'resolution_log', 'frontier', 'raw_record', 'change']) {
+      expect(await rows(['public/admintest', PRIVATE], table), table).toContain(PRIVATE);
+      expect(await rows(['public/admintest'], table), table).not.toContain(PRIVATE);
+      expect(await rows([], table), table).not.toContain(PRIVATE);
+    }
+    expect(JSON.stringify((await t.get('/v0/review', admin)).body)).not.toContain('codename');
+    const metrics = await t.owner.begin(async (tx) => {
+      await tx`set local role rebox_metrics`;
+      return tx`select (select count(*) from change where layer_id not like 'public/%')::int as changes,
+                       (select count(*) from review_item where layer_id <> 'public')::int as reviews`;
+    });
+    expect(metrics[0]).toEqual({ changes: 0, reviews: 0 });
+  });
+
+  it('nobody can rewrite the change feed or write into it for another layer', async () => {
+    const run = (q: (tx: any) => Promise<unknown>) => t.db.withView({ visible: ['public/admintest', PRIVATE], writable: ['public/admintest'] }, q);
+    expect((await run((tx) => tx`delete from change`)) as { count: number }).toHaveProperty('count', 0);
+    expect((await run((tx) => tx`update change set subject = null`)) as { count: number }).toHaveProperty('count', 0);
+    await expect(run((tx) => tx`insert into change (op, layer_id) values ('insert', ${PRIVATE})`)).rejects.toThrow(/row-level security/);
+  });
+});
