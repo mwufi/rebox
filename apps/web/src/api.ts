@@ -478,7 +478,9 @@ export interface EditEvent {
   note: string | null;
   undoes: string | null;
   undone: boolean;
+  /** The first 50; `total` counts them all. An older server sends no total, and all of them. */
   changes: { subject: EntityRef; predicate: string; object: EntityRef | null; before: FactState | null; after: FactState | null }[];
+  total?: number;
 }
 export interface MergeEvent {
   type: 'merge' | 'split';
@@ -655,7 +657,7 @@ export function createClient(opts: ClientOptions = {}) {
     // ── Changing the public graph (§19, §20) ──
     edit: (body: EditBody) =>
       call<{ published: true; entities: Record<string, string>; action: string | null } | { published: false; suggestion: Suggestion }>('POST', '/v0/edits', { body }),
-    undo: (action: string) => call<{ action: string }>('POST', `/v0/edits/${enc(action)}/undo`, { body: {} }),
+    undo: (action: string) => call<{ action: string; kept?: number }>('POST', `/v0/edits/${enc(action)}/undo`, { body: {} }),
     history: (id: string, p: { before?: string | null } & Sig = {}) =>
       call<{ events: HistoryEvent[]; next: string | null }>('GET', `/v0/entities/${enc(id)}/history${qs({ before: p.before })}`, p),
     reportDuplicate: (id: string, of: string, note?: string) =>

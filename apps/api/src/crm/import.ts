@@ -12,57 +12,59 @@ import { forbidden } from '../auth.js';
 import type { Db, Tx } from '../db.js';
 import { entityRefs, type EntityRef } from '../entities.js';
 import { badRequest, conflict, notFound } from '../errors.js';
+import { foldFacts } from '../fold.js';
 import { removedIdentities } from '../removal.js';
 import type { Vocab } from '../vocab.js';
 import type { Writer } from '../writer.js';
 import type { Space } from './access.js';
-import { addRecords, findByKeys, findByName, localId, makeEntries, normalizeKey, removeEntries, type Fact, type Key } from './entries.js';
+import { addRecords, findByKeys, findByName, makeEntries, normalizeKey, placeOf, removeEntries, type Fact, type Key, type MadeEntry, type Place } from './entries.js';
 import { createField, getPipeline, loadFields, loadSettings, peopleIndex, spacePeople, type Pipeline } from './settings.js';
 import { ensureSpace, entityIdParam, idParam, label, logEvents, newId, oneLine, parse } from './util.js';
 import { FIELD_TYPES, inOtherCurrency, parseDate, parseNumber, parseValue, saveValues, type Field, type ValueChange } from './values.js';
 
 export const MAX_ROWS = 500;
 
-const target = z.discriminatedUnion('to', [
+/** What a column can be on any graph: something the graph itself says about an entry. */
+const graphTargets = [
   z.object({ to: z.literal('name') }).strict(),
   z.object({ to: z.literal('first_name') }).strict(),
   z.object({ to: z.literal('last_name') }).strict(),
   z.object({ to: z.literal('fact'), predicate: z.string() }).strict(),
+  /** A link to another entry, found by a key or else by name: a person's company. */
+  z.object({ to: z.literal('link'), predicate: z.string(), by: z.string() }).strict(),
+  z.object({ to: z.literal('link_prop'), predicate: z.string(), prop: z.string() }).strict(),
+  /** A link that starts at the other entry, which is of `kind`: a book's author wrote it. */
+  z.object({ to: z.literal('link_from'), predicate: z.string(), kind: z.string(), by: z.string() }).strict(),
+] as const;
+const target = z.discriminatedUnion('to', [
+  ...graphTargets,
   z.object({ to: z.literal('field'), field: idParam }).strict(),
   z.object({ to: z.literal('new_field'), name: label(100), type: z.enum(FIELD_TYPES) }).strict(),
   z.object({ to: z.literal('owner') }).strict(),
   z.object({ to: z.literal('note') }).strict(),
   z.object({ to: z.literal('stage') }).strict(),
   z.object({ to: z.literal('value') }).strict(),
-  /** A link to another entry, found by a key or else by name: a person's company. */
-  z.object({ to: z.literal('link'), predicate: z.string(), by: z.string() }).strict(),
-  z.object({ to: z.literal('link_prop'), predicate: z.string(), prop: z.string() }).strict(),
 ]);
 type Target = z.infer<typeof target>;
 
-const spec = z
+const options = z
   .object({
-    kind: z.string(),
-    pipeline_id: idParam.nullish(),
-    mapping: z.array(target.nullable()).min(1).max(200),
-    options: z
-      .object({
-        /** Replace values the space already has; otherwise only fill empty ones. */
-        overwrite: z.boolean().default(false),
-        /** Use an existing entry when the name is the same and there is no key to go by. */
-        match_names: z.boolean().default(false),
-        date_order: z.enum(['mdy', 'dmy']).default('mdy'),
-      })
-      .strict()
-      .prefault({}),
+    /** Replace values that are there already; otherwise only fill empty ones. */
+    overwrite: z.boolean().default(false),
+    /** Use an existing entry when the name is the same and there is no key to go by. */
+    match_names: z.boolean().default(false),
+    date_order: z.enum(['mdy', 'dmy']).default('mdy'),
   })
-  .strict();
-type Spec = z.infer<typeof spec>;
+  .strict()
+  .prefault({});
+const spec = z.object({ kind: z.string(), pipeline_id: idParam.nullish(), mapping: z.array(target.nullable()).min(1).max(200), options }).strict();
+export type Spec = z.infer<typeof spec>;
+export const graphSpec = z.object({ kind: z.string(), mapping: z.array(z.discriminatedUnion('to', [...graphTargets]).nullable()).min(1).max(200), options }).strict();
 
-const cells = z.array(z.array(z.string().max(50_000)).max(200)).min(1).max(MAX_ROWS);
+export const cells = z.array(z.array(z.string().max(50_000)).max(200)).min(1).max(MAX_ROWS);
 const previewInput = spec.extend({ rows: cells });
 const startInput = spec.extend({ filename: z.string().max(300).nullish() });
-const rowsInput = z
+export const rowsInput = z
   .object({
     /** Row number in the file of the first row here. */
     offset: z.number().int().min(0),
@@ -74,13 +76,16 @@ const rowsInput = z
 
 interface LinkCell {
   predicate: string;
+  /** Starts at the other entry instead of the row's. */
+  from: boolean;
+  /** Of the other entry. */
   kind: string;
   name: string | null;
   keys: Key[];
   props: Record<string, unknown>;
 }
 
-interface ParsedRow {
+export interface ParsedRow {
   name: string | null;
   keys: Key[];
   facts: Fact[];
@@ -93,8 +98,7 @@ interface ParsedRow {
   problems: string[];
 }
 
-interface Context {
-  s: Space;
+export interface RowContext {
   vocab: Vocab;
   spec: Spec;
   pipeline: Pipeline | null;
@@ -102,10 +106,13 @@ interface Context {
   currency: string;
   people: Map<string, string>;
 }
+interface Context extends RowContext {
+  s: Space;
+}
 
 const NAMED = 'name';
 
-function checkSpec(vocab: Vocab, sp: Spec, pipeline: Pipeline | null, fields: readonly Field[]): void {
+export function checkSpec(vocab: Vocab, sp: Spec, pipeline: Pipeline | null, fields: readonly Field[]): void {
   if (!vocab.kinds.has(sp.kind)) throw badRequest(`kind: unknown kind ${JSON.stringify(sp.kind)}`);
   if (pipeline && pipeline.kind !== sp.kind) throw badRequest(`pipeline_id: ${pipeline.name} is a pipeline of ${pipeline.kind} entries`);
   const has = (t: Target['to']) => sp.mapping.some((m) => m?.to === t);
@@ -113,6 +120,9 @@ function checkSpec(vocab: Vocab, sp: Spec, pipeline: Pipeline | null, fields: re
   let identifies = has('name') || has('first_name') || has('last_name');
   sp.mapping.forEach((m, i) => {
     const fail = (message: string) => badRequest(`mapping.${i}: ${message}`);
+    const checkBy = (by: string) => {
+      if (by !== NAMED && !vocab.predicates.get(by)?.meta.identity) throw fail(`cannot find entries by ${by}`);
+    };
     if (!m) return;
     if (m.to === 'fact') {
       const p = vocab.predicates.get(m.predicate);
@@ -124,19 +134,25 @@ function checkSpec(vocab: Vocab, sp: Spec, pipeline: Pipeline | null, fields: re
     } else if (m.to === 'link' || m.to === 'link_prop') {
       const p = vocab.predicates.get(m.predicate);
       if (!p || p.object_kind === null || p.object_kind === '*' || !p.subject_kinds.includes(sp.kind)) throw fail(`${m.predicate} is not a link from ${sp.kind}`);
-      if (m.to === 'link' && m.by !== NAMED && !vocab.predicates.get(m.by)?.meta.identity) throw fail(`cannot find entries by ${m.by}`);
+      if (m.to === 'link') checkBy(m.by);
+    } else if (m.to === 'link_from') {
+      const p = vocab.predicates.get(m.predicate);
+      if (!p || p.object_kind !== sp.kind || !p.subject_kinds.includes(m.kind)) throw fail(`${m.predicate} is not a link from ${m.kind} to ${sp.kind}`);
+      checkBy(m.by);
     }
   });
   if (!identifies) throw badRequest('mapping: match one column to a name, or to something that identifies the entry');
 }
 
-function readRow(cx: Context, row: readonly string[]): ParsedRow {
+export function readRow(cx: RowContext, row: readonly string[]): ParsedRow {
   const { vocab, spec: sp } = cx;
   const out: ParsedRow = { name: null, keys: [], facts: [], owner: null, note: null, stage: null, value: null, links: [], values: [], problems: [] };
   const parts = { first_name: '', last_name: '' };
-  const link = (predicate: string): LinkCell => {
-    let l = out.links.find((x) => x.predicate === predicate);
-    if (!l) out.links.push((l = { predicate, kind: vocab.predicates.get(predicate)!.object_kind!, name: null, keys: [], props: {} }));
+  const link = (m: { predicate: string; kind?: string }): LinkCell => {
+    const from = m.kind !== undefined;
+    const kind = m.kind ?? vocab.predicates.get(m.predicate)!.object_kind!;
+    let l = out.links.find((x) => x.predicate === m.predicate && x.from === from && x.kind === kind);
+    if (!l) out.links.push((l = { predicate: m.predicate, from, kind, name: null, keys: [], props: {} }));
     return l;
   };
   sp.mapping.forEach((m, i) => {
@@ -195,8 +211,9 @@ function readRow(cx: Context, row: readonly string[]): ParsedRow {
         else out.value = n;
         break;
       }
-      case 'link': {
-        const l = link(m.predicate);
+      case 'link':
+      case 'link_from': {
+        const l = link(m);
         if (m.by === NAMED) l.name = oneLine(raw).slice(0, 300) || null;
         else {
           const key = normalizeKey(vocab, l.kind, m.by, raw);
@@ -206,12 +223,17 @@ function readRow(cx: Context, row: readonly string[]): ParsedRow {
         break;
       }
       case 'link_prop':
-        link(m.predicate).props[m.prop] = raw;
+        link(m).props[m.prop] = raw;
         break;
     }
   });
   out.name ??= [parts.first_name, parts.last_name].filter(Boolean).join(' ').slice(0, 300) || null;
-  out.links = out.links.filter((l) => l.name || l.keys.length);
+  out.links = out.links.flatMap((l) => {
+    if (l.keys.length) return [l];
+    // "Fantasy; Humour" is two genres. A comma is as often part of one name.
+    const names = new Set((l.name ?? '').split(';').map((n) => n.trim()).filter(Boolean));
+    return [...names].map((name) => ({ ...l, name }));
+  });
   return out;
 }
 
@@ -234,10 +256,15 @@ function factValue(type: string | undefined, raw: string, order: 'mdy' | 'dmy'):
 
 type Match = { by: 'key' | 'name'; entity: string } | null;
 
-/** Rows, or what they link to, that were taken off this graph on request: such a row is left out, such a link too. */
-async function withoutRemoved(tx: Tx, { s, spec: sp, vocab }: Context, rows: readonly ParsedRow[]): Promise<ParsedRow[]> {
+/** The rows of a batch as the space may have them. */
+async function readRows(tx: Tx, cx: Context, rows: readonly string[][]): Promise<ParsedRow[]> {
+  const parsed = rows.map((r) => readRow(cx, r));
   // What a person keeps for themselves is their own; the Team's space follows the graph's removals.
-  if (s.id !== 'team') return [...rows];
+  return cx.s.id === 'team' ? withoutRemoved(tx, cx, parsed) : parsed;
+}
+
+/** Rows, or what they link to, that were taken off this graph on request: such a row is left out, such a link too. */
+export async function withoutRemoved(tx: Tx, { spec: sp, vocab }: RowContext, rows: readonly ParsedRow[]): Promise<ParsedRow[]> {
   const links = rows.flatMap((r) => r.links);
   const gone = await removedIdentities(tx, vocab, [...rows.map((r) => ({ kind: sp.kind, name: r.name, keys: r.keys })), ...links]);
   const goneLinks = new Set(links.filter((_, i) => gone[rows.length + i]));
@@ -267,11 +294,11 @@ async function resolveRows(tx: Tx, sp: Spec, rows: readonly ParsedRow[]): Promis
 
 const usable = (r: ParsedRow) => r.name !== null || r.keys.length > 0;
 
-/** Rows of one file that mean the same new entry share this. */
-function rowKey(cx: Context, r: ParsedRow, importId: string, row: number): string {
-  const seed = r.name && cx.spec.options.match_names ? `${cx.spec.kind}|name|${r.name.toLowerCase()}` : `import|${importId}|${row}`;
-  return localId(cx.s, { kind: cx.spec.kind, name: r.name, keys: r.keys }, seed);
-}
+const nameSeed = (kind: string, name: string | null) => `${kind}|name|${name?.toLowerCase()}`;
+
+/** Makes the id of a row that no entry matches, so rows of one file that mean the same new entry share it. */
+const rowSeed = (sp: Spec, r: ParsedRow, importId: string, row: number) =>
+  r.name && sp.options.match_names ? nameSeed(sp.kind, r.name) : `import|${importId}|${row}`;
 
 async function context(tx: Tx, s: Space, vocab: Vocab, sp: Spec): Promise<Context> {
   const pipeline = sp.pipeline_id ? await getPipeline(tx, s, sp.pipeline_id) : null;
@@ -285,15 +312,17 @@ export interface PreviewRow {
   key: string;
   name: string | null;
   action: 'create' | 'update' | 'skip';
-  match: { by: 'key' | 'name'; entity: EntityRef; in_space: boolean } | null;
+  match: { by: 'key' | 'name'; entity: EntityRef } | null;
   others: EntityRef[];
+  /** What the row links to that is not there yet, and comes with it. */
+  adds: { kind: string; name: string }[];
   problems: string[];
 }
 
 export async function preview(tx: Tx, s: Space, vocab: Vocab, body: unknown): Promise<{ rows: PreviewRow[] }> {
   const { rows, ...sp } = parse(previewInput, body);
   const cx = await context(tx, s, vocab, sp);
-  const parsed = await withoutRemoved(tx, cx, rows.map((r) => readRow(cx, r)));
+  const parsed = await readRows(tx, cx, rows);
   parsed.forEach((r) => {
     for (const v of r.values) {
       const m = sp.mapping[v.target]!;
@@ -302,27 +331,34 @@ export async function preview(tx: Tx, s: Space, vocab: Vocab, body: unknown): Pr
       if (!read.ok) r.problems.push(read.error);
     }
   });
+  return { rows: await previewRows(tx, placeOf(s), sp, parsed) };
+}
+
+export async function previewRows(tx: Tx, place: Place, sp: Spec, parsed: readonly ParsedRow[]): Promise<PreviewRow[]> {
   const resolved = await resolveRows(tx, sp, parsed);
-  const ids = resolved.flatMap((r) => [...(r.match ? [r.match.entity] : []), ...r.others]);
-  const [refs, tracked] = await Promise.all([
-    entityRefs(tx, ids),
-    tx<{ entity_id: string }[]>`select entity_id from crm_record where layer_id = ${s.layer} and entity_id = any(${ids}::text[])`,
+  const links = parsed.flatMap((r, row) => (usable(r) ? r.links.map((l) => ({ row, ...l })) : []));
+  const [refs, keys, linked] = await Promise.all([
+    entityRefs(tx, resolved.flatMap((r) => [...(r.match ? [r.match.entity] : []), ...r.others])),
+    place.newIds(tx, parsed.map((r, i) => ({ entry: { kind: sp.kind, name: r.name, keys: r.keys }, seed: rowSeed(sp, r, 'preview', i) }))),
+    findLinked(tx, links),
   ]);
-  const inSpace = new Set(tracked.map((t) => t.entity_id));
-  return {
-    rows: parsed.map((r, i) => {
-      const { match, others } = resolved[i]!;
-      if (!usable(r)) return { key: `row-${i}`, name: null, action: 'skip', match: null, others: [], problems: r.problems.length ? r.problems : ['Nothing here says which entry this is'] };
-      return {
-        key: match?.entity ?? rowKey(cx, r, 'preview', i),
-        name: r.name,
-        action: match ? 'update' : 'create',
-        match: match && { by: match.by, entity: refs.get(match.entity)!, in_space: inSpace.has(match.entity) },
-        others: others.flatMap((id) => refs.get(id) ?? []),
-        problems: r.problems,
-      };
-    }),
-  };
+  const adds = parsed.map((): PreviewRow['adds'] => []);
+  links.forEach((l, i) => {
+    if (!linked[i]) adds[l.row]!.push({ kind: l.kind, name: l.name ?? l.keys[0]!.value });
+  });
+  return parsed.map((r, i) => {
+    const { match, others } = resolved[i]!;
+    if (!usable(r)) return { key: `row-${i}`, name: null, action: 'skip', match: null, others: [], adds: [], problems: r.problems.length ? r.problems : ['Nothing here says which entry this is'] };
+    return {
+      key: match?.entity ?? keys[i]!,
+      name: r.name,
+      action: match ? 'update' : 'create',
+      match: match && { by: match.by, entity: refs.get(match.entity)! },
+      others: others.flatMap((id) => refs.get(id) ?? []),
+      adds: adds[i]!,
+      problems: r.problems,
+    };
+  });
 }
 
 export interface ImportInfo {
@@ -387,35 +423,16 @@ export async function importRows(db: Db, writer: Writer, s: Space, vocab: Vocab,
   const { offset, rows, decisions } = parse(rowsInput, body);
   const problems: BatchResult['problems'] = [];
 
-  const plan = await db.withView(s.view, async (tx) => {
+  const { cx, items } = await db.withView(s.view, async (tx) => {
     const imp = await loadImport(tx, s, id);
     if (imp.status !== 'open') throw conflict('this import is already finished');
     const cx = await context(tx, s, vocab, imp.spec);
-    const parsed = await withoutRemoved(tx, cx, rows.map((r) => readRow(cx, r)));
-    const resolved = await resolveRows(tx, imp.spec, parsed);
-    const chosen = Object.values(decisions).filter((d) => d !== 'new' && d !== 'skip');
-    const visible = new Set((await tx<{ id: string }[]>`select id from entity where id = any(${chosen}::text[])`).map((r) => r.id));
-    const items = parsed.flatMap((r, i) => {
-      const row = offset + i;
-      const decision = decisions[String(row)];
-      r.problems.forEach((message) => problems.push({ row, message }));
-      if (decision === 'skip' || !usable(r)) return [];
-      if (decision && decision !== 'new' && !visible.has(decision)) throw badRequest(`decisions.${row}: no such entry`);
-      const entity = decision === 'new' ? null : (decision ?? resolved[i]!.match?.entity ?? null);
-      return [{ row, r, entity, seed: decision === 'new' ? `import|${id}|${row}` : rowKey(cx, r, id, row) }];
-    });
-    return { cx, items };
+    return { cx, items: await planRows(tx, imp.spec, await readRows(tx, cx, rows), { id, offset, decisions }, problems) };
   });
-  const { cx, items } = plan;
-  const { spec: sp } = cx;
-
-  const made = await makeEntries(
-    db,
-    writer,
-    s,
-    items.map(({ r, entity, seed }) => ({ kind: sp.kind, name: r.name, keys: r.keys, facts: r.facts, entity, seed })),
-  );
-  await importLinks(db, writer, cx, items.map(({ r }, i) => ({ from: made[i]!.id, links: r.links })));
+  const made = await writeRows(db, writer, placeOf(s), cx.spec, items, async (linked) => {
+    // A company created only because a person works there is in the space too, or nobody would find it again.
+    await db.withView(s.view, (tx) => addRecords(tx, s, linked));
+  });
 
   return db.withView(s.view, async (tx) => {
     const imp = await loadImport(tx, s, id, true);
@@ -424,7 +441,7 @@ export async function importRows(db: Db, writer: Writer, s: Space, vocab: Vocab,
     const added = await addRecords(
       tx,
       s,
-      items.map(({ r }, i) => ({ id: made[i]!.id, kind: sp.kind, label: refs.get(made[i]!.id)?.name ?? r.name, owner: cx.pipeline ? null : r.owner })),
+      items.map(({ r }, i) => ({ id: made[i]!.id, kind: cx.spec.kind, label: refs.get(made[i]!.id)?.name ?? r.name, owner: cx.pipeline ? null : r.owner })),
       id,
     );
     await logEvents(tx, s, [...added].map((entity) => ({ entity, verb: 'imported', data: { import: id } })));
@@ -442,33 +459,70 @@ export async function importRows(db: Db, writer: Writer, s: Space, vocab: Vocab,
   });
 }
 
-/** Finds or creates what each row links to (a person's company) and writes the links. */
-async function importLinks(db: Db, writer: Writer, cx: Context, rows: { from: string; links: LinkCell[] }[]): Promise<void> {
-  const { s } = cx;
-  const flat = rows.flatMap((r) => r.links.map((l) => ({ from: r.from, ...l })));
-  if (flat.length === 0) return;
-  // A company named in a person's row has no key as often as not, so an exact and only name will do.
-  const named = await db.withView(s.view, (tx) => findByName(tx, flat.map((l) => ({ kind: l.kind, name: l.keys.length ? '' : l.name! }))));
-  const made = await makeEntries(
-    db,
-    writer,
-    s,
-    flat.map((l, i) => ({ kind: l.kind, name: l.name, keys: l.keys, entity: named[i]!.length === 1 ? named[i]![0] : null, seed: `${l.kind}|name|${l.name?.toLowerCase()}` })),
-  );
-  await db.withView(s.view, (tx) => addRecordsQuietly(tx, s, flat.map((l, i) => ({ id: made[i]!.id, kind: l.kind, label: l.name })), made.map((m) => m.created)));
-  const claims = flat.map((l, i) => ({
-    subject: { id: l.from },
-    predicate: l.predicate,
-    object: { id: made[i]!.id },
-    value: Object.keys(l.props).length ? l.props : null,
-    source_ref: 'crm:import',
-  }));
-  for (let i = 0; i < claims.length; i += 1000) await writer.write({ layer: s.layer, claims: claims.slice(i, i + 1000) }, s.actor);
+export interface Item {
+  row: number;
+  r: ParsedRow;
+  /** The entry the row is about, when it is there already. */
+  entity: string | null;
+  seed: string;
 }
 
-/** A company created only because a person works there is in the space too, or nobody would find it again. */
-async function addRecordsQuietly(tx: Tx, s: Space, records: { id: string; kind: string; label: string | null }[], created: boolean[]) {
-  await addRecords(tx, s, records.filter((_, i) => created[i]));
+/** What each usable row of a batch is about, with what the person decided about the doubtful ones. */
+export async function planRows(
+  tx: Tx,
+  sp: Spec,
+  parsed: readonly ParsedRow[],
+  batch: { id: string; offset: number; decisions: Record<string, string> },
+  problems: BatchResult['problems'],
+): Promise<Item[]> {
+  const resolved = await resolveRows(tx, sp, parsed);
+  const chosen = Object.values(batch.decisions).filter((d) => d !== 'new' && d !== 'skip');
+  const visible = new Set((await tx<{ id: string }[]>`select id from entity where id = any(${chosen}::text[])`).map((r) => r.id));
+  return parsed.flatMap((r, i) => {
+    const row = batch.offset + i;
+    const decision = batch.decisions[String(row)];
+    r.problems.forEach((message) => problems.push({ row, message }));
+    if (decision === 'skip' || !usable(r)) return [];
+    if (decision && decision !== 'new' && !visible.has(decision)) throw badRequest(`decisions.${row}: no such entry`);
+    const entity = decision === 'new' ? null : (decision ?? resolved[i]!.match?.entity ?? null);
+    return [{ row, r, entity, seed: decision === 'new' ? `import|${batch.id}|${row}` : rowSeed(sp, r, batch.id, row) }];
+  });
+}
+
+/** Writes the entries of a batch, their facts, and what they link to. `onLinked` gets the linked entries it made. */
+export async function writeRows(
+  db: Db,
+  writer: Writer,
+  place: Place,
+  sp: Spec,
+  items: readonly Item[],
+  onLinked: (made: { id: string; kind: string; label: string | null }[]) => Promise<void> = async () => {},
+  replace = false,
+): Promise<MadeEntry[]> {
+  const made = await makeEntries(db, writer, place, items.map(({ r, entity, seed }) => ({ kind: sp.kind, name: r.name, keys: r.keys, facts: r.facts, entity, seed })), replace);
+  const links = items.flatMap(({ r }, i) => r.links.map((l) => ({ row: made[i]!.id, ...l })));
+  if (links.length === 0) return made;
+  const linked = await db.withView(place.view, (tx) => findLinked(tx, links));
+  const ends = await makeEntries(db, writer, place, links.map((l, i) => ({ kind: l.kind, name: l.name, keys: l.keys, entity: linked[i]!, seed: nameSeed(l.kind, l.name) })));
+  await onLinked(links.flatMap((l, i) => (ends[i]!.created ? [{ id: ends[i]!.id, kind: l.kind, label: l.name }] : [])));
+  const stated = links.map((l, i) => {
+    const [subject, object] = l.from ? [ends[i]!.id, l.row] : [l.row, ends[i]!.id];
+    return { subject: { id: subject }, predicate: l.predicate, object: { id: object }, value: Object.keys(l.props).length ? l.props : null, source_ref: place.linkRef };
+  });
+  const known = await db.withView(place.view, async (tx) => {
+    const facts = await foldFacts(tx, { roots: [...new Set(stated.map((c) => c.subject.id))], dir: 'out', edgesOnly: true, predicates: [...new Set(stated.map((c) => c.predicate))] });
+    return new Set(facts.map((f) => `${f.root} ${f.predicate} ${f.other}`));
+  });
+  const claims = stated.filter((c) => !known.has(`${c.subject.id} ${c.predicate} ${c.object.id}`));
+  for (let i = 0; i < claims.length; i += 1000) await writer.write({ layer: place.layer, claims: claims.slice(i, i + 1000) }, place.actor);
+  return made;
+}
+
+/** The entry each link points at. A company in a person's row has no key as often as not, so an exact and only name will do. */
+async function findLinked(tx: Tx, links: readonly LinkCell[]): Promise<(string | null)[]> {
+  const byKey = await findByKeys(tx, links);
+  const byName = await findByName(tx, links.map((l) => ({ kind: l.kind, name: l.keys.length ? '' : l.name! })));
+  return links.map((_, i) => byKey[i]![0] ?? (byName[i]!.length === 1 ? byName[i]![0]! : null));
 }
 
 /** Notes what an import changed on something that was there before it. Sending a batch twice keeps the first `before`. */

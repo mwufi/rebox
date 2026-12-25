@@ -10,6 +10,8 @@ import { Changes, Thing } from './Changes';
 import { Skel } from './bits';
 
 const PEOPLE = 'public/people';
+/** A whole file, of which this entry is a part. */
+const isImport = (e: HistoryEvent) => e.type === 'edit' && e.id.startsWith('import-');
 
 export function History({ id, onChange }: { id: string; onChange?: () => void }) {
   const client = useApi();
@@ -101,11 +103,12 @@ export function History({ id, onChange }: { id: string; onChange?: () => void })
               {(e.type === 'edit' || e.type === 'merge') && e.undone && <span className="muted">undone</span>}
               {mayUndo(e) && (
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => void undo(e)}>
-                  Undo
+                  {isImport(e) ? 'Undo the whole import' : 'Undo'}
                 </Button>
               )}
             </div>
             {e.type === 'edit' && <Changes lines={e.changes} about={id} />}
+            {e.type === 'edit' && (e.total ?? 0) > e.changes.length && <p className="muted">And {(e.total! - e.changes.length).toLocaleString('en-US')} more</p>}
             {e.type === 'edit' && e.note && <p className="note">{e.note}</p>}
           </li>
         ))}

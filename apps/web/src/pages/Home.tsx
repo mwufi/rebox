@@ -111,6 +111,11 @@ function FirstEntries() {
             Change kinds and fields
           </ButtonLink>
         )}
+        {can?.publish && (
+          <ButtonLink variant="ghost" icon={<FileSpreadsheet size={16} />} to="/import">
+            Import a spreadsheet
+          </ButtonLink>
+        )}
         {can?.team && (
           <ButtonLink variant="ghost" icon={<FileSpreadsheet size={16} />} to="/crm/team/import">
             Import a spreadsheet for the team

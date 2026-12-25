@@ -10,12 +10,31 @@ import { displayName, kindLabel, plural } from '../lib/format';
 import { usePredicates, useTitle } from '../lib/hooks';
 import { useKinds } from '../lib/session';
 import { Button, ButtonLink, Checkbox, EntityChip, Menu, PageHeader, Select, toast, type MenuItem } from '../ui';
-import type { BatchResult, ImportSpec, ImportTarget, PreviewRow } from './client';
+import type { BatchResult, Field, ImportSpec, ImportTarget, Pipeline, PreviewRow } from './client';
 import { batches, parseCsv } from './csv';
-import { choicesFor, dateOrder, guessMapping, guessType, hasKey, hasName, targetKey, type Choice, type Column } from './mapping';
+import { choicesFor, dateOrder, fittingKind, guessMapping, guessType, hasKey, hasName, targetKey, type Choice, type Column } from './mapping';
 import { attempt, spacePath, useCrm } from './space';
 import { keptPath } from './table';
 import { FIELD_TYPES } from './Settings';
+
+/** Where the rows go: a space, or the graph itself. */
+export interface ImportInto {
+  pipelines: Pipeline[];
+  fields: Field[];
+  /** May make a field for a column that has none. */
+  canAddFields: boolean;
+  /** Everyone who reads the graph will see it. */
+  publishes: boolean;
+  preview: (spec: ImportSpec, rows: string[][]) => Promise<{ rows: PreviewRow[] }>;
+  start: (spec: ImportSpec, filename: string) => Promise<{ id: string }>;
+  rows: (id: string, spec: ImportSpec, offset: number, rows: string[][], decisions: Record<string, string>) => Promise<BatchResult>;
+  finish: (id: string) => Promise<unknown>;
+  undo: (id: string) => Promise<{ kept: number }>;
+  /** What stayed after an undo, because someone has changed it since. */
+  keptText: (n: number) => string;
+  /** Where to look at what came in. */
+  seeAt: (kind: string, pipeline: Pipeline | null) => string;
+}
 
 interface Sheet {
   name: string;
@@ -35,7 +54,9 @@ function readSheet(name: string, text: string): Sheet | string {
   return { name, header: header.map((h, i) => h.trim() || `Column ${i + 1}`), rows: rows.map((r) => header.map((_, i) => r[i] ?? '')) };
 }
 
-function PickFile({ onSheet }: { onSheet: (sheet: Sheet) => void }) {
+const SEEN = 'Everyone who can read this graph will see what you import.';
+
+function PickFile({ onSheet, children }: { onSheet: (sheet: Sheet) => void; children?: ReactNode }) {
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [over, setOver] = useState(false);
@@ -64,6 +85,7 @@ function PickFile({ onSheet }: { onSheet: (sheet: Sheet) => void }) {
       <FileUp size={24} aria-hidden />
       <h2>Drop a CSV file here</h2>
       <p className="muted">An export from Attio, Affinity, Airtable or any spreadsheet. The first row names the columns.</p>
+      {children}
       <Button variant="primary" onClick={() => input.current?.click()}>
         Choose a file
       </Button>
@@ -114,8 +136,7 @@ interface Checked {
   rows: PreviewRow[];
 }
 
-function useImport(sheet: Sheet | null, spec: ImportSpec) {
-  const { crm } = useCrm();
+function useImport(into: ImportInto, sheet: Sheet | null, spec: ImportSpec) {
   const [progress, setProgress] = useState<{ done: number; of: number } | null>(null);
   const stop = useRef(false);
   // Only the columns in use are sent.
@@ -142,8 +163,9 @@ function useImport(sheet: Sheet | null, spec: ImportSpec) {
   return {
     progress,
     stop: () => (stop.current = true),
-    preview: async (): Promise<Checked> => ({ rows: (await each(({ rows }) => crm.previewImport(small, rows))).flatMap((r) => r.rows) }),
-    start: () => crm.startImport(small, sheet!.name),
+    preview: async (): Promise<Checked> => ({ rows: (await each(({ rows }) => into.preview(small, rows))).flatMap((r) => r.rows) }),
+    start: () => into.start(small, sheet!.name),
+    send: (id: string, offset: number, rows: string[][], decisions: Record<string, string>) => into.rows(id, small, offset, rows, decisions),
     each,
   };
 }
@@ -233,26 +255,48 @@ const ORDERS = [
 
 export function ImportPage() {
   const { crm, space, pipelines, fields, can_manage } = useCrm();
+  return (
+    <Import
+      to={{
+        pipelines,
+        fields,
+        canAddFields: can_manage,
+        publishes: false,
+        preview: crm.previewImport,
+        start: crm.startImport,
+        rows: (id, _spec, offset, rows, decisions) => crm.importRows(id, offset, rows, decisions),
+        finish: crm.finishImport,
+        undo: crm.undoImport,
+        keptText: (n) => `${plural(n, 'entry', 'entries')} someone has worked on since stayed.`,
+        seeAt: (kind, pipeline) => (pipeline ? spacePath(space, `/p/${pipeline.id}`) : keptPath(space, kind)),
+      }}
+    />
+  );
+}
+
+export function Import({ to }: { to: ImportInto }) {
+  const { pipelines, fields } = to;
   const [params] = useSearchParams();
   const predicates = usePredicates();
   const named = useMemo(() => new Set(predicates.byId.get('name')?.subject_kinds ?? []), [predicates]);
   const kinds = useKinds(['company', 'person']).filter((k) => named.has(k));
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [into, setInto] = useState(params.get('pipeline') ?? '');
-  const [plainKind, setKind] = useState('company');
+  const [plainKind, setKind] = useState(params.get('kind') ?? '');
   const pipeline = pipelines.find((p) => p.id === into) ?? null;
-  const kind = pipeline?.kind ?? plainKind;
   const [mapping, setMapping] = useState<(ImportTarget | null)[]>([]);
   const [replace, setReplace] = useState(false);
   const [byName, setByName] = useState(false);
   const [order, setOrder] = useState<'mdy' | 'dmy'>('mdy');
   const [checked, setChecked] = useState<Checked | null>(null);
   const [decisions, setDecisions] = useState<Record<string, string>>({});
-  const [run, setRun] = useState<{ id: string; next: number; results: BatchResult[]; state: 'running' | 'failed' | 'done' | 'undone' } | null>(null);
+  const [run, setRun] = useState<{ id: string; next: number; results: BatchResult[]; state: 'running' | 'failed' | 'done' | 'undone'; kept?: number } | null>(null);
   useTitle('Import');
 
   const columns = useMemo<Column[]>(() => (sheet ? sheet.header.map((name, i) => ({ name, cells: sheet.rows.slice(0, 500).map((r) => r[i]!.trim()).filter(Boolean) })) : []), [sheet]);
-  const choices = useMemo(() => choicesFor(kind, pipeline, fields, predicates.list), [kind, pipeline, fields, predicates.list]);
+  const fitting = useMemo(() => fittingKind(columns, kinds, predicates.list), [columns, kinds.join(), predicates.list]); // eslint-disable-line react-hooks/exhaustive-deps
+  const kind = pipeline?.kind ?? (kinds.includes(plainKind) ? plainKind : fitting);
+  const choices = useMemo(() => choicesFor(kind, pipeline, fields, predicates.list, to.publishes), [kind, pipeline, fields, predicates.list, to.publishes]);
   const dates = useMemo(() => dateOrder(columns), [columns]);
 
   // A new file, or another kind of thing in it, needs a new guess.
@@ -267,7 +311,7 @@ export function ImportPage() {
   }, [guessFor]);
 
   const spec: ImportSpec = { kind, pipeline_id: pipeline?.id ?? null, mapping, options: { overwrite: replace, match_names: byName, date_order: order } };
-  const job = useImport(sheet, spec);
+  const job = useImport(to, sheet, spec);
   const busy = run?.state === 'running';
   useEffect(() => {
     if (!busy) return;
@@ -290,10 +334,10 @@ export function ImportPage() {
     const ok = await attempt(async () => {
       await job.each(async ({ offset, rows }) => {
         const mine = Object.fromEntries(Object.entries(decisions).filter(([row]) => Number(row) >= offset && Number(row) < offset + rows.length));
-        results.push(await crm.importRows(id, offset, rows, mine));
+        results.push(await job.send(id, offset, rows, mine));
         next = offset + rows.length;
       }, from);
-      await crm.finishImport(id);
+      await to.finish(id);
       return true;
     });
     setRun({ id, next, results, state: ok ? 'done' : 'failed' });
@@ -303,8 +347,9 @@ export function ImportPage() {
     if (made) await send(made.id, 0, []);
   };
   const undo = async () => {
-    if (await attempt(() => crm.undoImport(run!.id))) {
-      setRun({ ...run!, state: 'undone' });
+    const undone = await attempt(() => to.undo(run!.id));
+    if (undone) {
+      setRun({ ...run!, state: 'undone', kept: undone.kept });
       toast('Import undone');
     }
   };
@@ -318,7 +363,7 @@ export function ImportPage() {
     return (
       <div className="crm-page">
         <PageHeader title="Import a CSV" />
-        <PickFile onSheet={setSheet} />
+        <PickFile onSheet={setSheet}>{to.publishes && <p className="muted">{SEEN}</p>}</PickFile>
       </div>
     );
   }
@@ -348,18 +393,19 @@ export function ImportPage() {
           )}
           {run.state === 'undone' && (
             <>
-              <p>Everything this import added is out again.</p>
+              <p>Everything this import added is out again.{run.kept ? ` ${to.keptText(run.kept)}` : ''}</p>
               <Button onClick={again}>Start over</Button>
             </>
           )}
           {run.state === 'done' && (
             <>
               <p className="crm-result" role="status">
-                {plural(sum('created'), `new ${kindLabel(kind, 1)}`, `new ${kindLabel(kind)}`)}, {sum('updated').toLocaleString('en-US')} matched to one already here
+                {plural(sum('created'), `new ${kindLabel(kind, 1)}`, `new ${kindLabel(kind)}`)}
+                {sum('updated') > 0 && `, ${sum('updated').toLocaleString('en-US')} matched to one already here`}
                 {sum('skipped') > 0 && `, ${sum('skipped').toLocaleString('en-US')} left out`}.
               </p>
               <div className="crm-row">
-                <ButtonLink variant="primary" to={pipeline ? spacePath(space, `/p/${pipeline.id}`) : keptPath(space, kind)}>
+                <ButtonLink variant="primary" to={to.seeAt(kind, pipeline)}>
                   See them
                 </ButtonLink>
                 <Button onClick={() => void undo()}>Undo</Button>
@@ -376,6 +422,8 @@ export function ImportPage() {
     const kinds = (action: PreviewRow['action']) => new Set(checked.rows.filter((r) => r.action === action).map((r) => r.key)).size;
     const skipped = checked.rows.filter((r) => r.action === 'skip').length;
     const doubts = checked.rows.flatMap((r, row) => (r.action === 'create' && r.others.length ? [{ row, name: r.name, others: r.others }] : []));
+    const linked = new Map<string, Set<string>>();
+    for (const a of checked.rows.flatMap((r) => r.adds ?? [])) linked.set(a.kind, (linked.get(a.kind) ?? new Set()).add(a.name.toLowerCase()));
     const problems = checked.rows.flatMap((r, row) => (r.action === 'skip' ? [] : r.problems.map((message) => ({ row, message }))));
     return (
       <div className="crm-page">
@@ -384,12 +432,21 @@ export function ImportPage() {
           <dl className="crm-counts">
             <div>
               <dd>{kinds('create').toLocaleString('en-US')}</dd>
-              <dt>new {kindLabel(kind)}</dt>
+              <dt>new {kindLabel(kind, kinds('create'))}</dt>
             </div>
             <div>
               <dd>{kinds('update').toLocaleString('en-US')}</dd>
               <dt>already here</dt>
             </div>
+            {[...linked].map(([k, names]) => (
+              <div key={k}>
+                <dd>{names.size.toLocaleString('en-US')}</dd>
+                <dt>
+                  new {kindLabel(k, names.size)}
+                  {k === kind && ' they link to'}
+                </dt>
+              </div>
+            ))}
             {skipped > 0 && (
               <div>
                 <dd>{skipped.toLocaleString('en-US')}</dd>
@@ -405,6 +462,7 @@ export function ImportPage() {
               Back
             </Button>
           </div>
+          {to.publishes && <p className="muted">{SEEN}</p>}
           <Doubts rows={doubts} decisions={decisions} onDecide={setDecisions} />
           <Problems problems={problems} />
         </div>
@@ -459,7 +517,7 @@ export function ImportPage() {
                     column={c}
                     target={mapping[i] ?? null}
                     choices={choices}
-                    canAdd={can_manage}
+                    canAdd={to.canAddFields}
                     onChange={(t) => setMapping((m) => assign(m, i, t, choices.find((x) => targetKey(x.target) === targetKey(t))?.many ?? false))}
                   />
                 </td>
@@ -467,7 +525,7 @@ export function ImportPage() {
             ))}
           </tbody>
         </table>
-        {can_manage && left.length > 0 && (
+        {to.canAddFields && left.length > 0 && (
           <Button size="sm" variant="ghost" onClick={() => setMapping((m) => m.map((t, i) => (left.includes(i) ? { to: 'new_field', name: columns[i]!.name.slice(0, 100), type: guessType(columns[i]!) } : t)))}>
             Keep the other {plural(left.length, 'column')} as new fields
           </Button>

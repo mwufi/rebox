@@ -19,6 +19,7 @@ import { adminRoutes } from './routes/admin.js';
 import { editRoutes } from './routes/edits.js';
 import { healthRoutes } from './routes/health.js';
 import { internalRoutes } from './routes/internal.js';
+import { importRoutes } from './routes/imports.js';
 import { inviteRoutes } from './routes/invites.js';
 import { readRoutes } from './routes/read.js';
 import { removalRoutes } from './routes/removals.js';
@@ -139,6 +140,7 @@ export function createApp(given: Deps) {
   app.route('/', readRoutes(deps));
   app.route('/', timelineRoutes(deps));
   app.route('/', editRoutes(deps));
+  app.route('/', importRoutes(deps));
   app.route('/', removalRoutes(deps));
   app.route('/', wikiRoutes({ ...deps, log }));
   app.route('/', internalRoutes(deps));

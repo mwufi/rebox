@@ -10,6 +10,7 @@ import { clearCache } from '../src/lib/hooks';
 import { clearTableCache } from '../src/lib/kindTable';
 import { HOME, saveServer } from '../src/lib/servers';
 import { ServerProvider } from '../src/lib/session';
+import { GraphImportPage } from '../src/pages/Import';
 import { TablePage, forgetPicked } from '../src/pages/Table';
 import { Toaster } from '../src/ui';
 import { PREDICATES, mockFetch, ref } from './fixtures';
@@ -20,7 +21,7 @@ type Role = 'editor' | 'member' | 'visitor';
 const cardFor = (role: Role): ServerCard =>
   ({
     rebox: 'v0', name: 'Harbour', description: null, access: 'public', kinds: ['company', 'person'],
-    you: role === 'visitor' ? { role: 'public', can_read: true } : { role: 'user', can_read: true, id: 'ada', name: 'Ada', level: role, can: { team: role === 'editor' } },
+    you: role === 'visitor' ? { role: 'public', can_read: true } : { role: 'user', can_read: true, id: 'ada', name: 'Ada', level: role, can: { team: role === 'editor', publish: role === 'editor' } },
   }) as unknown as ServerCard;
 
 const QUILL = ref('rbx:company:quillwork', 'Quillwork');
@@ -76,6 +77,7 @@ function open(path: string, routes: Mocks = {}, role: Role = 'editor') {
         <Routes>
           <Route path="/crm/:space/*" element={<CrmRoutes />} />
           <Route path="/t/:kind" element={<TablePage />} />
+          <Route path="/import" element={<GraphImportPage />} />
           <Route
             path="/entry"
             element={
@@ -328,6 +330,47 @@ describe('importing a CSV', () => {
     await user.click(screen.getByRole('button', { name: 'Go on' }));
     expect(await screen.findByText(/^2 new companies/)).toBeTruthy();
     expect(t.sent('POST', '/i1/finish')).toHaveLength(1);
+  });
+});
+
+describe('importing into the graph itself', () => {
+  const text = 'Company,Website\nBolt,bolt.example\n';
+  const file = Object.assign(new File([text], 'list.csv', { type: 'text/csv' }), { text: () => Promise.resolve(text) });
+
+  it('says who will see it, makes one import of it, and takes it back with one undo', async () => {
+    const user = userEvent.setup();
+    let id = '';
+    const t = open('/import?kind=company', {
+      'POST /v0/imports/preview': () => ({ rows: [{ key: 'a', name: 'Bolt', action: 'create', match: null, others: [], adds: [{ kind: 'person', name: 'Ann' }, { kind: 'person', name: 'ann' }], problems: [] }] }),
+      'POST /v0/imports/*': () => ({ created: 1, updated: 0, skipped: 0, problems: [] }),
+      'POST /v0/edits/*': () => ({ action: 'x', kept: 2 }),
+    });
+    expect(await screen.findByText(/Everyone who can read this graph/)).toBeTruthy();
+    await user.upload(screen.getByLabelText('CSV file'), file);
+    await user.click(await screen.findByRole('button', { name: 'Check it' }));
+    const go = await screen.findByRole('button', { name: 'Import 1 row' });
+    expect(screen.getByText(/Everyone who can read this graph/)).toBeTruthy();
+    expect(screen.getByText('new person')).toBeTruthy();
+    await user.click(go);
+    expect(await screen.findByText(/1 new company/)).toBeTruthy();
+    id = /imports\/(import-[a-z0-9]{24})\/rows/.exec(t.calls.find((c) => c.url.endsWith('/rows'))!.url)![1]!;
+    expect(t.sent('POST', '/rows')).toEqual([expect.objectContaining({ kind: 'company', offset: 0, rows: [['Bolt', 'bolt.example']] })]);
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText(/2 facts someone has changed since stayed/)).toBeTruthy();
+    expect(t.sent('POST', `/v0/edits/${id}/undo`)).toHaveLength(1);
+  });
+
+  it('is offered in a table only to people who may publish', async () => {
+    const user = userEvent.setup();
+    open('/t/company', { 'POST /v0/query': () => ({ results: [], next_cursor: null }) }, 'member');
+    await user.click(await screen.findByRole('button', { name: 'More' }));
+    expect(await screen.findByRole('menuitem', { name: 'Export CSV' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Import CSV' })).toBeNull();
+    cleanup();
+    open('/t/company', { 'POST /v0/query': () => ({ results: [], next_cursor: null }) });
+    await user.click(await screen.findByRole('button', { name: 'More' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Import CSV' }));
+    expect(url()).toBe('/import?kind=company');
   });
 });
 

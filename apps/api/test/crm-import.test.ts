@@ -89,7 +89,7 @@ describe('importing companies onto a pipeline', () => {
     ];
     const p = await ok(t.post(`${T}/imports/preview`, { ...spec, rows }, lead));
     expect(p.rows.map((r: any) => r.action)).toEqual(['update', 'create', 'create', 'create', 'skip', 'create']);
-    expect(p.rows[0]).toMatchObject({ key: known, match: { by: 'key', entity: { id: known, name: `Known ${tag}` }, in_space: false } });
+    expect(p.rows[0]).toMatchObject({ key: known, match: { by: 'key', entity: { id: known, name: `Known ${tag}` } } });
     expect(p.rows[1].key).toBe(p.rows[2].key);
     expect(p.rows[1].problems).toHaveLength(3);
     expect(p.rows[3].others.map((e: any) => e.id)).toEqual([byName]);

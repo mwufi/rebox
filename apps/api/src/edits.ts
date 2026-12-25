@@ -49,6 +49,8 @@ export interface EditMeta {
   approvedBy?: string | null;
   /** The action this one reverses. */
   undoes?: string | null;
+  /** Adds to this action instead of starting one: a file comes in many batches and is undone as one. */
+  action?: string;
 }
 
 /** Writes one `edit` row per claim whose state differs between the two snapshots; returns their shared action id. */
@@ -69,7 +71,7 @@ export async function recordEdits(
     return [{ claim_id, subject, predicate, object_id, source_ref, before: b ? JSON.parse(b.state) : null, after: a ? JSON.parse(a.state) : null }];
   });
   if (rows.length === 0) return null;
-  const action = randomUUID();
+  const action = meta.action ?? randomUUID();
   await tx`
     insert into edit (action, layer_id, claim_id, subject, predicate, object_id, source_ref, actor, before, after,
                       note, suggestion_id, approved_by, undoes)

@@ -141,7 +141,7 @@ export function editRoutes(deps: RouteDeps) {
       throw forbidden('only a steward, or the person who made it, may undo this');
     }
     if (undone) throw conflict('this has already been undone');
-    return c.json({ action: await db.withView({ visible, writable: [layer] }, (tx) => undo(tx, id, layer, p.viewer!, note ?? null)) });
+    return c.json(await db.withView({ visible, writable: [layer] }, (tx) => undo(tx, id, layer, p.viewer!, note ?? null)));
   });
 
   app.post('/v0/entities/:id/duplicate', async (c) => {

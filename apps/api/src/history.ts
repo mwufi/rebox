@@ -33,7 +33,10 @@ export interface EditEvent {
   /** The action this one took back. */
   undoes: string | null;
   undone: boolean;
+  /** At most the first 50; an import can hold thousands. */
   changes: EditedFact[];
+  /** How many there are. */
+  total: number;
 }
 export interface MergeEvent {
   type: 'merge' | 'split';
@@ -57,6 +60,7 @@ export type HistoryEvent = EditEvent | MergeEvent | BotEvent;
 /** Microseconds since 1970, as text: a JS Date would lose the last three digits and skip rows. */
 const at = (tx: Tx, col: string) => tx`(extract(epoch from ${tx(col)}) * 1000000)::bigint`;
 type Page = { before: string | null; limit: number };
+const SHOWN = 50;
 const isoOf = (t: string) => new Date(Number(BigInt(t) / 1000n)).toISOString();
 
 /** Taken back, and not put back since. */
@@ -74,7 +78,7 @@ async function editEvents(tx: Tx, page: Page, filter: { entities?: readonly stri
   const rows = await tx<
     {
       action: string; t: string; actor: string; approved_by: string | null; layer_id: string; note: string | null; suggestion_id: string | null;
-      undoes: string | null; undone: boolean; subject: string; predicate: string; object_id: string | null; before: State | null; after: State | null;
+      undoes: string | null; undone: boolean; total: number; subject: string; predicate: string; object_id: string | null; before: State | null; after: State | null;
     }[]
   >`
     with page as (
@@ -82,13 +86,16 @@ async function editEvents(tx: Tx, page: Page, filter: { entities?: readonly stri
       where (${page.before}::bigint is null or ${at(tx, 'e.at')} < ${page.before}::bigint) ${about}
         and (${filter.by ?? null}::text is null or e.actor = ${filter.by ?? null})
       group by e.action order by max(e.at) desc limit ${page.limit}
+    ), e as (
+      select e.*, row_number() over (partition by e.action order by e.id) as nth, count(*) over (partition by e.action)::int as total, page.at as last
+      from page join edit e on e.action = page.action
+      where true ${about}
     )
-    select e.action, ${at(tx, 'e.at')}::text as t, e.actor, e.approved_by, e.layer_id, e.note, e.suggestion_id::text as suggestion_id, e.undoes,
-           ${isUndone(tx, tx`e.action`)} as undone,
+    select e.action, ${at(tx, 'e.last')}::text as t, e.actor, e.approved_by, e.layer_id, e.note, e.suggestion_id::text as suggestion_id, e.undoes,
+           ${isUndone(tx, tx`e.action`)} as undone, e.total,
            e.subject, e.predicate, e.object_id, e.before, e.after
-    from page join edit e on e.action = page.action
-    where true ${about}
-    order by e.at desc, e.action, e.id`;
+    from e where e.nth <= ${SHOWN}
+    order by e.last desc, e.action, e.id`;
   const [refs, who] = await Promise.all([
     entityRefs(tx, rows.flatMap((r) => [r.subject, r.object_id ?? r.subject])),
     names(tx, rows.flatMap((r) => [r.actor, r.approved_by])),
@@ -102,7 +109,7 @@ async function editEvents(tx: Tx, page: Page, filter: { entities?: readonly stri
         t: r.t,
         event: {
           type: 'edit', id: r.action, at: isoOf(r.t), by: who(r.actor), approved_by: r.approved_by ? who(r.approved_by) : null,
-          layer: r.layer_id, note: r.note, suggestion_id: r.suggestion_id ? Number(r.suggestion_id) : null, undoes: r.undoes, undone: r.undone, changes: [],
+          layer: r.layer_id, note: r.note, suggestion_id: r.suggestion_id ? Number(r.suggestion_id) : null, undoes: r.undoes, undone: r.undone, changes: [], total: r.total,
         },
       };
       events.set(r.action, e);
@@ -176,17 +183,25 @@ export async function findAction(tx: Tx, action: string): Promise<Action> {
   return row;
 }
 
-/** Puts every fact an action changed back to what it was. Refused once any of them has changed again. */
-export async function undo(tx: Tx, action: string, layer: string, userId: string, note: string | null): Promise<string | null> {
-  const rows = await tx<(ClaimKey & { claim_id: string; before: State | null; later: boolean })[]>`
-    select e.claim_id::text as claim_id, e.source_ref, e.subject, e.predicate, e.object_id, e.before,
+/** A file imported into the graph is one action, whose id starts with this. */
+export const IMPORT = 'import-';
+
+/**
+ * Puts every fact an action changed back to what it was. Refused once any of them has changed again,
+ * except for an import: there the facts someone has changed since stay, and `kept` counts them.
+ */
+export async function undo(tx: Tx, action: string, layer: string, userId: string, note: string | null): Promise<{ action: string | null; kept: number }> {
+  const all = await tx<(ClaimKey & { claim_id: string; before: State | null; later: boolean })[]>`
+    select distinct on (e.source_ref, e.subject, e.predicate, coalesce(e.object_id, '')) e.claim_id::text as claim_id, e.source_ref, e.subject, e.predicate, e.object_id, e.before,
            exists (
              select 1 from edit n where n.id > e.id and n.action <> e.action and n.layer_id = e.layer_id and n.source_ref = e.source_ref
                and n.subject = e.subject and n.predicate = e.predicate and coalesce(n.object_id, '') = coalesce(e.object_id, '')
            ) as later
-    from edit e where e.action = ${action} order by e.id`;
+    from edit e where e.action = ${action} order by e.source_ref, e.subject, e.predicate, coalesce(e.object_id, ''), e.id`;
+  const rows = all.filter((r) => !r.later);
+  if (rows.length < all.length && !action.startsWith(IMPORT)) throw conflict('some of this has changed again since; undo the newer change first');
+  if (rows.length === 0) throw conflict('all of this has changed again since');
   const now = await claimStates(tx, layer, rows);
-  if (rows.some((r) => r.later)) throw conflict('some of this has changed again since; undo the newer change first');
   const gone = rows.filter((r) => !r.before);
   const back = rows.filter((r) => r.before).map((r) => ({ source_ref: r.source_ref, subject: r.subject, predicate: r.predicate, object_id: r.object_id, ...r.before! }));
   await tx`delete from claim where id = any(${gone.map((r) => r.claim_id)}::bigint[]) and layer_id = ${layer}`;
@@ -205,5 +220,5 @@ export async function undo(tx: Tx, action: string, layer: string, userId: string
     where e.id = any(${[...new Set(gone.flatMap((r) => (r.object_id ? [r.subject, r.object_id] : [r.subject])))]}::text[]) and e.home_layer = ${layer}
       and not exists (select 1 from claim c where c.subject = e.id or c.object_id = e.id)
       and not exists (select 1 from entity m where m.merged_into = e.id)`;
-  return made;
+  return { action: made, kept: all.length - rows.length };
 }

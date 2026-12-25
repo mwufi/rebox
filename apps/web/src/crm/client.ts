@@ -146,7 +146,9 @@ export type ImportTarget =
   | { to: 'field'; field: string }
   | { to: 'new_field'; name: string; type: FieldType }
   | { to: 'link'; predicate: string; by: string }
-  | { to: 'link_prop'; predicate: string; prop: string };
+  | { to: 'link_prop'; predicate: string; prop: string }
+  /** A link that starts at the other entry, which is of `kind`: a book's author wrote it. */
+  | { to: 'link_from'; predicate: string; kind: string; by: string };
 
 export interface ImportSpec {
   kind: string;
@@ -159,8 +161,10 @@ export interface PreviewRow {
   key: string;
   name: string | null;
   action: 'create' | 'update' | 'skip';
-  match: { by: 'key' | 'name'; entity: EntityRef; in_space: boolean } | null;
+  match: { by: 'key' | 'name'; entity: EntityRef } | null;
   others: EntityRef[];
+  /** What the row links to that is not there yet. An older server does not say. */
+  adds?: { kind: string; name: string }[];
   problems: string[];
 }
 
