@@ -138,4 +138,8 @@ marker) and 0.6 (parsers); a second dry run reports every worker `exists`.
 - **Workers without an id.** Claims written before migration 0005 have no worker; they import as
   the target's `<source>-connector` worker. External workers cannot be registered with the
   ingest token: create them on the target first, or leave their layers out.
+- **Facts people wrote** (`public/people`) are not imported: their accounts exist only on the source, and
+  the target would trust them above every bot. Leave the layer out with `--layers`. To move a whole
+  graph to another machine, accounts and history included, restore a backup instead
+  ([SELF_HOSTING.md](SELF_HOSTING.md)).
 - **Private layers** are not exported (the export reads public layers only).
