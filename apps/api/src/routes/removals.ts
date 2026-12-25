@@ -5,6 +5,7 @@
  *   POST /v0/removals/:id/dismiss           steward
  *   POST /v0/entities/:id/remove            owner: take it down, everywhere, for good
  *   POST /v0/removals/:id/lift              owner: let bots and people add it again
+ *   POST /v0/removals/:id/keep-out          owner: a held entry is the one that was taken down
  */
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
@@ -17,7 +18,7 @@ import { badRequest, conflict, notFound } from '../errors.js';
 import { takeDown } from '../removal.js';
 
 const PUBLIC: View = { visible: [], writable: [], allPublic: true };
-const STATUSES = ['open', 'done', 'dismissed', 'lifted'];
+const STATUSES = ['open', 'done', 'dismissed', 'lifted', 'held'];
 const reasonBody = z.object({ reason: noteText }).strict();
 
 interface RemovalRow {
@@ -30,6 +31,9 @@ interface RemovalRow {
   reason: string | null;
   decided_by: string | null;
   decided_at: Date | null;
+  worker_id: string | null;
+  source_url: string | null;
+  namesake_reason: string | null;
 }
 
 export function removalRoutes(deps: RouteDeps) {
@@ -77,7 +81,9 @@ export function removalRoutes(deps: RouteDeps) {
     if (!STATUSES.includes(status)) throw badRequest(`status must be one of ${STATUSES.join(', ')}`);
     return c.json(
       await db.withView(PUBLIC, async (tx) => {
-        const rows = await tx<RemovalRow[]>`select * from removal where status = ${status} order by id desc limit 200`;
+        const rows = await tx<RemovalRow[]>`
+          select r.*, n.reason as namesake_reason from removal r left join removal n on n.id = r.namesake_of
+          where r.status = ${status} order by r.id desc limit 200`;
         const refs = await entityRefs(tx, rows.map((r) => r.entity_id));
         const people = await tx<{ id: string; name: string | null }[]>`
           select id, name from account where id = any(${rows.flatMap((r) => [r.requested_by, r.decided_by]).filter((i) => i !== null)}::text[])`;
@@ -88,9 +94,10 @@ export function removalRoutes(deps: RouteDeps) {
           status: r.status,
           requested_by: person(r.requested_by),
           requested_at: r.requested_at.toISOString(),
-          reason: r.reason,
+          reason: r.reason ?? r.namesake_reason,
           decided_by: person(r.decided_by),
           decided_at: r.decided_at?.toISOString() ?? null,
+          ...(r.worker_id ? { found_by: { worker: r.worker_id, url: r.source_url } } : {}),
         }));
       }),
     );
@@ -120,10 +127,20 @@ export function removalRoutes(deps: RouteDeps) {
     requireCan(p, 'remove');
     const id = numericId(c);
     await db.withView(NO_VIEW, async (tx) => {
-      const done = await tx`update removal set status = 'lifted', decided_by = ${actorId(p)}, decided_at = now() where id = ${id} and status = 'done'`;
+      const done = await tx`update removal set status = 'lifted', decided_by = ${actorId(p)}, decided_at = now() where id = ${id} and status in ('done', 'held')`;
       if (!done.count) throw notFound('no takedown with that number');
       await tx`delete from removed_key where removal_id = ${id}`;
     });
+    return c.json({ ok: true });
+  });
+
+  app.post('/v0/removals/:id/keep-out', async (c) => {
+    const p = c.get('principal');
+    requireCan(p, 'remove');
+    const id = numericId(c);
+    const done = await db.withView(NO_VIEW, (tx) => tx`
+      update removal set status = 'done', decided_by = ${actorId(p)}, decided_at = now() where id = ${id} and status = 'held'`);
+    if (!done.count) throw notFound('no held entry with that number');
     return c.json({ ok: true });
   });
 

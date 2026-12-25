@@ -158,7 +158,7 @@ export function TakeDown({ entity, onClose, onDone }: { entity: Entry; onClose: 
         onDone();
       }}
     >
-      <p>This deletes the entry and everything anyone has said about it, private notes included, and keeps bots from adding it again. It cannot be undone.</p>
+      <p>This deletes the entry and everything anyone has said about it, private notes included. It cannot be undone. Bots cannot add it back, and a new entry with the same name waits for you in Review.</p>
       <Labeled label="Reason, kept on record without the name">{(id) => <Input id={id} maxLength={1000} placeholder="Asked to be removed" value={reason} onChange={(e) => setReason(e.target.value)} />}</Labeled>
     </Ask>
   );

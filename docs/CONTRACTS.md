@@ -438,20 +438,22 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 - **Undo** puts back every fact the action changed, as a new action. It is refused while a newer change to any of them stands. On the public graph a steward may undo anything, and a person who may publish their own; in the Team space anyone in the Team. Undoing the change that created a page removes the page if nothing else mentions it.
 - `you.waiting` on the card of a steward counts open suggestions, review items and removal requests.
 
-## 20. Removal on request (migration 0023)
+## 20. Removal on request (migrations 0023 and 0025)
 
 | Method + path | Effect |
 | --- | --- |
 | `POST /v0/entities/:id/removal-request {"reason"}` | anyone signed in: asks for an entry to be taken down → 201 `{id}`. People without an account use the card's `contact` |
-| `GET /v0/removals?status=open` | stewards: `[{id, entity, status, requested_by, requested_at, reason, decided_by, decided_at}]`; `status` is `open`, `done`, `dismissed` or `lifted` |
+| `GET /v0/removals?status=open` | stewards: `[{id, entity, status, requested_by, requested_at, reason, decided_by, decided_at}]`; `status` is `open`, `done`, `dismissed`, `lifted` or `held`; a held entry also has `found_by: {worker, url}`, and the reason of the takedown whose name it has |
 | `POST /v0/removals/:id/dismiss` | steward |
 | `POST /v0/entities/:id/remove {"reason"}` | owner: takes the entry down → `{removal_id, entities, claims}`. It cannot be undone |
-| `POST /v0/removals/:id/lift` | owner: allows it to be added again. It does not bring anything back |
+| `POST /v0/removals/:id/lift` | owner: allows it to be added again, or lets a held entry in. It does not bring anything back: a bot has to send it again |
+| `POST /v0/removals/:id/keep-out` | owner: a held entry is the one that was taken down, so it stays out |
 
 - A takedown deletes the entity, everything merged into it and every claim about it in **every** layer, the Team's and people's own included. It also clears what other tables say about it: edits, suggestions, review items, the merge and resolution logs, the frontier, and generated articles about it and its neighbours, and everything the CRM keeps about it (§21). The change feed carries the deletes, so copies can follow.
 - It stays down. `removed_key` holds the entity's ids and a sha256 of each identity it had (handle, domain, email…), except a website, which people share with their employer, and any value another entity also has. A write to `public/*` or `firm/*` that names one is left out: a bot gets `removed: n` next to `written`, a person who publishes a 409 `removed`. A member's suggestion is filed as usual, so nobody can use it to find out who asked to be removed; the steward who accepts it gets the 409. A new entity that arrives with a removed identity is blocked whatever its id.
+- A name alone does not tell who someone is. When a bot adds a new entity whose only match is the name (same kind, ignoring case, accents and punctuation), nothing is written and the new id is held for an owner, with the bot and its source page but not the name. A person who adds a namesake by hand is not stopped.
 - The reason an owner gives is kept with the opaque id. Do not write the person's name in it.
-- What it does not reach: files in the raw store (`RAW_STORE`), backups, copies on other servers, and the text of other entries' facts, such as a milestone that names the person. Someone known only by name, with no handle or site, can be collected again under a new id.
+- What it does not reach: files in the raw store (`RAW_STORE`), backups, copies on other servers, and the text of other entries' facts, such as a milestone that names the person. Takedowns made before migration 0025 do not hold names.
 
 ## 21. The CRM (migrations 0030 to 0032)
 
