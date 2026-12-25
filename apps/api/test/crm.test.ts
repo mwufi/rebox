@@ -320,6 +320,24 @@ describe('team filters in a query', () => {
     expect([...names(first), ...names(second)].map((n: string) => n.slice(-1))).toEqual(['A', 'B', 'C']);
   });
 
+  it('names the entry a field holds', async () => {
+    const via = await ok(t.post(`${T}/fields`, { kind: 'company', name: `Via ${tag}`, type: 'entry' }, ana.auth), 201);
+    await ok(t.patch(`${T}/entries/${ids.a}`, { values: { [via.id]: ids.b } }, ben.auth));
+    const r = await ok(q([{ crm: { tracked: true } }], { columns: [{ crm: via.id }] }));
+    expect(r.results[0].cells[`crm:${via.id}`].items).toEqual([{ value: ids.b, entity: expect.objectContaining({ id: ids.b, name: `Crmq${tag} B` }), source: 'crm' }]);
+  });
+
+  it('puts many on a pipeline at once, each one once', async () => {
+    const many = await ok(t.post(`${T}/pipelines`, { name: `Many ${tag}`, kind: 'company' }, ana.auth), 201);
+    const at = `${T}/pipelines/${many.id}/cards`;
+    await ok(t.post(at, { entity: ids.a, stage: many.stages[1].id }, ana.auth), 201);
+    expect(await ok(t.post(`${at}/many`, { entities: [ids.a, ids.b, ids.c, ids.c] }, ben.auth), 201)).toEqual({ added: 2, already: 1 });
+    const { cards } = await ok(t.get(at, ana.auth));
+    expect(cards.map((c: any) => [c.entity.id, c.stage_id, c.owner])).toEqual([[ids.b, many.stages[0].id, ben.id], [ids.c, many.stages[0].id, ben.id], [ids.a, many.stages[1].id, ana.id]]);
+    expect((await t.post(`${at}/many`, { entities: [uid('person')] }, ben.auth)).status).toBeGreaterThanOrEqual(400);
+    await ok(t.del(`${T}/pipelines/${many.id}`, ana.auth));
+  });
+
   it('tells an outsider nothing', async () => {
     for (const crm of [{ pipeline: pipe.id }, { pipeline: pipe.id, not: true }, { field: score.id, gte: 1 }]) {
       const r = await q([{ crm }], {}, mia);
