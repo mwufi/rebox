@@ -14,6 +14,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "wiki:batch": "tsx src/wiki/batch.ts",
     "bench": "tsx scripts/bench.ts",
+    "scale:graph": "tsx scripts/scale-graph.ts",
+    "scale": "tsx scripts/scale.ts",
     "provider": "tsx scripts/local-provider.ts"
   },
   "dependencies": {
