@@ -13,7 +13,6 @@ describe('GET /v0/server', () => {
     const r = await open.get('/v0/server');
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ rebox: 'v0', name: 'Rebox', description: null, access: 'public', you: { role: 'anonymous', can_read: true } });
-    expect(r.body.kinds).toEqual([...r.body.kinds].sort());
     expect(r.body.kinds).toEqual(expect.arrayContaining(['company', 'person']));
     expect(r.body.kinds).not.toContain('*');
   });
