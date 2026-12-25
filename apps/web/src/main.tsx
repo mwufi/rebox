@@ -6,6 +6,7 @@ import './styles/ui.css';
 import './styles/frame.css';
 import './styles/table.css';
 import './styles/entry.css';
+import './styles/graph.css';
 import './styles/home.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';

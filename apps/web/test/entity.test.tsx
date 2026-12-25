@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createClient, type EntityView } from '../src/api';
 import { edgeTotal, groupFacts, sourcesOf } from '../src/lib/facts';
-import { buildGraph, degreeOf } from '../src/lib/graph';
+import { buildGraph, withoutKinds } from '../src/lib/graph';
 import { ApiContext, clearCache } from '../src/lib/hooks';
 import { EntityPage } from '../src/pages/Entity';
 import { ODILE, PREDICATES, PRED_INDEX, QUILLWORK, fact, mockFetch, ref } from './fixtures';
@@ -59,12 +59,25 @@ describe('groupFacts', () => {
     expect(edgeTotal(QUILLWORK)).toBe(4);
   });
 
-  it('graph caps and degree count edges the view did not carry', () => {
-    expect(degreeOf(HUB)).toBe(30);
-    const g = buildGraph(HUB);
-    const more = g.nodes.find((n) => n.more)!;
-    expect(more.more).toMatchObject({ count: 18, predicate: 'based_in', dir: 'in' });
-    expect(degreeOf(QUILLWORK)).toBe(3); // unique neighbors: Odile both founded and works there
+  it('draws a few links of a hub, counts the rest, and grows on request', () => {
+    const key = `${HUB.id}|in|based_in`;
+    const few = buildGraph([HUB], { [key]: 5 });
+    expect(few.nodes.filter((n) => !n.more)).toHaveLength(6);
+    expect(few.nodes.find((n) => n.more)!.more).toMatchObject({ key, shown: 5, total: 30, kind: 'company' });
+    expect(buildGraph([HUB]).nodes.find((n) => n.more)!.more).toMatchObject({ shown: 12, total: 30 });
+    const extra = Array.from({ length: 30 }, (_, i) => ({ ...HUB.incoming[0]!, subject: ref(`rbx:company:t${i}`, `T${i}`) }));
+    expect(buildGraph([HUB], { [key]: 60 }, { [key]: extra }).nodes.length).toBeGreaterThan(30);
+  });
+
+  it('joins several links between two entries into one line, and drops what nothing leads to', () => {
+    const g = buildGraph([QUILLWORK]);
+    const both = g.links.find((l) => l.id.includes(ODILE.id))!;
+    expect(both.facts.map((f) => f.predicate).sort()).toEqual(['founded', 'worked_at']);
+    const stranger: EntityView = { ...HUB, id: 'rbx:place:nowhere' };
+    expect(buildGraph([QUILLWORK, stranger]).nodes).toHaveLength(g.nodes.length);
+    const less = withoutKinds(g, new Set(['person']));
+    expect(less.nodes.some((n) => n.entity.kind === 'person')).toBe(false);
+    expect(less.nodes[0]!.id).toBe(QUILLWORK.id);
   });
 
   it('counts facts per source layer', () => {

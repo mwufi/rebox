@@ -40,7 +40,7 @@ export function EntryHeader({ view, tab, children }: { view: EntityView; tab: 'o
             {displayName(view)}
             {handle && <HandleHint kind={handle} />}
           </h1>
-          {about && tab === 'overview' ? (
+          {about ? (
             <p>
               <span>{valueText(about.value)}</span> <SourceButton fact={about} />
             </p>

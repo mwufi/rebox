@@ -1,160 +1,113 @@
-/** Neighborhood graph model: nodes and links from entity views, with hub capping. Pure. */
-import type { EntityRef, EntityView } from '../api';
+/** The part of a graph on screen: one entry, plus the links of every entry opened from it. */
+import type { EntityRef, EntityView, Fact } from '../api';
 import { edgeCounts } from './facts';
+
+export type Dir = 'out' | 'in';
+
+/** Stands for the links of one kind that are not drawn yet. */
+export interface More {
+  key: string;
+  owner: string;
+  predicate: string;
+  dir: Dir;
+  /** The kind of entry these links lead to. */
+  kind: string;
+  /** Links of this group drawn so far, and in all. */
+  shown: number;
+  total: number;
+  capped: boolean;
+}
 
 export interface GNode {
   id: string;
-  kind: string;
-  name: string | null;
-  avatar?: string;
-  handle?: 'hn' | 'x';
-  hop: 0 | 1 | 2;
-  /** "+N more" placeholder for a capped predicate group. */
-  more?: { count: number; predicate: string; dir: 'out' | 'in'; owner: string };
-  x?: number;
-  y?: number;
-  fx?: number | null;
-  fy?: number | null;
+  entity: EntityRef;
+  /** The entry whose links brought this one in. */
+  from: string | null;
+  more?: More;
 }
 
 export interface GLink {
+  id: string;
   source: string;
   target: string;
-  predicate: string;
-  hop: 1 | 2;
+  facts: Fact[];
 }
 
 export interface Graph {
   nodes: GNode[];
   links: GLink[];
-  degree: number;
 }
 
-/** Per predicate+direction, at most this many neighbors (hubs collapse to "+N more"). */
-export const PER_GROUP_CAP = 12;
-/** 2-hop neighbors per 1-hop node. */
-export const HOP2_CAP = 6;
-/** 2-hop is offered only when the center has at most this many neighbors. */
-export const HOP2_MAX_DEGREE = 14;
+/** New entries drawn per kind of link at first, and per click on "+N". */
+export const FIRST = 12;
+export const STEP = 12;
 
-interface Edge {
-  other: EntityRef;
-  predicate: string;
-  dir: 'out' | 'in';
-}
-
-export function edgesOf(view: Pick<EntityView, 'facts' | 'incoming'>): Edge[] {
-  const out: Edge[] = view.facts.filter((f) => f.object).map((f) => ({ other: f.object!, predicate: f.predicate, dir: 'out' }));
-  const inc: Edge[] = view.incoming.map((f) => ({ other: f.subject, predicate: f.predicate, dir: 'in' }));
-  return [...out, ...inc];
-}
-
-type CountedView = Pick<EntityView, 'facts' | 'incoming' | 'facts_counts' | 'incoming_counts'>;
+const refOf = (view: EntityView): EntityRef => {
+  const avatar = view.facts.find((f) => f.predicate === 'avatar')?.value;
+  return { id: view.id, kind: view.kind, name: view.name, ...(typeof avatar === 'string' && /^https?:\/\//i.test(avatar) ? { avatar } : {}) };
+};
 
 /**
- * Unique neighbor count. The view carries only the first edges of each predicate (S13); edges it
- * did not carry are added from its counts, so a hub is never mistaken for a small neighborhood.
+ * `views[0]` is the centre; the rest were opened, in that order. An opened entry that nothing on
+ * screen leads to any more is left out. Entries already drawn never count against a group's share.
  */
-export function degreeOf(view: CountedView): number {
-  const edges = edgesOf(view);
-  const counts = edgeCounts(view);
-  const loaded = new Map<string, Set<string>>();
-  for (const e of edges) {
-    const k = `${e.dir}:${e.predicate}`;
-    loaded.set(k, (loaded.get(k) ?? new Set()).add(e.other.id));
-  }
-  let missing = 0;
-  for (const [dir, byPred] of [['out', counts.out], ['in', counts.in]] as const) {
-    for (const [p, n] of Object.entries(byPred)) missing += Math.max(0, n - (loaded.get(`${dir}:${p}`)?.size ?? 0));
-  }
-  return new Set(edges.map((e) => e.other.id)).size + missing;
-}
-
-function addCapped(
-  g: { nodes: Map<string, GNode>; links: GLink[]; linkKeys: Set<string> },
-  owner: string,
-  edges: Edge[],
-  hop: 1 | 2,
-  cap: number,
-  /** Totals per `${dir}:${predicate}` when the view carried only some edges (S13 counts). */
-  totals?: Map<string, number>,
-) {
-  const groups = new Map<string, Edge[]>();
-  for (const e of edges) {
-    const k = `${e.dir}:${e.predicate}`;
-    const list = groups.get(k);
-    if (list) list.push(e);
-    else groups.set(k, [e]);
-  }
-  for (const [k, list] of groups) {
-    const shown = list.slice(0, cap);
-    for (const e of shown) {
-      if (!g.nodes.has(e.other.id)) g.nodes.set(e.other.id, { ...e.other, hop });
-      const [s, t] = e.dir === 'out' ? [owner, e.other.id] : [e.other.id, owner];
-      const key = `${s}|${t}|${e.predicate}`;
-      if (!g.linkKeys.has(key)) {
-        g.linkKeys.add(key);
-        g.links.push({ source: s, target: t, predicate: e.predicate, hop });
+export function buildGraph(views: EntityView[], shown: Record<string, number> = {}, extra: Record<string, Fact[]> = {}): Graph {
+  const nodes = new Map<string, GNode>();
+  const links = new Map<string, GLink>();
+  const link = (a: string, b: string, fact: Fact | null) => {
+    const id = a < b ? `${a}|${b}` : `${b}|${a}`;
+    const cur = links.get(id);
+    if (!cur) links.set(id, { id, source: a, target: b, facts: fact ? [fact] : [] });
+    else if (fact && !cur.facts.some((f) => f.predicate === fact.predicate)) cur.facts.push(fact);
+  };
+  for (const [i, view] of views.entries()) {
+    if (i === 0) nodes.set(view.id, { id: view.id, entity: refOf(view), from: null });
+    if (!nodes.has(view.id)) continue;
+    const counts = edgeCounts(view);
+    const groups = new Map<string, { dir: Dir; predicate: string; edges: { other: EntityRef; fact: Fact }[] }>();
+    const add = (dir: Dir, other: EntityRef, fact: Fact) => {
+      if (other.id === view.id) return;
+      const key = `${view.id}|${dir}|${fact.predicate}`;
+      const g = groups.get(key) ?? { dir, predicate: fact.predicate, edges: [] };
+      if (!g.edges.some((e) => e.other.id === other.id)) g.edges.push({ other, fact });
+      groups.set(key, g);
+    };
+    for (const f of view.facts) if (f.object) add('out', f.object, f);
+    for (const f of view.incoming) add('in', f.subject, f);
+    for (const [key, facts] of Object.entries(extra)) {
+      if (!key.startsWith(`${view.id}|`)) continue;
+      const dir = key.slice(view.id.length + 1).split('|')[0] as Dir;
+      for (const f of facts) add(dir, dir === 'out' ? f.object! : f.subject, f);
+    }
+    for (const [key, { dir, predicate, edges }] of groups) {
+      const known = edges.filter((e) => nodes.has(e.other.id));
+      const fresh = edges.filter((e) => !nodes.has(e.other.id)).slice(0, shown[key] ?? FIRST);
+      for (const { other, fact } of [...known, ...fresh]) {
+        if (!nodes.has(other.id)) nodes.set(other.id, { id: other.id, entity: other, from: view.id });
+        link(view.id, other.id, fact);
+      }
+      const drawn = known.length + fresh.length;
+      const total = Math.max(edges.length, counts[dir][predicate] ?? 0);
+      if (total > drawn) {
+        const more = { key, owner: view.id, predicate, dir, kind: edges[0]!.other.kind, shown: drawn, total, capped: view.counts_capped?.includes(predicate) ?? false };
+        nodes.set(`more|${key}`, { id: `more|${key}`, entity: { id: `more|${key}`, kind: more.kind, name: null }, from: view.id, more });
+        link(view.id, `more|${key}`, null);
       }
     }
-    const rest = Math.max(list.length, totals?.get(k) ?? 0) - shown.length;
-    if (rest > 0) {
-      const id = `more:${owner}:${k}`;
-      const [dir, predicate] = k.split(':') as ['out' | 'in', string];
-      g.nodes.set(id, { id, kind: 'more', name: `+${rest} more`, hop, more: { count: rest, predicate, dir, owner } });
-      g.links.push({ source: dir === 'out' ? owner : id, target: dir === 'out' ? id : owner, predicate, hop });
-    }
   }
+  return { nodes: [...nodes.values()], links: [...links.values()] };
 }
 
-/** Builds the graph for `center`, optionally adding 2-hop neighbors from `second` views. */
-export function buildGraph(center: EntityView, second: EntityView[] = [], caps = { perGroup: PER_GROUP_CAP, hop2: HOP2_CAP }): Graph {
-  const g = { nodes: new Map<string, GNode>(), links: [] as GLink[], linkKeys: new Set<string>() };
-  const centerNode: GNode = { id: center.id, kind: center.kind, name: center.name, hop: 0 };
-  const avatar = center.facts.find((f) => f.predicate === 'avatar')?.value;
-  if (typeof avatar === 'string' && /^https?:\/\//i.test(avatar)) centerNode.avatar = avatar;
-  g.nodes.set(center.id, centerNode);
-  // Dedupe edges to the same neighbor+predicate+dir (several date ranges).
-  const seen = new Set<string>();
-  const first = edgesOf(center).filter((e) => {
-    const k = `${e.dir}|${e.predicate}|${e.other.id}`;
-    if (seen.has(k) || e.other.id === center.id) return false;
-    seen.add(k);
-    return true;
-  });
-  const counts = edgeCounts(center);
-  const totals = new Map<string, number>([
-    ...Object.entries(counts.out).map(([p, n]) => [`out:${p}`, n] as [string, number]),
-    ...Object.entries(counts.in).map(([p, n]) => [`in:${p}`, n] as [string, number]),
-  ]);
-  addCapped(g, center.id, first, 1, caps.perGroup, totals);
-
-  for (const v of second) {
-    if (!g.nodes.has(v.id)) continue;
-    const s2 = new Set<string>();
-    const edges = edgesOf(v).filter((e) => {
-      const k = `${e.dir}|${e.predicate}|${e.other.id}`;
-      if (s2.has(k)) return false;
-      s2.add(k);
-      return true;
-    });
-    // Links among already-present nodes always show; new nodes are capped per neighbor.
-    const known = edges.filter((e) => g.nodes.has(e.other.id));
-    const fresh = edges.filter((e) => !g.nodes.has(e.other.id)).slice(0, caps.hop2);
-    for (const e of known) {
-      const [s, t] = e.dir === 'out' ? [v.id, e.other.id] : [e.other.id, v.id];
-      const key = `${s}|${t}|${e.predicate}`;
-      if (!g.linkKeys.has(key) && s !== t) {
-        g.linkKeys.add(key);
-        g.links.push({ source: s, target: t, predicate: e.predicate, hop: 2 });
-      }
-    }
-    for (const e of fresh) {
-      g.nodes.set(e.other.id, { ...e.other, hop: 2 });
-      const [s, t] = e.dir === 'out' ? [v.id, e.other.id] : [e.other.id, v.id];
-      g.linkKeys.add(`${s}|${t}|${e.predicate}`);
-      g.links.push({ source: s, target: t, predicate: e.predicate, hop: 2 });
-    }
+/** Leaves out kinds of entry, and whatever only they led to. The centre always stays. */
+export function withoutKinds(graph: Graph, hidden: ReadonlySet<string>): Graph {
+  if (hidden.size === 0) return graph;
+  const kept = graph.nodes.filter((n) => n.from === null || !hidden.has(n.entity.kind));
+  const may = new Set(kept.map((n) => n.id));
+  const links = graph.links.filter((l) => may.has(l.source) && may.has(l.target));
+  const reached = new Set(kept.slice(0, 1).map((n) => n.id));
+  for (let size = 0; size !== reached.size; ) {
+    size = reached.size;
+    for (const l of links) if (reached.has(l.source) || reached.has(l.target)) reached.add(l.source).add(l.target);
   }
-  return { nodes: [...g.nodes.values()], links: g.links, degree: new Set(first.map((e) => e.other.id)).size };
+  return { nodes: kept.filter((n) => reached.has(n.id)), links: links.filter((l) => reached.has(l.source)) };
 }

@@ -1,0 +1,331 @@
+/* The graph of an entry. */
+
+.graph-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding-bottom: 0;
+}
+
+/* The picture lies on the frame itself, so the sheet ends under the tabs. */
+.sheet:has(.graph-page) {
+  background: none;
+}
+
+.graph-page .entry-head {
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+}
+
+.phone .graph-page .entry-head {
+  border-radius: 14px;
+}
+
+.phone .graph-page {
+  min-height: calc(100dvh - 52px);
+}
+
+.graph-page .entry-tabs {
+  margin-inline: calc(var(--gutter) * -1);
+  padding-inline: var(--gutter);
+  border-bottom: 0;
+}
+
+.graph-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 420px;
+  overflow: hidden;
+  color: var(--on-frame);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.graph-canvas:active {
+  cursor: grabbing;
+}
+
+.graph-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.graph-lines line {
+  stroke: rgb(255 255 255 / 0.28);
+  stroke-width: 1.25;
+  vector-effect: non-scaling-stroke;
+}
+
+.graph-lines line[data-near] {
+  stroke: #fff;
+}
+
+[data-dim] > .graph-lines line:not([data-near]) {
+  opacity: 0.4;
+}
+
+.graph-lines text {
+  fill: #fff;
+  stroke: var(--frame);
+  stroke-width: calc(4px * var(--inv));
+  paint-order: stroke;
+  stroke-linejoin: round;
+  font-size: calc(11px * var(--inv));
+}
+
+.graph-nodes {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+
+.graph-node {
+  position: absolute;
+  display: grid;
+  justify-items: center;
+  width: max-content;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  outline: 0;
+}
+
+.graph-node > .avatar,
+.node-more {
+  box-shadow: 0 0 0 3px var(--frame);
+  transition: box-shadow 0.15s;
+}
+
+.graph-node > .avatar {
+  background-color: var(--card);
+}
+
+.graph-node > .avatar[data-empty] {
+  background: color-mix(in srgb, var(--k, var(--k-other)) 15%, var(--card));
+}
+
+.graph-node:hover > .avatar,
+.graph-node:focus-visible > .avatar,
+.graph-node[data-selected] > .avatar {
+  box-shadow: 0 0 0 3px var(--frame), 0 0 0 5px #fff;
+}
+
+.graph-node[aria-busy] > * {
+  animation: graph-wait 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes graph-wait {
+  to {
+    opacity: 0.45;
+  }
+}
+
+.node-more {
+  display: grid;
+  place-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 14px;
+  background: color-mix(in srgb, #fff 18%, var(--frame));
+  color: #fff;
+  font-size: var(--t-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.graph-node[data-more]:hover > .node-more,
+.graph-node[data-more]:focus-visible > .node-more {
+  background: #fff;
+  color: var(--g);
+}
+
+.node-name {
+  position: absolute;
+  top: calc(100% + 6px);
+  width: max-content;
+  max-width: calc(160px * var(--inv));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(12px * var(--inv));
+  line-height: 1.4;
+  padding: 0 calc(4px * var(--inv));
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--frame) 72%, transparent);
+}
+
+.graph-node[data-main] > .node-name {
+  font-size: calc(13px * var(--inv));
+  font-weight: 600;
+}
+
+.graph-node:first-child > .node-name {
+  font-size: calc(15px * var(--inv));
+}
+
+[data-dim] .graph-node:not([data-near], [data-main]) {
+  opacity: 0.45;
+}
+
+[data-far] .graph-node:not([data-near], [data-main]) > .node-name {
+  display: none;
+}
+
+.graph-tools {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  display: flex;
+  gap: 2px;
+}
+
+.graph-kinds {
+  position: absolute;
+  top: 12px;
+  left: var(--gutter);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-left: -6px;
+}
+
+.graph-kinds button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--on-frame);
+  font-size: var(--t-sm);
+}
+
+.graph-kinds button:hover {
+  background: var(--frame-hover);
+}
+
+.graph-kinds button[aria-pressed='false'] {
+  color: var(--on-frame-3);
+  text-decoration: line-through;
+}
+
+.graph-kinds .count {
+  color: var(--on-frame-3);
+}
+
+.graph-panel {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 316px;
+  max-height: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  cursor: auto;
+  user-select: text;
+  animation: graph-in 0.2s var(--ease);
+}
+
+@keyframes graph-in {
+  from {
+    opacity: 0;
+    translate: 12px 0;
+  }
+}
+
+.graph-panel header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 10px 10px 16px;
+}
+
+.graph-panel header > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.graph-panel header .icon-btn {
+  align-self: flex-start;
+}
+
+.graph-panel h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.graph-panel h2 a:hover {
+  color: var(--accent);
+}
+
+.graph-panel header p {
+  font-size: var(--t-sm);
+}
+
+.graph-about {
+  overflow-y: auto;
+  padding: 0 16px;
+}
+
+.graph-about > p {
+  margin-bottom: 8px;
+  color: var(--ink-2);
+}
+
+.graph-panel footer {
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px 16px;
+}
+
+.phone .graph-canvas {
+  min-height: 460px;
+}
+
+.phone .graph-panel {
+  top: auto;
+  right: 8px;
+  bottom: 8px;
+  left: 8px;
+  width: auto;
+  max-height: 244px;
+  animation-name: graph-up;
+}
+
+@keyframes graph-up {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .graph-panel,
+  .graph-node[aria-busy] > * {
+    animation: none;
+  }
+}
+
+.graph-kinds .kind-glyph {
+  --k: currentColor;
+}

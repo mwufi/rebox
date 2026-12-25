@@ -1,10 +1,9 @@
 import { lazy, Suspense } from 'react';
 import { Route, Routes } from 'react-router-dom';
-import { Skel } from './components/bits';
 import { Layout } from './frame/Frame';
 import { HomePage } from './pages/Home';
 import { SearchPage } from './pages/Search';
-import { EntityPage } from './pages/Entity';
+import { EntityPage, EntrySkeleton } from './pages/Entity';
 import { QueryRedirect, TablePage } from './pages/Table';
 import { ReviewPage } from './pages/Review';
 import { ApiPage } from './pages/ApiDocs';
@@ -16,17 +15,6 @@ import { SettingsPage } from './pages/Settings';
 // d3-force is only needed on the graph page.
 const GraphPage = lazy(() => import('./pages/Graph'));
 
-function GraphFallback() {
-  return (
-    <div className="wrap graph-page">
-      <div className="graph-bar">
-        <Skel w={240} h={24} />
-      </div>
-      <div className="graph-canvas" aria-busy="true" />
-    </div>
-  );
-}
-
 export function AppRoutes() {
   return (
     <Routes>
@@ -37,7 +25,7 @@ export function AppRoutes() {
         <Route
           path="e/:id/graph"
           element={
-            <Suspense fallback={<GraphFallback />}>
+            <Suspense fallback={<EntrySkeleton />}>
               <GraphPage />
             </Suspense>
           }
