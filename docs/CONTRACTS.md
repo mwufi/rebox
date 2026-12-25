@@ -135,6 +135,18 @@ Query (AND of filters; v0):
 → `{"results": [{ "id", "kind", "name", "reasons": ["worked_at Stripe 2019–2021"] }], "next": cursor|null}`
 - `edge.to` optional (any object); `dir: "in"` matches edges pointing at the result entity; `during` = validity overlaps the range.
 - `attr` supports `eq`, `gte`, `lte`, `contains` (text, case-insensitive).
+- Result rows are EntityRefs, so they carry `avatar` when there is one.
+
+Columns and sorting (all optional), so one request fills a page of a table:
+```json
+{ "find": "company", "where": [],
+  "columns": [{ "predicate": "headcount" }, { "predicate": "worked_at", "dir": "in" }],
+  "sort": { "predicate": "headcount", "order": "desc" }, "count": true }
+```
+→ each row gains `"cells": { "headcount": {"items": [{"value": 120, "source": "yc"}]}, "in:worked_at": {"items": [{"entity": EntityRef, "value": {"title": "CEO"}, "from", "to", "source"}], "n": 40} }`, and the response `"count": 3271`
+- `columns`: at most 20. A column's key is the predicate, prefixed `in:` for `dir: "in"`. Cells hold folded values; empty cells are left out. An edge cell carries at most 3 items, current first, and `n` when there are more.
+- `sort`: by an attribute (numbers as numbers, text without case) or, for an edge predicate, by how many edges each entity has. Entities without a value come last in both orders. The default order is by id. A cursor belongs to the sort it came from.
+- `count`: how many entities match, counted up to 10,000.
 
 ## 7. Admin API v0 — `Authorization: Bearer $ADMIN_TOKEN`
 
