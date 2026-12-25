@@ -95,6 +95,8 @@ const ROUTES: Walk[] = [
   { route: 'POST /v0/admin/users/:id/sign-in-link', allowed: owners, path: '/v0/admin/users/NONE/sign-in-link' },
   { route: 'GET /v0/settings', allowed: owners },
   { route: 'PATCH /v0/settings', allowed: owners },
+  { route: 'GET /v0/admin/health', allowed: owners },
+  { route: 'POST /v0/admin/health/test', allowed: owners },
   { route: 'POST /v0/admin/template', allowed: owners },
   { route: 'DELETE /v0/admin/sample', allowed: owners },
   { route: 'GET /v0/admin/users', allowed: owners },
