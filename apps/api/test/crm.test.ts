@@ -72,7 +72,24 @@ describe('the space', () => {
   });
 });
 
+describe('names', () => {
+  it('are one line', async () => {
+    const f = await ok(t.post(`${T}/fields`, { kind: 'company', name: ` Two\nlines\u202f\u0007${tag} `, type: 'select', options: [{ label: 'A\r\nB' }] }, ana.auth), 201);
+    expect([f.name, f.options[0].label]).toEqual([`Two lines ${tag}`, 'A B']);
+    const p = await ok(t.post(`${T}/pipelines`, { name: `Pipe\t${tag}`, kind: 'company', stages: [{ name: 'To\u0000do' }] }, ana.auth), 201);
+    expect([p.name, p.stages[0].name]).toEqual([`Pipe ${tag}`, 'To do']);
+    expect((await t.patch(`${T}/fields/${f.id}`, { name: '\n\u0007' }, ana.auth)).status).toBe(400);
+    await ok(t.del(`${T}/pipelines/${p.id}`, ana.auth));
+    await ok(t.del(`${T}/fields/${f.id}`, ana.auth));
+  });
+});
+
 describe('entries', () => {
+  it('a character the database cannot keep is a 400', async () => {
+    const { id } = await ok(t.post(`${T}/entries`, company(`Nul ${tag}`), ana.auth), 201);
+    expect((await t.post(`${T}/notes`, { body: 'a\0b', entries: [id] }, ana.auth)).status).toBe(400);
+  });
+
   it('finds the public entity behind a domain instead of making another', async () => {
     const id = uid('company');
     await t.write('public/test', [nameClaim(id, 'Stripe Test'), { subject: ref(id), predicate: 'domain', value: `stripe${tag}.com`, source_ref: 'd' }]);

@@ -12,7 +12,7 @@ import { authenticate, unauthorized, type Principal } from './auth.js';
 import type { Config } from './config.js';
 import { crmRoutes } from './crm/routes.js';
 import type { Db } from './db.js';
-import { ApiError, notFound } from './errors.js';
+import { ApiError, badRequest, notFound } from './errors.js';
 import { createLimiter } from './limits.js';
 import { accountRoutes } from './routes/accounts.js';
 import { adminRoutes } from './routes/admin.js';
@@ -176,11 +176,13 @@ export function createApp(given: Deps) {
   });
   app.onError((err, c) => {
     if (err instanceof ApiError) return c.json(err.body(), err.status);
-    const e = err as { status?: number; message?: string };
+    const e = err as { status?: number; message?: string; code?: string };
     // Hono's own HTTPExceptions (e.g. body-limit 413).
     if (typeof e.status === 'number' && e.status >= 400 && e.status < 500) {
       return c.json({ error: 'http', message: e.message ?? 'bad request' }, e.status as 413);
     }
+    // Postgres keeps no NUL character in text or jsonb.
+    if (e.code === '22021' || e.code === '22P05') return c.json(badRequest('text has a character that cannot be stored').body(), 400);
     log({ at: new Date().toISOString(), level: 'error', req_id: c.get('requestId'), error: String(err), stack: (err as Error).stack });
     return c.json({ error: 'internal', message: 'internal error', request_id: c.get('requestId') }, 500);
   });

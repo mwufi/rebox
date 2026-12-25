@@ -2,6 +2,7 @@
 import type { Tx } from '../db.js';
 import { badRequest } from '../errors.js';
 import type { Space } from './access.js';
+import { oneLine } from './util.js';
 
 export const FIELD_TYPES = ['text', 'number', 'currency', 'date', 'checkbox', 'select', 'multi_select', 'member', 'entry', 'url'] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
@@ -83,12 +84,12 @@ export interface ParseContext {
   addOption?: (field: Field, label: string) => string;
 }
 
-const findOption = (f: Field, v: string) => f.options.find((o) => o.id === v) ?? f.options.find((o) => o.label.toLowerCase() === v.trim().toLowerCase());
+const findOption = (f: Field, v: string) => f.options.find((o) => o.id === v) ?? f.options.find((o) => o.label.toLowerCase() === oneLine(v).toLowerCase());
 
 /** A value for `field` from JSON or text; null means "clear it". */
 export function parseValue(field: Field, raw: unknown, ctx: ParseContext = {}): Parsed<unknown> {
   if (raw === null || raw === undefined || raw === '') return ok(null);
-  if (typeof raw === 'string' && raw.trim() === '') return ok(null);
+  if (typeof raw === 'string' && oneLine(raw) === '') return ok(null);
   switch (field.type) {
     case 'number':
     case 'currency': {
@@ -108,17 +109,17 @@ export function parseValue(field: Field, raw: unknown, ctx: ParseContext = {}): 
       if (typeof raw !== 'string') return bad(`${field.name}: must be one option`);
       const o = findOption(field, raw);
       if (o) return ok(o.id);
-      return ctx.addOption ? ok(ctx.addOption(field, raw.trim())) : bad(`${field.name}: ${show(raw)} is not an option`);
+      return ctx.addOption ? ok(ctx.addOption(field, oneLine(raw))) : bad(`${field.name}: ${show(raw)} is not an option`);
     }
     case 'multi_select': {
       const parts = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[;,|]/) : [];
       const ids: string[] = [];
       for (const part of parts) {
         if (typeof part !== 'string') return bad(`${field.name}: must be a list of options`);
-        if (!part.trim()) continue;
+        if (!oneLine(part)) continue;
         const o = findOption(field, part);
         if (o) ids.push(o.id);
-        else if (ctx.addOption) ids.push(ctx.addOption(field, part.trim()));
+        else if (ctx.addOption) ids.push(ctx.addOption(field, oneLine(part)));
         else return bad(`${field.name}: ${show(part)} is not an option`);
       }
       return ok(ids.length ? [...new Set(ids)] : null);
