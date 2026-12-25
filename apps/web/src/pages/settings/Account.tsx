@@ -10,7 +10,7 @@ import { CopyLink } from './CopyLink';
 
 export function AccountSettings() {
   const client = useApi();
-  const { card, server, signIn, signOut, refresh } = useSession();
+  const { card, server, signIn, refresh } = useSession();
   const { data: me, error, setData, reload } = useLoad((c, signal) => c.me({ signal }));
   const [name, setName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -52,14 +52,15 @@ export function AccountSettings() {
   };
   const others = () =>
     attempt(async () => {
-      const { token } = await client.signOut('others');
+      const { token } = await client.signOutOthers();
       if (token) return signIn(token);
       await reload();
       toast('Signed out everywhere else');
     });
-  const everywhere = () => attempt(() => client.signOut('everywhere').then(signOut));
   const makeLink = () => attempt(async () => setLink((await client.ownSignInLink()).link));
   const providers = card?.sign_in ?? [];
+  const canLink = me.sign_ins.length === 0;
+  const canSignOut = me.sessions > 1 || me.entries.length > 0;
   return (
     <div className="settings-body">
       <form className="settings-line" onSubmit={save}>
@@ -96,22 +97,23 @@ export function AccountSettings() {
           </ul>
         </section>
       )}
-      <section>
-        <h2>Signed in on {plural(Math.max(1, me.sessions), 'device')}</h2>
-        <div className="settings-actions">
-          {me.sign_ins.length === 0 && (
-            <Button disabled={busy} onClick={() => void makeLink()}>
-              Sign in on another device
-            </Button>
-          )}
-          <Button disabled={busy} onClick={() => void others()}>
-            Sign out other devices
-          </Button>
-          <Button disabled={busy} onClick={() => void everywhere()}>
-            Sign out everywhere
-          </Button>
-        </div>
-      </section>
+      {(canLink || canSignOut) && (
+        <section>
+          <h2>Signed in on {plural(Math.max(1, me.sessions), 'device')}</h2>
+          <div className="settings-actions">
+            {canLink && (
+              <Button disabled={busy} onClick={() => void makeLink()}>
+                Sign in on another device
+              </Button>
+            )}
+            {canSignOut && (
+              <Button disabled={busy} onClick={() => void others()}>
+                Sign out other devices
+              </Button>
+            )}
+          </div>
+        </section>
+      )}
       {me.entries.length > 0 && (
         <section>
           <h2>Access made by someone else</h2>
