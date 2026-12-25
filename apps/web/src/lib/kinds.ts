@@ -1,6 +1,7 @@
 /**
  * How a kind looks. The five built-in kinds have their own colour and glyph; a server's own kinds
- * (author, book, ...) each borrow the look of a built-in kind that server does not use.
+ * (author, book, ...) each borrow the look of a built-in kind that server does not use. `kinds` is in the
+ * order they were added, and a kind only ever yields to a built-in one, so adding a kind leaves the others be.
  */
 export const BUILT_IN = ['person', 'company', 'launch', 'event', 'place'] as const;
 /** Kinds people keep for themselves: every graph has them, and none of them is an entry. */
@@ -10,12 +11,15 @@ export type Look = (typeof BUILT_IN)[number] | 'other';
 const isBuiltIn = (k: string): k is (typeof BUILT_IN)[number] => (BUILT_IN as readonly string[]).includes(k);
 
 export function kindLooks(kinds: readonly string[]): Map<string, Look> {
-  const free = BUILT_IN.filter((b) => !kinds.includes(b));
+  const taken = new Set<Look>(kinds.filter(isBuiltIn));
   const looks = new Map<string, Look>();
   let next = 0;
   for (const k of kinds) {
     if (isBuiltIn(k)) looks.set(k, k);
-    else if (!OWN_KINDS.has(k) && /^[a-z]+$/.test(k)) looks.set(k, free[next++] ?? 'other');
+    if (isBuiltIn(k) || OWN_KINDS.has(k) || !/^[a-z]+$/.test(k)) continue;
+    const look = [BUILT_IN[next++], ...[...BUILT_IN].reverse()].find((b) => b && !taken.has(b)) ?? 'other';
+    looks.set(k, look);
+    taken.add(look);
   }
   return looks;
 }

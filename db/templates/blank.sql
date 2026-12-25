@@ -6,4 +6,4 @@ insert into predicate (id, subject_kinds, object_kind, cardinality, meta) values
   ('website',     '{topic}', null, 'many', '{"label":"Website","value_type":"url","identity":true,"normalize":"url"}'),
   ('related_to',  '{topic}', '*',  'many', '{"label":"Related to","filterable":true}')
 on conflict (id) do update set
-  subject_kinds = array(select distinct unnest(predicate.subject_kinds || excluded.subject_kinds) order by 1);
+  subject_kinds = predicate.subject_kinds || array(select k from unnest(excluded.subject_kinds) k where k <> all(predicate.subject_kinds));

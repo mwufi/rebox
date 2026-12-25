@@ -34,7 +34,7 @@ export interface Predicate {
 
 export interface Vocab {
   predicates: ReadonlyMap<string, Predicate>;
-  /** Every entity kind the vocabulary mentions. */
+  /** Every entity kind the vocabulary mentions, in the order they were added. */
   kinds: ReadonlySet<string>;
   /** What a kind is called where that is not its id. */
   names: ReadonlyMap<string, KindName>;
@@ -61,7 +61,7 @@ export function createVocabCache(db: Db): VocabCache {
       await tx<{ id: string; one: string; many: string; hidden: boolean }[]>`select id, one, many, hidden from kind order by id`,
     ] as const);
     const predicates = new Map<string, Predicate>();
-    const kinds = new Set<string>();
+    const kinds = new Set<string>(rows.find((r) => r.id === 'name')?.subject_kinds);
     for (const r of rows) {
       const p: Predicate = { ...r, meta: r.meta ?? {} };
       if (LIST_PREDICATES.includes(p.id) && !p.subject_kinds.includes('list')) p.subject_kinds = [...p.subject_kinds, 'list'];
