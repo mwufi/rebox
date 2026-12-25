@@ -241,6 +241,7 @@ Every decision writes `resolution_log`. Batch-local cache so one batch resolves 
 | `REBOX_MOVED_TO` | api | set at an address the server has left: the address it lives at now, shown as `moved_to` on the card so explorers follow it (§15) |
 | `REBOX_SETUP_TOKEN` | api | 32 or more characters; makes the first owner (§18) |
 | `REBOX_SESSION_DAYS` | api | `30` (how long a browser stays signed in, §18) |
+| `REBOX_LOG_DAYS` | api | `400` (how long the security log keeps an event, §53) |
 | `REBOX_ALERT_URL`, `REBOX_BACKUP_MAX_AGE_HOURS` | api | unset (§51) |
 | `REBOX_TRUST_PROXY`, `REBOX_RATE_LIMITS` | api | `false`, on in production (§52) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `COSIGN_CLIENT_ID` | api (optional) | offer sign-in with that provider (§18, docs/SIGN_IN.md) |
