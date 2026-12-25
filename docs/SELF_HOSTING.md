@@ -68,7 +68,7 @@ Run these in the `rebox` folder.
 | --- | --- |
 | `./rebox status` | version, health, last backup, disk space and anything that is wrong |
 | `./rebox setup-link` | prints the setup link again, until someone has used it |
-| `./rebox sign-in-link <account id>` | a one-time sign-in link for someone who is locked out |
+| `./rebox sign-in-link <account id>` | a one-time sign-in link for someone who is locked out; without an id it lists the accounts |
 | `./rebox set KEY=value` | changes a setting and restarts |
 | `./rebox logs` | follows the logs |
 | `./rebox stop` / `./rebox up` | stops and starts; the data stays |

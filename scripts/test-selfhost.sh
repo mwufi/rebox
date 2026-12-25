@@ -73,6 +73,7 @@ install() {
   has "the setup link makes the owner" " 200 201 " " $(status "${setup[@]}" "{\"token\":\"$(secret REBOX_SETUP_TOKEN)\",\"name\":\"Ada\"}") "
   same "the link works once" 409 "$(status "${setup[@]}" "{\"token\":\"$(secret REBOX_SETUP_TOKEN)\",\"name\":\"Mallory\"}")"
   owner="$(call GET /v0/admin/users "$admin" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=JSON.parse(s);console.log((v.users??v).find(u=>u.role==="owner").id)})')"
+  has "sign-in-link lists the accounts" "$("$home/rebox" sign-in-link)" "$owner  owner  Ada"
   has "sign-in-link lets a locked-out owner back in" "$("$home/rebox" sign-in-link "$owner")" "  http://localhost:$port/"
   has "setup-link has nothing more to give" "$("$home/rebox" setup-link)" "already has an owner"
   same "a new graph asks for a template" true "$(card needs_template)"
