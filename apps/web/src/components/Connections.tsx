@@ -8,6 +8,7 @@ import { edgeProps, factWhen, shortDate } from '../lib/format';
 import { useApi } from '../lib/hooks';
 import { encodeRow } from '../lib/queryState';
 import { Button, EntityChip, IconButton } from '../ui';
+import { AddButton, EditButton } from './Editing';
 import { SourceButton } from './Source';
 
 const PREVIEW = 8;
@@ -24,12 +25,13 @@ const whenText = (f: Fact) => {
   return `${LASTING.has(f.predicate) ? 'Since ' : ''}${shortDate(f.valid_from)}`;
 };
 
-function Row({ entity, note, when, source }: { entity: EntityRef; note?: string; when?: string; source: ReactNode }) {
+function Row({ entity, note, when, edit, source }: { entity: EntityRef; note?: string; when?: string; edit: ReactNode; source: ReactNode }) {
   return (
     <li>
       <EntityChip entity={entity} size={28} />
       {note && <span className="link-note">{note}</span>}
       {when && <span className="link-when">{when}</span>}
+      {edit}
       {source}
     </li>
   );
@@ -48,7 +50,7 @@ export function TiedList({ group }: { group: TieGroup }) {
           const [first, ...rest] = tie.facts;
           const dated = tie.facts.find((f) => whenText(f.fact));
           return (
-            <Row key={tie.entity.id} entity={tie.entity} note={tieText(tie)} when={dated && whenText(dated.fact)} source={<SourceButton {...first!} label={rest.length ? first!.label : undefined} also={rest} />} />
+            <Row key={tie.entity.id} entity={tie.entity} note={tieText(tie)} when={dated && whenText(dated.fact)} edit={!rest.length && <EditButton fact={first!.fact} />} source={<SourceButton {...first!} label={rest.length ? first!.label : undefined} also={rest} />} />
           );
         })}
       </ul>
@@ -56,7 +58,7 @@ export function TiedList({ group }: { group: TieGroup }) {
   );
 }
 
-export function EdgeGroup({ group, side, entityId, preds }: { group: FactGroup; side: 'object' | 'subject'; entityId: string; preds?: PredicateIndex }) {
+export function EdgeGroup({ group, side, entityId, entity, preds }: { group: FactGroup; side: 'object' | 'subject'; entityId: string; entity?: EntityRef; preds?: PredicateIndex }) {
   const client = useApi();
   const navigate = useNavigate();
   const [all, setAll] = useState(false);
@@ -67,7 +69,7 @@ export function EdgeGroup({ group, side, entityId, preds }: { group: FactGroup; 
     setAll(false);
     setMore({ facts: [], next: null, started: false });
     setError(null);
-  }, [entityId, group.predicate]);
+  }, [entityId, group.predicate, group.facts[0]]);
 
   const otherOf = (f: Fact) => (side === 'object' ? f.object! : f.subject);
   const loaded = (() => {
@@ -116,12 +118,13 @@ export function EdgeGroup({ group, side, entityId, preds }: { group: FactGroup; 
             {plus}
           </span>
         )}
+        {side === 'object' && entity && <AddButton entity={entity} predicate={group.predicate} />}
         {table && <IconButton size="sm" label="Open as a table" icon={<Table2 size={15} />} onClick={() => navigate(table)} />}
       </div>
       <ul className="links">
         {facts.map((f) => {
           const other = otherOf(f);
-          return <Row key={`${other.id}|${f.layer}|${f.valid_from}`} entity={other} note={edgeProps(f.value)} when={whenText(f)} source={<SourceButton fact={f} />} />;
+          return <Row key={`${other.id}|${f.layer}|${f.valid_from}`} entity={other} note={edgeProps(f.value)} when={whenText(f)} edit={<EditButton fact={f} />} source={<SourceButton fact={f} />} />;
         })}
       </ul>
       {error && <p className="empty">Could not load more: {error}</p>}
