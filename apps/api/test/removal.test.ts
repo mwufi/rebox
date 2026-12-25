@@ -115,6 +115,11 @@ describe('taking an entry down', () => {
     const k = await known();
     await t.post(`/v0/entities/${k.person}/remove`, { reason: 'x' }, auth.owner);
     const add = { new: { p: { kind: 'person' } }, changes: [{ op: 'set', subject: { new: 'p' }, predicate: 'name', value: k.secret }] };
+    const asked = await t.post('/v0/edits', add, auth.editor);
+    expect([asked.status, asked.body.error]).toEqual([409, 'taken_down']);
+    // A member learns nothing.
+    expect((await t.post('/v0/edits', { ...add, note: 'met them' }, auth.member)).status).toBe(202);
+    expect((await t.post('/v0/edits', { ...add, taken_down: true }, auth.editor)).body.published).toBe(true);
     expect((await t.post('/v0/edits', add, auth.editor)).body.published).toBe(true);
     expect((await t.write('public/test', [nameClaim(uid('company'), k.secret)])).body).toEqual({ written: 1, minted: 1 });
   });

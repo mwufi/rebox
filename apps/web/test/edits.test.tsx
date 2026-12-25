@@ -142,6 +142,20 @@ it('NewEntry says so when the entry is already here', async () => {
   expect((await screen.findByRole('alert')).textContent).toBe('That is already here: Quillwork');
 });
 
+it('asks before adding somebody with the name of one that was taken down', async () => {
+  const { posts } = show(PUBLISHER, <NewEntry kind="company" open onClose={() => {}} />, {
+    'POST /v0/edits': (body) =>
+      (body as { taken_down?: boolean }).taken_down
+        ? { published: true, entities: { it: 'rbx:company:quillwork' }, action: 'a' }
+        : new Response(JSON.stringify({ error: 'taken_down', message: 'Quillwork: an entry with this name was removed for good. Add it only if you know this is not the same one' }), { status: 409 }),
+  });
+  await userEvent.type(await screen.findByLabelText('Name'), 'Quillwork');
+  await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('press the button again');
+  await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+  await waitFor(() => expect(posts().map((b: any) => b.taken_down)).toEqual([undefined, true]));
+});
+
 describe('History', () => {
   const edit = (id: string, by: string, undone = false): HistoryEvent => ({
     type: 'edit',

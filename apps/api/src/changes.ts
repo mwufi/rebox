@@ -9,6 +9,7 @@ import { ApiError, validation, type ErrorDetail } from './errors.js';
 import { foldFacts } from './fold.js';
 import { isShared } from './keys.js';
 import { isNormalizerName, normalizers } from './normalize.js';
+import { namesakes } from './removal.js';
 import { isEdge, type Predicate, type Vocab } from './vocab.js';
 import type { PeopleActor, Writer } from './writer.js';
 
@@ -41,6 +42,8 @@ export const changesBody = z
     changes: z.array(change).min(1).max(50),
     note: noteText.nullish(),
     source: httpUrl.nullish(),
+    /** The person knows that a new thing has the name of one that was taken down. */
+    taken_down: z.boolean().optional(),
   })
   .strict();
 
@@ -214,6 +217,17 @@ export const alreadyHere = (found: ReadonlyMap<string, EntityRef>) => {
   const names = [...found.values()].map((r) => r.name ?? r.id).join(', ');
   return new ApiError(409, 'exists', `already on this graph: ${names}`, undefined, { entities: Object.fromEntries(found) });
 };
+
+/** The names of new things that something taken down had too. */
+export async function takenDownNames(tx: Tx, body: Changes, vocab: Vocab): Promise<string[]> {
+  const added = Object.entries(body.new).map(([key, { kind }]) => ({
+    kind,
+    name: String(body.changes.find((c) => c.op === 'set' && c.predicate === 'name' && 'new' in c.subject && c.subject.new === key)!.value),
+    keys: [...identityOf(body, key, vocab)].flatMap(([predicate, values]) => values.map((value) => ({ predicate, value }))),
+  }));
+  const same = await namesakes(tx, added);
+  return added.flatMap((a, i) => (same[i] ? [a.name] : []));
+}
 
 interface Current {
   value: unknown;
