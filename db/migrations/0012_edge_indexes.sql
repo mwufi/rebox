@@ -1,0 +1,16 @@
+-- Edge pages for entries with very many links (CONTRACTS §2a). The other side joins the two edge
+-- indexes, so a page of a hub's edges is read in order and stops when it is full, and layer_id
+-- comes along, so row security and counts are answered from the index alone.
+create index claim_out_idx on claim (subject, predicate, object_id) include (layer_id);
+create index claim_in_idx  on claim (object_id, predicate, subject) include (layer_id) where object_id is not null;
+drop index claim_subject_idx;
+drop index claim_object_idx;
+
+-- "Everybody with an edge of this kind" (a query with no target, a sort by edge count).
+create index claim_edge_predicate_idx on claim (predicate) where object_id is not null;
+
+-- Work out the viewer's layers once per statement instead of once per row.
+alter policy claim_read  on claim        using (layer_id   = any ((select rebox_visible())::text[]));
+alter policy entity_read on entity       using (home_layer = any ((select rebox_visible())::text[]));
+alter policy entity_merge_read on entity_merge
+  using (member_layer = any ((select rebox_visible())::text[]) and root_layer = any ((select rebox_visible())::text[]));

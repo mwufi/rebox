@@ -1,13 +1,13 @@
 /**
  * S13: the paged fold paths (foldEdgePage, foldEdgeGroups, and the entity view built on them) must
  * return exactly the rows the full fold (foldFacts) returns for the same keys: same winners, same
- * support, same order. Fixtures cover every rule the fold has: layer scope, worker trust, newest
+ * support, in listing order. Fixtures cover every rule the fold has: layer scope, worker trust, newest
  * write, root-over-merged, highest id, retracted winners and losers, merges on both sides, an
  * invisible other side, and duplicate (layer, source_ref) rows.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Tx } from '../src/db.js';
-import { foldEdgeGroups, foldEdgePage, foldFacts, type Dir, type FoldedRow } from '../src/fold.js';
+import { foldEdgeGroups, foldEdgePage, foldFacts, type Dir, type FoldedRow, type PagedRow } from '../src/fold.js';
 import { toFacts, VIEW_EDGES_PER_PREDICATE } from '../src/views.js';
 import { setupApp, uid } from './helpers.js';
 
@@ -132,20 +132,31 @@ async function asViewer<T>(v: Viewer, fn: (tx: Tx) => Promise<T>): Promise<T> {
 
 /** Pages through foldEdgePage with a small limit, following the cursor. */
 async function allPages(tx: Tx, root: string, dir: Dir, predicates: string[] | undefined, limit: number) {
-  const rows: FoldedRow[] = [];
+  const rows: PagedRow[] = [];
   let after: { predicate: string; other: string } | null = null;
   for (let i = 0; i < 50; i++) {
     const page = await foldEdgePage(tx, { root, dir, predicates, after, limit });
     rows.push(...page);
     if (page.length < limit) return rows;
     const last = page[page.length - 1]!;
-    after = { predicate: last.predicate, other: last.other! };
+    after = { predicate: last.predicate, other: last.pos };
   }
   throw new Error('too many pages');
 }
 
-const byPredicate = (rows: FoldedRow[]) => {
-  const m = new Map<string, FoldedRow[]>();
+/** The full fold's rows as the paged paths list them: by predicate, then the smallest raw other id behind the row. */
+async function listed(tx: Tx, rows: FoldedRow[], root: string, dir: Dir): Promise<PagedRow[]> {
+  const [anchor, other] = dir === 'out' ? [tx`c.subject`, tx`c.object_id`] : [tx`c.object_id`, tx`c.subject`];
+  const order = await tx<{ predicate: string; other: string; pos: string }[]>`
+    select c.predicate, coalesce(m.root, ${other}) as other, min(${other}) as pos
+    from claim c left join entity_merge m on m.member = ${other}
+    where c.object_id is not null and (${anchor} = ${root} or ${anchor} in (select member from entity_merge where root = ${root}))
+    group by 1, 2 order by 1, 3`;
+  return order.flatMap(({ predicate, other: o, pos }) => rows.filter((r) => r.predicate === predicate && r.other === o).map((r) => ({ ...r, pos })));
+}
+
+const byPredicate = (rows: PagedRow[]) => {
+  const m = new Map<string, PagedRow[]>();
   for (const r of rows) m.set(r.predicate, [...(m.get(r.predicate) ?? []), r]);
   return m;
 };
@@ -160,7 +171,7 @@ describe('paged fold = full fold for the rows returned', () => {
     ] as const) {
       it(`${label} as ${v.name}`, async () => {
         await asViewer(v, async (tx) => {
-          const ref = await foldFacts(tx, { roots: [root()], dir, edgesOnly: true });
+          const ref = await listed(tx, await foldFacts(tx, { roots: [root()], dir, edgesOnly: true }), root(), dir);
           expect(ref.length).toBeGreaterThan(0);
           // Every page size, all predicates and one predicate at a time.
           for (const limit of [1, 2, 3, 100]) expect(await allPages(tx, root(), dir, undefined, limit)).toEqual(ref);
@@ -170,6 +181,7 @@ describe('paged fold = full fold for the rows returned', () => {
             const g = await foldEdgeGroups(tx, { root: root(), dir, perPredicate: per });
             const want = [...byPredicate(ref)].flatMap(([, rows]) => rows.slice(0, per));
             expect(g.rows).toEqual(want);
+            expect(g.capped).toEqual([]);
             expect(g.counts).toEqual(Object.fromEntries([...byPredicate(ref)].map(([p, rows]) => [p, rows.length])));
           }
         });
@@ -214,7 +226,7 @@ describe('entity view (S13)', () => {
       const visible = [...(await publicLayers()), ...extra];
       const old = await t.db.withView({ visible, writable: [] }, async (tx) => {
         const out = await foldFacts(tx, { roots: [ids.person], dir: 'out' });
-        const inc = await foldFacts(tx, { roots: [ids.person], dir: 'in', page: { after: null, limit: 500 } });
+        const inc = await foldFacts(tx, { roots: [ids.person], dir: 'in' });
         return { facts: await toFacts(tx, out, 'out'), incoming: await toFacts(tx, inc, 'in') };
       });
       expect(v.facts).toEqual(old.facts);
@@ -253,6 +265,42 @@ describe('entity view (S13)', () => {
     const p2 = (await t.get(`/v0/entities/${big}/edges?dir=in&predicate=worked_at&limit=50&cursor=${p1.next}`)).body;
     expect(p2.edges.map((f: any) => f.subject.id)).toEqual([...people].sort().slice(VIEW_EDGES_PER_PREDICATE));
     expect(p2.next).toBeNull();
+  });
+
+  it('lists an edge once, at the first raw id, when merged-away ids carry it', async () => {
+    const co = uid('company', 'mergedothers');
+    const [a, b, c, d, root] = ['a', 'b', 'c', 'd', 'zroot'].map((x) => uid('person', `mo${x}`)) as [string, string, string, string, string];
+    await t.owner`insert into entity (id, kind, home_layer) values (${co}, 'company', ${PUB})`;
+    for (const id of [a, b, c, d, root]) await t.owner`insert into entity (id, kind, home_layer) values (${id}, 'person', ${PUB})`;
+    for (const id of [a, b, c, d]) await claim(PUB, id, 'worked_at', co);
+    await t.owner`update entity set merged_into = ${root} where id in (${b}, ${d})`;
+    const seen: string[] = [];
+    let cursor = '';
+    do {
+      const r = (await t.get(`/v0/entities/${co}/edges?dir=in&limit=1${cursor && `&cursor=${cursor}`}`)).body;
+      seen.push(...r.edges.map((e: any) => e.subject.id));
+      cursor = r.next;
+    } while (cursor);
+    expect(seen).toEqual([a, root, c]);
+    expect((await t.get(`/v0/entities/${co}`)).body.incoming_counts).toEqual({ worked_at: 3 });
+  });
+
+  it('crosses a long stretch of retracted edges, and stops counting at the cap', async () => {
+    const co = uid('company', 'cap');
+    const p = `rbx:person:cap${process.pid}-`;
+    await t.owner`insert into entity (id, kind, home_layer) values (${co}, 'company', ${PUB})`;
+    await t.owner`insert into entity (id, kind, home_layer) select ${p} || lpad(i::text, 6, '0'), 'person', ${PUB} from generate_series(1, 10302) i`;
+    await t.owner`insert into claim (layer_id, subject, predicate, object_id, source_ref, retract)
+                  select ${PUB}, ${p} || lpad(i::text, 6, '0'), 'worked_at', ${co}, 'cap' || i, i <= 300 from generate_series(1, 10302) i`;
+    const v = (await t.get(`/v0/entities/${co}`)).body;
+    expect(v.incoming).toHaveLength(VIEW_EDGES_PER_PREDICATE);
+    expect(v.incoming[0].subject.id).toBe(`${p}000301`);
+    expect(v.incoming_counts).toEqual({ worked_at: 10_000 });
+    expect(v.counts_capped).toEqual({ facts: [], incoming: ['worked_at'] });
+    await t.owner`delete from claim where object_id = ${co} and subject > ${`${p}009999`}`;
+    const small = (await t.get(`/v0/entities/${co}`)).body;
+    expect(small.incoming_counts).toEqual({ worked_at: 9699 });
+    expect(small.counts_capped.incoming).toEqual([]);
   });
 
   it('a merged id redirects with the counts on the target view', async () => {

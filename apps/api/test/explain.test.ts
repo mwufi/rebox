@@ -165,32 +165,32 @@ describe('S13 hub plans under RLS (rebox_app)', () => {
     return plans;
   }
 
-  /** Total rows the fold read from claim by primary key (the claims behind the picked keys). */
-  const pkeyReads = (plan: string) =>
-    [...plan.matchAll(/Index Scan using claim_pkey on claim c .*?rows=(\d+) loops=(\d+)/g)].reduce(
-      (n, m) => n + Number(m[1]) * Number(m[2]),
-      0,
-    );
+  /** Rows read from claim by the whole plan. */
+  const claimReads = (plan: string) =>
+    [...plan.matchAll(/Scan using \w+ on claim \w+ .*?rows=(\d+) loops=(\d+)/g)].reduce((n, m) => n + Number(m[1]) * Number(m[2]), 0);
 
-  it('an edges page folds only the page, not the hub', async () => {
-    const plans = await genericPlans(`/v0/entities/${encodeURIComponent(HUB)}/edges?dir=in&limit=5`, 'picked');
-    expect(plans).toHaveLength(1);
-    const plan = plans[0]!;
-    expect(plan).toMatch(/(Index|Bitmap Index) Scan (using|on) claim_object_idx/); // one pass over the hub's keys
-    expect(plan).not.toMatch(/Seq Scan on entity\b/); // visibility is probed per key, never by reading every entity
-    expect(pkeyReads(plan)).toBe(6); // limit + 1 keys, one claim each
-    // Visibility is probed key by key and stops with the page.
-    const probes = [...plan.matchAll(/Index Scan using entity_pkey on entity e(?:_\d+)? .*?loops=(\d+)/g)].map((m) => Number(m[1]));
+  it('an edges page reads and folds only the page, not the hub', async () => {
+    const path = `/v0/entities/${encodeURIComponent(HUB)}/edges?dir=in&limit=5`;
+    const [keys] = await genericPlans(path, 'with scan as');
+    const [fold] = await genericPlans(path, 'with cand as');
+    expect(keys).toMatch(/Index Only Scan using claim_in_idx/);
+    for (const plan of [keys!, fold!]) {
+      expect(plan).not.toMatch(/Seq Scan on (entity|claim)\b/);
+      expect(claimReads(plan)).toBe(6); // limit + 1
+    }
+    // Visibility is probed key by key.
+    const probes = [...fold!.matchAll(/Index Scan using entity_pkey on entity \w+ .*?loops=(\d+)/g)].map((m) => Number(m[1]));
     expect(probes.length).toBeGreaterThan(0);
     for (const loops of probes) expect(loops).toBeLessThanOrEqual(6);
   });
 
   it('the entity view folds at most 12 keys per predicate and counts the rest', async () => {
-    const plans = await genericPlans(`/v0/entities/${encodeURIComponent(HUB)}`, 'numbered');
-    const incoming = plans.find((p) => /claim_object_idx/.test(p))!;
-    expect(incoming, plans.join('\n----\n')).toBeTruthy();
-    expect(pkeyReads(incoming)).toBe(12);
-    expect(incoming).not.toMatch(/Seq Scan on entity\b/);
+    const plans = await genericPlans(`/v0/entities/${encodeURIComponent(HUB)}`, 'k(predicate, other)');
+    expect(plans.length).toBeGreaterThan(0);
+    for (const plan of plans) {
+      expect(claimReads(plan)).toBeLessThanOrEqual(12);
+      expect(plan).not.toMatch(/Seq Scan on (entity|claim)\b/);
+    }
     const body = (await (await app.request(`/v0/entities/${encodeURIComponent(HUB)}`)).json()) as {
       incoming: unknown[];
       incoming_counts: Record<string, number>;

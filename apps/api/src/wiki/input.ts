@@ -7,7 +7,7 @@
  */
 import type { Tx } from '../db.js';
 import type { EntityRef } from '../entities.js';
-import { foldFacts } from '../fold.js';
+import { foldEdgePage, foldFacts } from '../fold.js';
 import { buildTimeline, type TimelineEvent } from '../timeline.js';
 import { toFacts, type Fact } from '../views.js';
 import type { Vocab } from '../vocab.js';
@@ -94,7 +94,7 @@ export async function gatherWikiInput(tx: Tx, entity: EntityRef, vocab: Vocab): 
   const id = entity.id;
   const [outRows, inRows, timeline] = await Promise.all([
     foldFacts(tx, { roots: [id], dir: 'out' }),
-    foldFacts(tx, { roots: [id], dir: 'in', page: { after: null, limit: MAX_INCOMING } }),
+    foldEdgePage(tx, { root: id, dir: 'in', after: null, limit: MAX_INCOMING }),
     buildTimeline(tx, id, entity.kind, vocab),
   ]);
   const [facts, incoming] = await Promise.all([toFacts(tx, outRows, 'out'), toFacts(tx, inRows, 'in')]);
