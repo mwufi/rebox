@@ -125,6 +125,16 @@ One file holds everything: facts, accounts, personal lists, settings, the server
 rsync -a you@your-server:rebox/backups/ ~/rebox-backups/
 ```
 
+### Encrypt them
+
+```bash
+./rebox backup-key
+```
+
+From then on every backup is encrypted (AES-256, with GnuPG), and the command prints the key. Keep it where you keep passwords, away from the backups: **without it nobody can open them, and nobody can make a new one for you.** The server keeps the key in `rebox.env` as well, so that it can back itself up at night. This protects copies on other disks and in the cloud; for this server's own disk, turn on disk encryption where you rent or run the machine.
+
+Only the first lines of a file stay readable: when it was made, by which version, and how many entries, facts and accounts are in it. Backups from before you turned this on stay as they are, so delete the copies you don't want to keep. When somebody who knew the key leaves, `./rebox backup-key new` makes another; older files still need the old one.
+
 ### Restore
 
 Over a running server (it asks first, and backs up what is there now):
@@ -140,6 +150,8 @@ curl -fsSL https://raw.githubusercontent.com/mwufi/rebox/main/install.sh | sh -s
 ```
 
 A backup from before an entry was taken down brings that entry back, so take it down again after restoring.
+
+An encrypted backup asks for its key when this server does not have it. In a script, put it in `REBOX_BACKUP_KEY`.
 
 The old data is replaced only after the backup has been loaded and its counts checked, so a damaged file changes nothing. The restored server is the same server to everyone who had connected to it: their sign-ins and saved lists still work. If its address changed too, run `./rebox up --domain <new address>`.
 
