@@ -93,13 +93,14 @@ export function EdgeGroup({ group, side, entityId }: { group: FactGroup; side: '
       setLoading(false);
     }
   };
-  const canFetch = remaining > 0 && (!more.started || more.next !== null);
+  const canFetch = (remaining > 0 || group.capped) && (!more.started || more.next !== null);
+  const plus = group.capped ? '+' : '';
 
   return (
     <section className="edge-group" aria-label={group.label} data-predicate={group.predicate}>
       <div className="section-head">
         <h3>{group.label}</h3>
-        <span className="count">{total.toLocaleString('en-US')}</span>
+        <span className="count">{total.toLocaleString('en-US')}{plus}</span>
       </div>
       <ul className="facts">
         {facts.map((f) => {

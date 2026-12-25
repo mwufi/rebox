@@ -7,7 +7,7 @@
  */
 import type { Tx } from '../db.js';
 import type { EntityRef } from '../entities.js';
-import { foldFacts } from '../fold.js';
+import { foldEdgePage, foldFacts } from '../fold.js';
 import { buildTimeline, type TimelineEvent } from '../timeline.js';
 import { toFacts, type Fact } from '../views.js';
 import type { Vocab } from '../vocab.js';
@@ -93,17 +93,16 @@ const nameOf = (r: EntityRef) => r.name ?? r.id;
 export async function gatherWikiInput(tx: Tx, entity: EntityRef, vocab: Vocab): Promise<WikiInput> {
   const id = entity.id;
   const [outRows, inRows, timeline] = await Promise.all([
-    foldFacts(tx, { roots: [id], dir: 'out' }),
-    foldFacts(tx, { roots: [id], dir: 'in', page: { after: null, limit: MAX_INCOMING } }),
+    foldFacts(tx, { roots: [id], dir: 'out', except: ['follows'] }),
+    foldEdgePage(tx, { root: id, dir: 'in', after: null, limit: MAX_INCOMING }),
     buildTimeline(tx, id, entity.kind, vocab),
   ]);
   const [facts, incoming] = await Promise.all([toFacts(tx, outRows, 'out'), toFacts(tx, inRows, 'in')]);
-  const visibleFacts = facts.filter((f) => f.predicate !== 'follows');
   const visibleIncoming = incoming.filter((f) => f.predicate !== 'follows');
 
   // 1-hop neighbors: names, roles (predicates linking them), and a one-line description.
   const roles = new Map<string, { ref: EntityRef; roles: Set<string> }>();
-  for (const f of visibleFacts) if (f.object) addRole(roles, f.object, f.predicate);
+  for (const f of facts) if (f.object) addRole(roles, f.object, f.predicate);
   for (const f of visibleIncoming) addRole(roles, f.subject, `${f.predicate} (incoming)`);
   const neighborIds = [...roles.keys()].slice(0, MAX_NEIGHBORS);
   const lines = neighborIds.length
@@ -131,12 +130,12 @@ export async function gatherWikiInput(tx: Tx, entity: EntityRef, vocab: Vocab): 
     }
     return n;
   };
-  for (const f of [...visibleFacts, ...visibleIncoming]) cite(f);
+  for (const f of [...facts, ...visibleIncoming]) cite(f);
   for (const e of timeline) cite(e.fact);
 
   return {
     entity,
-    facts: visibleFacts,
+    facts,
     incoming: visibleIncoming,
     timeline: timeline.slice(0, MAX_TIMELINE),
     neighbors,
