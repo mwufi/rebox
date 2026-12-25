@@ -239,7 +239,10 @@ export function ServerGate() {
       {problem === 'unreachable' ? (
         <>
           <h1 className="page-title">No answer from {name}</h1>
-          <p className="lede">The server did not answer, or it does not let this page read it. Check the address, or pick another server from the menu at the top.</p>
+          <p className="lede">
+            {name} may be down, or it may have moved to a new address. If you know the new address, add it from the menu at the top: a graph that proves it is the same one keeps your
+            sign-in and saved items.
+          </p>
         </>
       ) : problem === 'changed' ? (
         <>

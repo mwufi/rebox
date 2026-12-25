@@ -250,6 +250,13 @@ export class ApiError extends Error {
   }
 }
 
+/** Whatever answers at /v0/server without a name, kinds and `you` is not a Rebox server. */
+function asCard(body: unknown): ServerCard {
+  const card = body as Partial<ServerCard> | null;
+  if (typeof card?.name !== 'string' || !Array.isArray(card.kinds) || typeof card.you?.role !== 'string') throw new Error('That address did not answer like a Rebox graph.');
+  return card as ServerCard;
+}
+
 export interface ClientOptions {
   base?: string;
   fetch?: typeof fetch;
@@ -327,7 +334,7 @@ export function createClient(opts: ClientOptions = {}) {
 
   return {
     base,
-    server: (o: Sig = {}) => call<ServerCard>('GET', '/v0/server', o),
+    server: (o: Sig = {}) => call<ServerCard>('GET', '/v0/server', o).then(asCard),
     health: (o: Sig = {}) => call<{ ok: boolean; db: boolean }>('GET', '/health', o),
     stats: (o: Sig = {}) => call<Stats>('GET', '/v0/stats', o),
     predicates: (o: Sig = {}) => call<Predicate[]>('GET', '/v0/predicates', o),

@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, Route, Routes, useLocation, useNavigate, Link } from 'react-router-dom';
 import { Icon, entityPath, Skel } from './components/bits';
 import { Suggest } from './components/EntityPicker';
-import { MovedNotice } from './components/Notices';
+import { MovedNotice, StaleNotice } from './components/Notices';
 import { ServerGate, ServerSwitcher } from './components/Servers';
 import { useTheme } from './lib/hooks';
 import { kindLooks, kindStyles } from './lib/kinds';
@@ -141,6 +141,7 @@ export function Layout() {
       </header>
       <main id="main">
         <MovedNotice />
+        <StaleNotice />
         {problem ? <ServerGate /> : <Outlet />}
       </main>
       <footer className="foot">

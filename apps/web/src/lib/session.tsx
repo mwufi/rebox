@@ -16,6 +16,8 @@ export interface Session {
    * 'changed' = the address no longer proves the key pinned at sign-in, so the token was not sent.
    */
   problem: 'private' | 'denied' | 'unreachable' | 'changed' | null;
+  /** The server refused the saved token but lets anyone read, so the page is shown as a visitor sees it. */
+  stale: boolean;
   loading: boolean;
   signIn(token: string): void;
   signOut(): void;
@@ -30,6 +32,7 @@ const DEFAULT: Session = {
   servers: [{ key: HOME, url: '' }],
   card: undefined,
   problem: null,
+  stale: false,
   loading: false,
   signIn: noop,
   signOut: noop,
@@ -91,7 +94,9 @@ export function ServerProvider({
       live = false;
     };
   }, [guarded, server.key, server.url, server.token]);
-  const sendToken = trust === 'ok' || trust === 'unverified';
+  const [refused, setRefused] = useState(false);
+  useEffect(() => setRefused(false), [server.key, server.token]);
+  const sendToken = (trust === 'ok' || trust === 'unverified') && !refused;
   const client = useMemo(
     () => given ?? createClient({ base: server.url, token: sendToken ? server.token : undefined }),
     [given, server.url, server.token, sendToken],
@@ -109,7 +114,7 @@ export function ServerProvider({
         if (ctl.signal.aborted) return;
         if (moved) return go(pageAt(serverKey, moved.key));
         if (trust === 'changed') return setState({ card, problem: 'changed', loading: false });
-        setState({ card, problem: card.you.can_read ? null : 'private', loading: false });
+        setState({ card, problem: card.you.can_read ? null : refused ? 'denied' : 'private', loading: false });
         const known = readServers().find((e) => e.key === serverKey);
         if (!known || known.name !== card.name || known.access !== card.access || (card.id && known.id !== card.id))
           setServers(saveServer({ ...entryFor(serverKey), name: card.name, access: card.access, id: card.id ?? known?.id }));
@@ -123,10 +128,11 @@ export function ServerProvider({
         // A home server from before the server card existed still browses fine.
         if (serverKey === HOME && err instanceof ApiError && err.status === 404) setState({ problem: null, loading: false });
         else if (trust === 'changed' && err instanceof ApiError) setState({ problem: 'changed', loading: false });
+        else if (!given && sendToken && server.token && err instanceof ApiError && err.status === 401) setRefused(true);
         else setState({ problem: err instanceof ApiError && err.status === 401 ? 'denied' : 'unreachable', loading: false });
       });
     return () => ctl.abort();
-  }, [client, given, serverKey, trust, successor]);
+  }, [client, given, serverKey, trust, successor, refused, sendToken, server.token]);
 
   const session = useMemo<Session>(
     () => ({
@@ -134,6 +140,7 @@ export function ServerProvider({
       servers,
       card: state.card,
       problem: state.problem,
+      stale: refused && state.problem === null && !state.loading,
       loading: state.loading,
       signIn(token) {
         saveServer({ ...server, token: token.trim(), pin: undefined });
@@ -163,7 +170,7 @@ export function ServerProvider({
         if (key === serverKey) go('/');
       },
     }),
-    [server, servers, state, serverKey],
+    [server, servers, state, serverKey, refused],
   );
 
   return (
