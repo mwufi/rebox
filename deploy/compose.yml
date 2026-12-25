@@ -67,7 +67,7 @@ services:
   migrate:
     <<: *api-image
     logging: *logging
-    command: ["/app/infra/docker/migrate.sh"]
+    command: ["/app/infra/docker/migrate.sh", "--templates"]
     environment:
       MIGRATE_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?}@db:5432/rebox
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}

@@ -16,7 +16,7 @@ These are the interfaces between services. Every slice builds against this file.
 - Every entity has a `name` claim (predicate `name`, value a JSON string). Search uses it.
 - `cardinality = 'one'`: the fold keeps one winner per subject+predicate. `'many'`: keeps every distinct object/value.
 
-Schema: `db/migrations/0001_core.sql` (+ `0004_rls_indexes.sql`, see §2a). Operational tables (change feed, jobs, connector state, raw index, resolution log, review queue, merge log): `db/migrations/0002_ops.sql`. Vocabulary: `db/seed/0001_vocabulary.sql`.
+Schema: `db/migrations/0001_core.sql` (+ `0004_rls_indexes.sql`, see §2a). Operational tables (change feed, jobs, connector state, raw index, resolution log, review queue, merge log): `db/migrations/0002_ops.sql`. Vocabulary: the starter templates in `db/templates/` (§19); a development database starts with the people one, `db/seed/0001_vocabulary.sql`.
 
 ## 2. Layers and access
 
@@ -385,3 +385,18 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 **Another person's account.** An owner can make a sign-in link or a new token only for an account with no provider. An account that signs in with a provider can be entered by that person alone, or recovered by the operator with the admin token.
 
 **The flow.** The secret that turns a code into a token never leaves the page that started, so a code on its own is worth nothing. A cookie ties the trip through the provider to one browser. When `return_to` is not at one of `REBOX_ORIGINS`, `/auth/go` first shows a page that names the other site, and goes on only when the person agrees there. A sign-in lasts ten minutes and a code two, each for one use. Codes travel after `#`, so no server log or `Referer` holds them.
+
+## 19. Starter templates (migration 0051)
+
+A server set up with `./rebox up` has no vocabulary until its owner picks a template. `GET /v0/server` then carries `needs_template: true`.
+
+| Method + path | Effect |
+| --- | --- |
+| `GET /v0/templates` | `[{id, name, description, kinds, access, writes, sample}]`; `sample` counts the sample entries |
+| `POST /v0/admin/template {"id", "sample?"}` | owner: adds the template's kinds and predicates, and its sample entries when `sample` is true → `{sample_facts}` |
+| `DELETE /v0/admin/sample` | owner: → `{removed, kept}` |
+
+- A template is `db/templates/<id>.sql` plus an entry in `apps/api/src/templates/`. The SQL only adds: on a predicate the graph already has it adds subject kinds and changes nothing else. A change to an existing predicate needs a migration.
+- The first template also sets `access` and `writes`. A later one leaves them alone.
+- Table `template` lists the templates in use. An upgrade runs their SQL again, so new predicates arrive without a migration.
+- Sample entries live in `public/sample`, written by `sample-connector-000000` with trust 0.1. Removing the sample deletes them, except an entry that anyone has written about in another layer, private ones included: that one stays with its sample facts and counts as `kept`.
