@@ -35,8 +35,9 @@ make() { # file
   coproc HOLD { psql -X -q -A -t -v ON_ERROR_STOP=1; }
   local pid=$HOLD_PID
   echo "begin isolation level repeatable read read only; select pg_export_snapshot();" >&"${HOLD[1]}"
-  read -r -t 60 snapshot <&"${HOLD[0]}" || return 1
+  read -r -t 60 snapshot <&"${HOLD[0]}" || { echo "the database did not answer" >&2; return 1; }
   pg_dump -Fc --snapshot="$snapshot" -f "$work/db.dump" || return 1
+  pg_restore --list "$work/db.dump" >/dev/null || return 1
   {
     echo "format=1"
     echo "created_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -50,7 +51,7 @@ make() { # file
   # tar exits 1 when a bot writes a raw record meanwhile; the archive is still good.
   tar -cf "$work/out.tar" -C "$work" manifest rebox.env db.dump -C / raw || rc=$?
   [ "$rc" -le 1 ] || return 1
-  tar -xOf "$work/out.tar" db.dump | pg_restore --list >/dev/null || return 1
+  tar -tf "$work/out.tar" >/dev/null || return 1
   chown --reference="$out" "$work/out.tar"
   mv "$work/out.tar" "$out/$file"
 }
