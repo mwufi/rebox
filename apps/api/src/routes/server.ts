@@ -34,6 +34,7 @@ export function serverRoutes(deps: RouteDeps) {
       if (p.asTeam) you.seeing = 'team';
       else you.local_ids = localIdPrefix(p.viewer!);
       if (can(p, s.writes).team) you.team_ids = TEAM_ID_PREFIX;
+      you.spaces = [...(can(p, s.writes).team ? ['team'] : []), ...(p.asTeam ? [] : ['me'])];
     }
     if (can(p, s.writes).review) you.waiting = await db.withView(NO_VIEW, waiting);
     const me = await identity();

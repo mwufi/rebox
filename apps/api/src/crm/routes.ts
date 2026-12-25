@@ -11,6 +11,7 @@ import { identityOf } from '../identity.js';
 import { openSpace, type Space } from './access.js';
 import { addCard, addCards, board, deleteCards, updateCards } from './cards.js';
 import { addEntry, entryPanel, entryPatch, patchEntry, reconcile, removeEntries } from './entries.js';
+import { editFacts } from './facts.js';
 import { exportCsv, exportJson } from './export.js';
 import { finishImport, importRows, listImports, preview, startImport, undoImport } from './import.js';
 import { addNote, addTask, deleteNote, deleteTask, listActivity, listNotes, listTasks, setTie, updateNote, updateTask } from './notes.js';
@@ -145,6 +146,10 @@ export function crmRoutes({ audit, db, vocab, writer }: RouteDeps) {
     const [s, body, v] = [await open(c), await json(c), await vocab.get()];
     const made = await addEntry(db, writer, v, s, body);
     return c.json(made, made.added ? 201 : 200);
+  });
+  app.post('/v0/crm/:space/edits', async (c) => {
+    const [s, body, v] = [await open(c), await json(c), await vocab.get()];
+    return c.json(await editFacts(db, writer, v, s, body));
   });
   app.post('/v0/crm/:space/entries/remove', async (c) => {
     const body = await json(c);

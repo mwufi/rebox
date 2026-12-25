@@ -21,7 +21,7 @@ A graph can be about anything, so nothing may assume people or companies. `kindL
 ## Look
 
 - The frame is painted in the graph's colour (`--frame`, from the graph's address). That colour is also the only accent. White or black sheets sit inside it.
-- What only some can see is underlined in the colour of its space: solid for Team, dotted for Only me (`data-space` on the row, `.said` or `.entity-name` on the words). Shared facts have no mark. Its paper (`--space-paper`) shows only while the lens (`src/components/Lens.tsx`) points at it.
+- What only some can see is underlined in the colour of its space: solid for Team, dotted for Only me (`data-space` on the row, `.said` or `.entity-name` on the words). Shared facts have no mark. Whatever adds a fact or an entry asks who can see it (`AudiencePicker`), and its button says the answer. Its paper (`--space-paper`) shows only while the lens (`src/components/Lens.tsx`) points at it.
 - Six text sizes, `--t-xs` to `--t-2xl`. One typeface; the monospaced one is for ids and JSON only.
 - Separate with space first, then a hairline (`--rule-2`). No boxes inside boxes.
 - Every colour is a token with a light and a dark value.

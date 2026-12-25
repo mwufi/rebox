@@ -27,6 +27,12 @@ export function spaceOfId(id: string): PrivateSpace | null {
 /** Who reads what is shared: on a graph for members only, "everyone" is its members. */
 export const everyoneOn = (card: Pick<ServerCard, 'access'> | undefined) => (card?.access === 'private' ? 'All members' : 'Everyone');
 
+/** Who something is added for. */
+export type AddTo = 'everyone' | PrivateSpace;
+
+/** The space whose own facts are kept in this layer, where they can be changed by hand (CONTRACTS §21). */
+export const spaceKeeping = (layer: string): PrivateSpace | null => (layer === 'firm/crm' ? 'team' : /^user\/[^/]+\/crm$/.test(layer) ? 'me' : null);
+
 /** How many facts are private to each space. */
 export function privateCounts(facts: readonly { layer: string }[]): Record<PrivateSpace, number> {
   const n = { team: 0, me: 0 };

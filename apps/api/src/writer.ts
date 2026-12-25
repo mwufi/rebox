@@ -97,6 +97,8 @@ const byPerson = (a: Actor): a is AccountActor | PeopleActor => a.kind === 'user
 export interface AccountActor {
   kind: 'user';
   userId: string;
+  /** Recorded with a change to the Team space. */
+  meta?: EditMeta;
   /** May write firm/*, and has no limit on their own layers. */
   team: boolean;
   /** The private layers this account sees, so its claims may refer to what is in them. */
@@ -524,7 +526,7 @@ async function upsertPersonClaims(tx: Tx, layer: ParsedLayer, actor: AccountActo
   const before = await claimStates(tx, layer.id, keys);
   const written = await upsertClaims(tx, layer.id, PEOPLE_WORKER, null, rows);
   const action =
-    written > 0 ? await recordEdits(tx, layer.id, actor.userId, before, await claimStates(tx, layer.id, keys), actor.kind === 'people' ? actor.meta : {}) : null;
+    written > 0 ? await recordEdits(tx, layer.id, actor.userId, before, await claimStates(tx, layer.id, keys), actor.meta ?? {}) : null;
   if (actor.kind === 'people') await actor.then?.(tx, action);
   return written;
 }

@@ -10,7 +10,7 @@ import { useSession } from '../lib/session';
 import { Avatar, Dialog, IconButton, Menu, toast, type MenuItem } from '../ui';
 import { HandleHint, entityPath, graphPath, historyPath } from './bits';
 import { EditFact, useMayEdit } from './EditFact';
-import { EditButton } from './Editing';
+import { EditButton, useCanChange } from './Editing';
 import { useEntryActions } from './EntryActions';
 import { EntryLens } from './Lens';
 import { SaveToList } from './SaveToList';
@@ -35,7 +35,9 @@ export function EntryHeader({ view, tab, children }: { view: EntityView; tab: 'o
   const may = useMayEdit();
   const [renaming, setRenaming] = useState(false);
   const actions = useEntryActions(view);
-  const mine = may && view.id.startsWith('rbx:');
+  const named = view.facts.find((f) => f.predicate === 'name');
+  const canChange = useCanChange();
+  const mine = named ? canChange(named) : may && view.id.startsWith('rbx:');
   const more: MenuItem[] = [
     ...(mine ? [{ label: 'Rename', icon: <Pencil size={15} />, onSelect: () => setRenaming(true) }] : []),
     { label: 'Copy link', icon: <Link2 size={15} />, onSelect: () => void copy(window.location.href, 'Link copied') },
@@ -84,7 +86,7 @@ export function EntryHeader({ view, tab, children }: { view: EntityView; tab: 'o
       </nav>
       {actions.dialogs}
       <Dialog open={renaming} onOpenChange={setRenaming} title={`Rename ${displayName(view)}`} width={400}>
-        <EditFact entity={entity} predicate="name" fact={view.facts.find((f) => f.predicate === 'name')} onDone={() => setRenaming(false)} />
+        <EditFact entity={entity} predicate="name" fact={named} onDone={() => setRenaming(false)} />
       </Dialog>
     </header>
   );

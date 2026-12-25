@@ -427,6 +427,73 @@ describe('team filters in a query', () => {
   });
 });
 
+describe('facts only a space can see', () => {
+  const M = '/v0/crm/me';
+  const set = (subject: object, predicate: string, value?: unknown, more = {}) => ({ op: 'set', subject, predicate, value, ...more });
+  const facts = async (id: string, who?: Auth) => ((await t.get(`/v0/entities/${encodeURIComponent(id)}`, who)).body.facts ?? []) as any[];
+  const said = async (id: string, predicate: string, who?: Auth) => (await facts(id, who)).filter((f) => f.predicate === predicate).map((f) => f.value);
+  const known = uid('company');
+
+  beforeAll(async () => {
+    await t.write('public/test', [nameClaim(known, 'Halyard'), { subject: ref(known), predicate: 'domain', value: `halyard-${tag}.example`, source_ref: 'x' }, { subject: ref(known), predicate: 'headcount', value: 12, source_ref: 'x' }]);
+  });
+
+  it('a fact in the Team stands in front of the public one for the Team alone, and is undone as one change', async () => {
+    const r = await ok(t.post(`${T}/edits`, { changes: [set({ id: known }, 'headcount', 41)], source: 'https://notes.example/1', note: 'From the call' }, ben.auth));
+    expect(r).toMatchObject({ published: true, entities: {} });
+    expect(await said(known, 'headcount', ana.auth)).toEqual([41]);
+    expect([await said(known, 'headcount', mia.auth), await said(known, 'headcount')]).toEqual([[12], [12]]);
+    const history = await ok(t.get(`/v0/entities/${known}/history`, ana.auth));
+    expect(history.events.find((e: any) => e.id === r.action)).toMatchObject({ layer: 'firm/crm', note: 'From the call', by: { id: ben.id } });
+    await ok(t.post(`/v0/edits/${r.action}/undo`, {}, ana.auth));
+    expect(await said(known, 'headcount', ana.auth)).toEqual([12]);
+  });
+
+  it('takes back only what the space itself said', async () => {
+    await ok(t.post(`${M}/edits`, { changes: [set({ id: known }, 'headcount', 50)] }, mia.auth));
+    expect([await said(known, 'headcount', mia.auth), await said(known, 'headcount', ana.auth)]).toEqual([[50], [12]]);
+    await ok(t.post(`${M}/edits`, { changes: [{ op: 'remove', subject: { id: known }, predicate: 'headcount', value: 12 }] }, mia.auth));
+    expect(await said(known, 'headcount', mia.auth)).toEqual([50]);
+    await ok(t.post(`${M}/edits`, { changes: [{ op: 'remove', subject: { id: known }, predicate: 'headcount', value: 50 }] }, mia.auth));
+    expect(await said(known, 'headcount', mia.auth)).toEqual([12]);
+  });
+
+  it('adds an entry with a private id and a link to it, which nobody else can find', async () => {
+    const domain = `osprey-${tag}.example`;
+    const { entities } = await ok(
+      t.post(
+        `${T}/edits`,
+        { new: { it: { kind: 'company' } }, changes: [set({ new: 'it' }, 'name', `Osprey ${tag}`), set({ new: 'it' }, 'domain', `https://www.${domain}/`), set({ new: 'it' }, 'invested_in', undefined, { object: { id: known }, valid_from: '2026-11-01' })] },
+        ben.auth,
+      ),
+    );
+    expect(entities.it).toMatch(/^local:company:t-/);
+    expect(await said(entities.it, 'domain', ana.auth)).toEqual([domain]);
+    const investors = async (who?: Auth) => ((await t.get(`/v0/entities/${known}`, who)).body.incoming as any[]).map((f) => f.subject.id);
+    expect([await investors(ana.auth), await investors(mia.auth), await investors()]).toEqual([[entities.it], [], []]);
+    expect((await t.get(`/v0/entities/${encodeURIComponent(entities.it)}`, mia.auth)).status).toBe(404);
+    expect((await ok(t.get(`${T}/entries/${encodeURIComponent(entities.it)}`, ana.auth))).in_space).toBe(true);
+
+    // The same thing again is the entry that is there, for the Team; for a member it is still new.
+    const again = { new: { it: { kind: 'company' } }, changes: [set({ new: 'it' }, 'name', 'Osprey'), set({ new: 'it' }, 'domain', domain)] };
+    expect(await ok(t.post(`${T}/edits`, again, ana.auth), 409)).toMatchObject({ error: 'exists', entities: { it: { id: entities.it } } });
+    expect((await ok(t.post(`${M}/edits`, again, mia.auth))).entities.it).toMatch(/^local:company:u/);
+  });
+
+  it('never puts what only one person can see into the Team', async () => {
+    const { entities } = await ok(t.post(`${M}/edits`, { new: { it: { kind: 'company' } }, changes: [set({ new: 'it' }, 'name', 'Mine')] }, ben.auth));
+    const link = { changes: [set({ id: entities.it }, 'invested_in', undefined, { object: { id: known } })] };
+    expect((await t.post(`${T}/edits`, link, ben.auth)).status).toBe(400);
+    expect((await t.post('/v0/edits', link, ana.auth)).status).toBe(400);
+    expect((await t.post(`${T}/edits`, { changes: [set({ id: known }, 'headcount', 1)] }, mia.auth)).status).toBe(403);
+  });
+
+  it('is offered on the card', async () => {
+    const spaces = async (who: Auth) => (await ok(t.get('/v0/server', who))).you.spaces;
+    expect([await spaces(ana.auth), await spaces(mia.auth), await spaces({ ...ana.auth, 'x-rebox-see': 'team' })]).toEqual([['team', 'me'], ['me'], ['team']]);
+  });
+});
+
 describe('more kinds of fields', () => {
   const field = (body: object) => ok(t.post(`${T}/fields`, body, ana.auth), 201);
   const entry = async (kind: string, name: string) => (await ok(t.post(`${T}/entries`, { kind, name: `${name} ${tag}` }, ana.auth), 201)).id as string;
