@@ -521,6 +521,8 @@ export function createClient(opts: ClientOptions = {}) {
 
   return {
     base,
+    /** Any read, by its path: the API page runs its examples with it. */
+    read: (path: string, o: Sig = {}) => call<unknown>('GET', path, o),
     server: (o: Sig = {}) => call<ServerCard>('GET', '/v0/server', o).then(asCard),
     health: (o: Sig = {}) => call<{ ok: boolean; db: boolean }>('GET', '/health', o),
     stats: (o: Sig = {}) => call<Stats>('GET', '/v0/stats', o),

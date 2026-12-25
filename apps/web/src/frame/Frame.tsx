@@ -1,8 +1,9 @@
 /** The app frame: the graph's colour around a white sheet. A sidebar on a wide screen, a drawer on a phone. */
 import { Dialog as Base } from '@base-ui/react/dialog';
 import { Menu as MenuIcon, Search } from 'lucide-react';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Suspense, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
+import { Boundary } from '../components/Boundary';
 import { MovedNotice, StaleNotice } from '../components/Notices';
 import { ServerGate } from '../components/Servers';
 import { SignInReturn } from '../components/SignIn';
@@ -69,7 +70,15 @@ export function Layout() {
     <main id="main" ref={sheet} className={`sheet${pathname === '/' && !problem ? ' on-frame' : ''}`}>
       <MovedNotice />
       <StaleNotice />
-      {problem ? <ServerGate /> : <Outlet />}
+      {problem ? (
+        <ServerGate />
+      ) : (
+        <Boundary at={pathname}>
+          <Suspense fallback={null}>
+            <Outlet />
+          </Suspense>
+        </Boundary>
+      )}
     </main>
   );
 

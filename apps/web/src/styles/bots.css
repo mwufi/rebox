@@ -1,0 +1,448 @@
+/* The bots pages, the API page and their small charts. */
+
+.bots-error {
+  padding-top: 24px;
+}
+
+.bot-back {
+  margin: 12px 0 -12px calc(var(--gutter) - 10px);
+}
+
+.bot-pic {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  background: var(--frame);
+  color: var(--on-frame);
+}
+
+.avatar[data-kind='bot'] {
+  --k: var(--accent);
+}
+
+.bot-page .entry-main {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.bot-page .entry-side {
+  order: 0;
+}
+
+.bot-facts > li > .muted {
+  flex: none;
+}
+
+.bot-value {
+  color: var(--ink);
+}
+
+.columns {
+  margin: 0;
+  padding: 20px 20px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--frame);
+  color: var(--on-frame);
+}
+
+.bots-page > .columns {
+  flex: none;
+  margin: 16px var(--gutter) 12px;
+}
+
+.columns figcaption {
+  color: var(--on-frame-2);
+}
+
+.columns figcaption b {
+  margin-right: 4px;
+  color: var(--on-frame);
+  font-size: var(--t-xl);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.columns-plot {
+  display: flex;
+  height: 96px;
+  margin-top: 12px;
+}
+
+.columns-plot span {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  padding: 0 1px;
+}
+
+.columns-plot span::after {
+  content: '';
+  width: 100%;
+  height: 2px;
+  background: var(--frame-active);
+}
+
+.columns-plot span:has(i)::after {
+  content: none;
+}
+
+.columns-plot i {
+  width: 100%;
+  min-height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: rgb(255 255 255 / 0.82);
+}
+
+.columns-plot span[data-on] i {
+  background: #fff;
+}
+
+.columns-plot span[data-on]::after {
+  background: #fff;
+}
+
+.columns-ticks {
+  position: relative;
+  height: 18px;
+  margin-top: 6px;
+  color: var(--on-frame-2);
+  font-size: var(--t-xs);
+}
+
+.columns-ticks span {
+  position: absolute;
+  white-space: nowrap;
+}
+
+.spark {
+  display: block;
+}
+
+.spark .axis {
+  stroke: var(--rule);
+}
+
+.spark .line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.spark .wash {
+  fill: var(--accent);
+  opacity: 0.12;
+}
+
+.hbars {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hbars li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  padding: 6px 0;
+}
+
+.hbars .k {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hbars .track {
+  order: 1;
+  grid-column: 1 / -1;
+  height: 4px;
+}
+
+.hbars .track i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.hbars .v {
+  color: var(--ink-3);
+}
+
+.trust {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.trust .track {
+  width: 44px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent-soft);
+  overflow: hidden;
+}
+
+.trust .track i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.run-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.run-status i {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.run-status[data-status='failed'] i {
+  border-radius: 1px;
+  background: var(--bad);
+  rotate: 45deg;
+}
+
+.run-status[data-status='failed'] > span:first-of-type {
+  color: var(--bad);
+}
+
+.run-status[data-status='running'] i {
+  background: var(--warn);
+}
+
+.runs-scroll {
+  overflow-x: auto;
+}
+
+.runs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.runs-table th,
+.runs-table td {
+  height: 36px;
+  padding: 0 0 0 20px;
+  border-bottom: 1px solid var(--rule-2);
+  font-weight: 400;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.runs-table thead th {
+  color: var(--ink-3);
+  font-weight: 500;
+}
+
+.runs-table tr > :first-child,
+.runs-table tr > :nth-child(2) {
+  text-align: left;
+}
+
+.runs-table tr > :first-child {
+  padding-left: 0;
+}
+
+.run-errors {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--bad);
+  font-size: var(--t-sm);
+  overflow-wrap: anywhere;
+}
+
+.run-errors li {
+  padding: 2px 0;
+}
+
+.fact-list code {
+  font-family: var(--mono);
+  font-size: var(--t-xs);
+}
+
+/* API. */
+
+.api-page {
+  max-width: 940px;
+  padding-bottom: 64px;
+}
+
+.api-about {
+  padding: 4px var(--gutter) 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.api-page section {
+  padding: 24px var(--gutter) 0;
+}
+
+.api-page h2 {
+  margin-bottom: 4px;
+  font-size: var(--t-md);
+}
+
+.api-page ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.api-page li {
+  border-bottom: 1px solid var(--rule-2);
+}
+
+.api-page li:last-child {
+  border-bottom: 0;
+}
+
+.endpoint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+}
+
+.endpoint svg {
+  flex: none;
+  margin-left: -4px;
+  color: var(--ink-3);
+  transition: rotate 0.12s;
+}
+
+.endpoint[aria-expanded='true'] svg {
+  rotate: 90deg;
+}
+
+.endpoint-title {
+  flex: 1;
+  font-weight: 550;
+}
+
+.endpoint:hover .endpoint-title {
+  text-decoration: underline;
+  text-decoration-color: var(--ink-4);
+  text-underline-offset: 3px;
+}
+
+.endpoint code {
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: var(--t-xs);
+}
+
+.endpoint .verb {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.endpoint-more {
+  padding: 0 0 20px 19px;
+}
+
+.endpoint-more p {
+  max-width: 68ch;
+  color: var(--ink-2);
+}
+
+.curl {
+  position: relative;
+  margin-top: 12px;
+  border-radius: var(--radius-lg);
+  background: var(--frame);
+  color: var(--on-frame);
+}
+
+.curl pre,
+.curl-answer {
+  margin: 0;
+  padding: 14px 16px;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: var(--t-xs);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.curl pre {
+  padding-right: 128px;
+}
+
+.curl-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--frame);
+}
+
+.curl .copy-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius);
+  color: var(--on-frame);
+}
+
+.curl .copy-btn:hover {
+  background: var(--frame-hover);
+  color: var(--on-frame);
+}
+
+.curl-answer {
+  max-height: 360px;
+  padding-left: 0;
+}
+
+@media (max-width: 640px) {
+  .endpoint {
+    flex-wrap: wrap;
+    padding: 8px 0;
+  }
+
+  .endpoint-title {
+    flex: 1 0 calc(100% - 23px);
+  }
+
+  .endpoint code {
+    margin-left: 19px;
+    overflow-wrap: anywhere;
+  }
+
+  .endpoint-more {
+    padding-left: 0;
+  }
+
+  .curl pre {
+    padding: 48px 16px 14px;
+  }
+}
+
+@container entry (max-width: 560px) {
+  .bot-facts .link-note + .source {
+    margin-left: auto;
+  }
+}
