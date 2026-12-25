@@ -148,6 +148,11 @@ Query (AND of filters; v0):
 
 Reads follow `merged_into` chains: facts of merged-away entities appear on the target; search and query return only un-merged entities.
 
+**Merge map** (migration 0011). `entity_merge(member, root)` stores, for every merged-away entity, the un-merged entity its chain ends at. Triggers on `entity` keep it in step in the same transaction, whoever sets `merged_into`; nothing else writes it.
+- Any read that needs a canonical id does `left join entity_merge m on m.member = x.id` and takes `coalesce(m.root, x.id)`; a root's group is `where m.root = <root>` plus the root itself. Never walk `merged_into` over the whole graph.
+- A viewer sees a row only when both ends are visible, so a private entity merged into a public one is invisible to everybody else.
+- A merge that would make a cycle, or whose target the session cannot see, is refused. Merges wait for each other until commit, so keep transactions that set `merged_into` short.
+
 ## 8. Worker contracts
 
 **RawRecord** (JSON file in the raw store):

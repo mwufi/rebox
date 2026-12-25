@@ -113,7 +113,7 @@ describe('S10 plans under RLS (rebox_app)', () => {
     const plan = plans.find((p) => p.includes('cand_0'))!;
     expect(plan, plans.join('\n----\n')).toMatch(/CTE cand_0/);
     expect(plan).toMatch(/Index Scan using entity_pkey on entity/);
-    expect(plan).not.toMatch(/Seq Scan on entity/);
+    expect(plan).not.toMatch(/Seq Scan on entity\b/);
   });
 });
 
@@ -177,10 +177,10 @@ describe('S13 hub plans under RLS (rebox_app)', () => {
     expect(plans).toHaveLength(1);
     const plan = plans[0]!;
     expect(plan).toMatch(/(Index|Bitmap Index) Scan (using|on) claim_object_idx/); // one pass over the hub's keys
-    expect(plan).not.toMatch(/Seq Scan on entity/); // visibility is probed per key, never by reading every entity
+    expect(plan).not.toMatch(/Seq Scan on entity\b/); // visibility is probed per key, never by reading every entity
     expect(pkeyReads(plan)).toBe(6); // limit + 1 keys, one claim each
     // Visibility is probed key by key and stops with the page.
-    const probes = [...plan.matchAll(/Index Scan using entity_pkey on entity e_\d+ .*?loops=(\d+)/g)].map((m) => Number(m[1]));
+    const probes = [...plan.matchAll(/Index Scan using entity_pkey on entity e(?:_\d+)? .*?loops=(\d+)/g)].map((m) => Number(m[1]));
     expect(probes.length).toBeGreaterThan(0);
     for (const loops of probes) expect(loops).toBeLessThanOrEqual(6);
   });
@@ -190,7 +190,7 @@ describe('S13 hub plans under RLS (rebox_app)', () => {
     const incoming = plans.find((p) => /claim_object_idx/.test(p))!;
     expect(incoming, plans.join('\n----\n')).toBeTruthy();
     expect(pkeyReads(incoming)).toBe(12);
-    expect(incoming).not.toMatch(/Seq Scan on entity/);
+    expect(incoming).not.toMatch(/Seq Scan on entity\b/);
     const body = (await (await app.request(`/v0/entities/${encodeURIComponent(HUB)}`)).json()) as {
       incoming: unknown[];
       incoming_counts: Record<string, number>;

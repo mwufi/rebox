@@ -12,7 +12,7 @@ import { decodeCursor, encodeCursor, isIdCursor } from './cursor.js';
 import { isIsoDate, isoToMs } from './dates.js';
 import { entityRefs } from './entities.js';
 import { validation, type ErrorDetail } from './errors.js';
-import { canonCte, likeEscape, privateVisibleLayers } from './sqlfrag.js';
+import { likeEscape, privateVisibleLayers } from './sqlfrag.js';
 import { isEdge, type Predicate, type Vocab } from './vocab.js';
 
 export const MAX_FILTERS = 10;
@@ -147,13 +147,13 @@ export function planQuery(body: unknown, vocab: Vocab): QueryPlan {
 
 // ── SQL generation ──────────────────────────────────────────────────────────────────────────
 
-/** Canonical (merge-followed) id of an entity id expression. Needs the `canon` CTE. */
+/** Canonical (merge-followed) id of an entity id expression, from the stored merge map. */
 const canonOf = (tx: Tx, expr: Frag) =>
-  tx`coalesce((select cn.root from canon cn where cn.member = ${expr}), ${expr})`;
+  tx`coalesce((select cn.root from entity_merge cn where cn.member = ${expr}), ${expr})`;
 
 /** The id plus every entity merged (transitively) into it, as a text[] expression. */
 const groupOf = (tx: Tx, canonExpr: Frag) =>
-  tx`array(select ${canonExpr} union all select cn.member from canon cn where cn.root = ${canonExpr})`;
+  tx`array(select ${canonExpr} union all select cn.member from entity_merge cn where cn.root = ${canonExpr})`;
 
 /** Date-only upper bounds cover the whole day. */
 function upperBound(to: string): { op: 'lt' | 'le'; at: string } {
@@ -192,7 +192,7 @@ function filterSource(tx: Tx, cf: CompiledFilter, anchorExpr: Frag) {
  * Visible claims with `anchor` = the entity the claim is about in direction `dir` (subject for
  * out, object for in) and `other` = the raw other side. Claims on merged-away entities appear a
  * second time anchored on their canonical target (`direct` = 0; the fold prefers direct claims on
- * ties, matching fold.ts). Needs the `canon` CTE.
+ * ties, matching fold.ts).
  */
 export function anchoredClaims(tx: Tx, dir: 'out' | 'in') {
   const cols = tx`c.id, c.layer_id, c.predicate, c.value, c.value_text, c.valid_from, c.valid_to, c.retract, c.updated_at`;
@@ -200,11 +200,11 @@ export function anchoredClaims(tx: Tx, dir: 'out' | 'in') {
     ? tx`(select ${cols}, c.subject as anchor, c.object_id as other, 1 as direct from claim c
           union all
           select ${cols}, cn.root as anchor, c.object_id as other, 0 as direct
-          from canon cn join claim c on c.subject = cn.member)`
+          from entity_merge cn join claim c on c.subject = cn.member)`
     : tx`(select ${cols}, c.object_id as anchor, c.subject as other, 1 as direct from claim c
           union all
           select ${cols}, cn.root as anchor, c.subject as other, 0 as direct
-          from canon cn join claim c on c.object_id = cn.member)`;
+          from entity_merge cn join claim c on c.object_id = cn.member)`;
 }
 
 /** The filter's own predicate on the claim `c` (value / other side / validity). */
@@ -216,12 +216,12 @@ function matchCondition(tx: Tx, cf: CompiledFilter) {
   if (cf.type === 'edge') {
     const { to, during } = cf.f;
     // The other side must be visible (RLS on entity), as in the fold.
-    // Equivalent to `exists (entity where id = canon(c.other))`: canon only holds members whose
-    // root is visible, so this is either a canon hit or a visible un-merged entity. Written as two
-    // probes so each is a primary-key / CTE lookup instead of a hash join over every entity.
+    // Equivalent to `exists (entity where id = canonical(c.other))`: a merge row is only visible
+    // when its root is, so this is either a merge-map hit or a visible entity. Written as two
+    // probes so each is a primary-key lookup instead of a hash join over every entity.
     const parts = [
       tx`c.other is not null`,
-      tx`(exists (select 1 from canon cn where cn.member = c.other) or exists (select 1 from entity oe where oe.id = c.other))`,
+      tx`(exists (select 1 from entity_merge cn where cn.member = c.other) or exists (select 1 from entity oe where oe.id = c.other))`,
     ];
     if (to) {
       const toCanon = canonOf(tx, tx`${to}::text`);
@@ -347,7 +347,7 @@ export async function runQuery(tx: Tx, plan: QueryPlan): Promise<QueryResult> {
   const candidateCtes: Frag[] = [];
   const checks = plan.filters.map((cf, i) => {
     const cand = cf.type === 'name' ? nameCandidates(tx, cf.text) : claimCandidates(tx, cf);
-    candidateCtes.push(tx`, ${tx(`cand_${i}`)}(id) as materialized ${cand}`);
+    candidateCtes.push(tx`${tx(`cand_${i}`)}(id) as materialized ${cand}`);
     return tx`and exists (select 1 ${filterSource(tx, cf, tx`e.id`)} offset 0)`;
   });
   const reasonCols = plan.filters.map((cf) => reasonColumn(tx, cf));
@@ -379,7 +379,7 @@ export async function runQuery(tx: Tx, plan: QueryPlan): Promise<QueryResult> {
   }
 
   const rows = await tx<Row[]>`
-    with recursive ${canonCte(tx)} ${candidateCtes.reduce((acc, cte) => tx`${acc} ${cte}`, tx``)}
+    ${candidateCtes.length ? tx`with ${candidateCtes.reduce((acc, cte) => tx`${acc}, ${cte}`)}` : tx``}
     select e.id, e.kind, ${reasonsSql} as reasons
     from (${inner}) e
     order by e.id`;
