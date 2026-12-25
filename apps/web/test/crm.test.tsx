@@ -155,6 +155,27 @@ describe('the board', () => {
     await waitFor(() => expect(within(stage('Sourced')).getByRole('button', { name: /Quillwork/ })).toBeTruthy());
   });
 
+  it('says when something is on the pipeline already, however it was found', async () => {
+    const user = userEvent.setup();
+    const t = open('/crm/team/p/deals', {
+      'GET /v0/search?q=Quill&*': () => [QUILL],
+      'GET /v0/search*': () => [],
+      'POST /v0/crm/team/entries': () => ({ id: QUILL.id, created: false, added: false }),
+      'GET /v0/crm/team/entries/*': () => panel({ cards: [card('c1', QUILL, 's2', null)] }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Add to Sourced' }));
+    await user.type(screen.getByRole('combobox', { name: 'Find or add a company' }), 'Quill{Enter}');
+    expect((await screen.findByText(/^Already on Deals, in Met/)).textContent).toBe('Already on Deals, in Met. Open its card');
+    expect(screen.getByRole('button', { name: 'Add another' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+    await user.type(screen.getByRole('combobox', { name: 'Find or add a company' }), 'quillwork.example{Enter}');
+    await user.click(await screen.findByRole('button', { name: 'Add' }));
+    await user.click(await screen.findByRole('link', { name: 'Open its card' }));
+    expect(url()).toBe('/crm/team/p/deals?card=c1');
+    expect(t.sent('POST', '/pipelines/deals/cards')).toEqual([]);
+  });
+
   it('adds something new by its web address, with a value, a note and nothing left behind', async () => {
     const user = userEvent.setup();
     const t = open('/crm/team/p/deals', {
