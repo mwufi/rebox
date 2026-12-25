@@ -452,7 +452,7 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 - The reason an owner gives is kept with the opaque id. Do not write the person's name in it.
 - What it does not reach: files in the raw store (`RAW_STORE`), backups, copies on other servers, and the text of other entries' facts, such as a milestone that names the person. Someone known only by name, with no handle or site, can be collected again under a new id.
 
-## 21. The CRM (migrations 0030, 0031)
+## 21. The CRM (migrations 0030 to 0032)
 
 Private working notes on top of the graph: owners, custom fields, pipelines, notes, tasks and who knows whom, about any entity, public or private. Code: `apps/api/src/crm/`.
 
@@ -498,7 +498,7 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 4. `POST /imports/:id/finish`. `POST /imports/:id/undo` takes back what it added and puts back values it replaced; an entry someone has worked on since stays, and `kept` counts those.
 
 - `mapping` has one item per column, or null to leave it out: `{to: name}`, `first_name`, `last_name`, `{to: fact, predicate}`, `{to: field, field}`, `{to: new_field, name, type}`, `owner`, `stage`, `value`, `note`, `{to: link, predicate, by: "name" or an identity predicate}`, `{to: link_prop, predicate, prop}`.
-- `options`: `overwrite` (default false: only empty values are filled), `match_names` (default false: an exact, unique name is a suggestion, not a match), `date_order` (`mdy` or `dmy`).
+- `options`: `overwrite` (default false: only what is empty is filled, on an entry and on its card), `match_names` (default false: an exact, unique name is a suggestion, not a match), `date_order` (`mdy` or `dmy`).
 - The names of entries, fields, options, pipelines and stages are one line: a line break or control character in one becomes a space.
 - A CSV cell that a spreadsheet would run as a formula is exported with a leading `'`, which an import takes off again.
 
