@@ -6,6 +6,7 @@ import './styles/ui.css';
 import './styles/frame.css';
 import './styles/home.css';
 import './styles/settings.css';
+import './styles/edits.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';

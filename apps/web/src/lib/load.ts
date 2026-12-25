@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Client } from '../../api';
-import { useApi } from '../../lib/hooks';
-import { sentence } from '../../lib/signin';
+import type { Client } from '../api';
+import { useApi } from './hooks';
+import { sentence } from './signin';
 
 /** Reads something once, and again on `reload`, keeping what is shown while it does. */
 export function useLoad<T>(read: (client: Client, signal?: AbortSignal) => Promise<T>) {

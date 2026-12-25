@@ -1,0 +1,277 @@
+/**
+ * Forms that change the public graph: one fact, or a new entry. What the person may do decides whether
+ * it is published or goes to a steward. They render nothing for someone who may do neither.
+ */
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ApiError, type EditBody, type EntityRef, type Fact, type Predicate } from '../api';
+import { labelOf } from '../lib/facts';
+import { POINT_IN_TIME, isUrlLike } from '../lib/format';
+import { clearCache, useApi, usePredicates } from '../lib/hooks';
+import { useSession } from '../lib/session';
+import { sentence } from '../lib/signin';
+import { Button, Dialog, Input, Labeled, Select, TextArea, toast } from '../ui';
+import { EntityPicker } from './EntityPicker';
+
+/** 'publish', 'suggest', or null when this person may not change the public graph. */
+export function useMayEdit(): 'publish' | 'suggest' | null {
+  const you = useSession().card?.you;
+  if (you?.role !== 'user') return null;
+  return you.can?.publish ? 'publish' : you.can?.suggest ? 'suggest' : null;
+}
+
+const LONG = new Set(['description']);
+/** Set by bots, or drawn elsewhere. */
+const NOT_OFFERED = new Set(['name', 'avatar', 'x_id', 'x_followers', 'points', 'hn_story']);
+
+/** What can be said about an entry of this kind on the public graph. */
+export const editable = (list: readonly Predicate[], kind: string) =>
+  list.filter((p) => !p.meta.private && !NOT_OFFERED.has(p.id) && (p.subject_kinds.includes(kind) || p.subject_kinds.includes('*')) && kind !== 'list');
+
+/** "2023", "2023-05" or "2023-05-01" as a date; null when it is none of them. */
+export function readDate(text: string): string | null {
+  const m = /^(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?$/.exec(text.trim());
+  return m ? `${m[1]}-${(m[2] ?? '1').padStart(2, '0')}-${(m[3] ?? '1').padStart(2, '0')}` : null;
+}
+const showDate = (iso: string | null | undefined) => (iso ? iso.slice(0, 10).replace(/-01-01$/, '') : '');
+
+function useSend(onDone?: () => void) {
+  const client = useApi();
+  const may = useMayEdit();
+  const { refresh } = useSession();
+  const [error, setError] = useState<ReactNode>(null);
+  const [busy, setBusy] = useState(false);
+  const send = async (body: EditBody, from: string) => {
+    const source = from.trim();
+    if (may === 'suggest' && !source) {
+      setError('Say where this comes from, so a steward can check it.');
+      return null;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const done = await client.edit({ ...body, ...(source ? (/^https?:\/\/\S+$/.test(source) ? { source } : { note: source }) : {}) });
+      clearCache();
+      refresh();
+      toast(done.published ? 'Published' : 'Sent to the stewards');
+      onDone?.();
+      return done;
+    } catch (err) {
+      const there = err instanceof ApiError && err.body?.error === 'exists' ? Object.values(err.body.entities ?? {})[0] : undefined;
+      setError(there ? <>That is already here as {there.name ?? there.id}. Pick it instead.</> : sentence(err));
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { may, send, busy, error, setError };
+}
+
+function Source({ value, onChange, needed }: { value: string; onChange: (v: string) => void; needed: boolean }) {
+  return (
+    <Labeled label={needed ? 'Where this comes from' : 'Where this comes from (optional)'}>
+      {(id) => <Input id={id} maxLength={1000} placeholder="A link, or how you know" value={value} onChange={(e) => onChange(e.target.value)} />}
+    </Labeled>
+  );
+}
+
+const problem = (error: ReactNode) =>
+  error && (
+    <p className="field-error" role="alert">
+      {error}
+    </p>
+  );
+
+export interface EditFactProps {
+  entity: Pick<EntityRef, 'id' | 'kind' | 'name'>;
+  /** Left out, the person first picks what to add. */
+  predicate?: string;
+  /** The fact to change; left out, a new one is added. */
+  fact?: Fact;
+  onDone?: () => void;
+}
+
+export function EditFact({ entity, predicate: given, fact, onDone }: EditFactProps) {
+  const may = useMayEdit();
+  const { list, byId } = usePredicates();
+  const [picked, setPicked] = useState<string | null>(null);
+  if (!may) return null;
+  const id = given ?? fact?.predicate ?? picked;
+  const predicate = id ? byId.get(id) : undefined;
+  const options = editable(list, entity.kind).map((p) => ({ value: p.id, label: p.object_kind || p.id !== 'founded_year' ? labelOf(p.id, byId) : 'Year founded' }));
+  return (
+    <div className="edit-fact">
+      {!given && !fact && (
+        <Labeled label="Add">{(fieldId) => <Select id={fieldId} label="What to add" placeholder="Choose what to add" value={picked} onChange={setPicked} options={options} />}</Labeled>
+      )}
+      {predicate && <FactForm key={predicate.id} entity={entity} predicate={predicate} fact={fact} onDone={onDone} />}
+    </div>
+  );
+}
+
+function FactForm({ entity, predicate, fact, onDone }: { entity: EditFactProps['entity']; predicate: Predicate; fact?: Fact; onDone?: () => void }) {
+  const { may, send, busy, error, setError } = useSend(onDone);
+  const { byId } = usePredicates();
+  const label = labelOf(predicate.id, byId);
+  const edge = predicate.object_kind !== null;
+  const details = Object.entries(predicate.meta.props ?? {}).filter(([, type]) => type === 'text' || type === 'url');
+  const record = typeof fact?.value === 'object' && fact.value !== null && !Array.isArray(fact.value) ? (fact.value as Record<string, unknown>) : null;
+  const [value, setValue] = useState(fact && !record && fact.value !== null ? String(fact.value) : '');
+  const [props, setProps] = useState<Record<string, string>>(() => Object.fromEntries(details.map(([k]) => [k, typeof record?.[k] === 'string' ? (record[k] as string) : ''])));
+  const [object, setObject] = useState(fact?.object?.id ?? '');
+  const [fresh, setFresh] = useState<string | null>(null);
+  const [from, setFrom] = useState(showDate(fact?.valid_from));
+  const [to, setTo] = useState(showDate(fact?.valid_to));
+  const [source, setSource] = useState('');
+  const [removing, setRemoving] = useState(false);
+  const number = predicate.meta.value_type === 'int' || predicate.meta.value_type === 'number';
+  const structured = !edge && details.length > 0;
+  const dated = edge || structured;
+  const once = POINT_IN_TIME.has(predicate.id);
+  const subject = { id: entity.id };
+  const old = fact && { op: 'remove' as const, subject, predicate: predicate.id, ...(fact.object ? { object: { id: fact.object.id } } : { value: fact.value }) };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (removing) return void (await send({ changes: [old!] }, source));
+    const [start, end] = [readDate(from), readDate(to)];
+    if ((from.trim() && !start) || (to.trim() && !end)) return setError('Write a date as 2023, 2023-05 or 2023-05-01.');
+    const filled = Object.fromEntries(Object.entries(props).flatMap(([k, v]) => (v.trim() ? [[k, v.trim()]] : [])));
+    const extra = { ...(record ?? {}), ...Object.fromEntries(details.map(([k]) => [k, filled[k]])) };
+    const kept = Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined));
+    const said = structured || edge ? (Object.keys(kept).length ? kept : null) : number ? Number(value) : value.trim();
+    const target = fresh !== null ? { new: 'it' } : { id: object };
+    const same = JSON.stringify(said) === JSON.stringify(fact?.value ?? null);
+    await send(
+      {
+        ...(fresh !== null ? { new: { it: { kind: predicate.object_kind! } } } : {}),
+        changes: [
+          ...(old && (edge ? fact.object!.id !== object || fresh !== null : predicate.cardinality === 'many' && !same) ? [old] : []),
+          ...(fresh !== null ? [{ op: 'set' as const, subject: { new: 'it' }, predicate: 'name', value: fresh.trim() }] : []),
+          { op: 'set', subject, predicate: predicate.id, ...(edge ? { object: target } : {}), ...(said === null ? {} : { value: said }), ...(dated ? { valid_from: start, valid_to: once ? null : end } : {}) },
+        ],
+      },
+      source,
+    );
+  };
+  const ready = removing || (edge ? !!object || !!fresh?.trim() : structured ? Object.values(props).some((v) => v.trim()) : value.trim() !== '' && (!number || Number.isFinite(Number(value))));
+  const kind = predicate.object_kind === '*' ? undefined : (predicate.object_kind ?? undefined);
+
+  return (
+    <form className="edit-form" onSubmit={submit}>
+      {removing ? (
+        <p>
+          Remove <b>{fact!.object ? (fact!.object.name ?? fact!.object.id) : value || label}</b> from {label.toLowerCase()}?
+        </p>
+      ) : (
+        <>
+          {edge && fresh === null && (
+            <div className="labeled">
+              <span className="labeled-name">{label}</span>
+              <EntityPicker label={label} kind={kind} value={object} onChange={setObject} placeholder={kind ? `Find a ${kind}` : 'Find an entry'} />
+              {!object && kind && (
+                <button type="button" className="link-btn" onClick={() => setFresh('')}>
+                  Not here yet? Add it
+                </button>
+              )}
+            </div>
+          )}
+          {fresh !== null && (
+            <Labeled label={`Name of the new ${kind}`}>{(id) => <Input id={id} autoFocus maxLength={200} value={fresh} onChange={(e) => setFresh(e.target.value)} />}</Labeled>
+          )}
+          {!edge && !structured && (
+            <Labeled label={label}>
+              {(id) =>
+                LONG.has(predicate.id) ? (
+                  <TextArea id={id} autoFocus rows={4} maxLength={2000} value={value} onChange={(e) => setValue(e.target.value)} />
+                ) : (
+                  <Input id={id} autoFocus inputMode={number ? 'numeric' : undefined} maxLength={1000} value={value} onChange={(e) => setValue(e.target.value)} />
+                )
+              }
+            </Labeled>
+          )}
+          {details.map(([k]) => (
+            <Labeled key={k} label={k.charAt(0).toUpperCase() + k.slice(1)}>
+              {(id) => <Input id={id} maxLength={500} value={props[k]} onChange={(e) => setProps({ ...props, [k]: e.target.value })} />}
+            </Labeled>
+          ))}
+          {dated && (
+            <div className="edit-dates">
+              <Labeled label={once ? 'When' : 'From'}>{(id) => <Input id={id} placeholder="2023" value={from} onChange={(e) => setFrom(e.target.value)} />}</Labeled>
+              {!once && <Labeled label="Until">{(id) => <Input id={id} placeholder="now" value={to} onChange={(e) => setTo(e.target.value)} />}</Labeled>}
+            </div>
+          )}
+        </>
+      )}
+      <Source value={source} onChange={setSource} needed={may === 'suggest'} />
+      {problem(error)}
+      <div className="edit-actions">
+        {fact && !removing && (
+          <Button variant="ghost" onClick={() => setRemoving(true)}>
+            Remove
+          </Button>
+        )}
+        {removing && (
+          <Button variant="ghost" onClick={() => setRemoving(false)}>
+            Back
+          </Button>
+        )}
+        <Button type="submit" variant={removing ? 'danger' : 'primary'} disabled={busy || !ready}>
+          {removing ? (may === 'publish' ? 'Remove' : 'Suggest removing') : may === 'publish' ? 'Save' : 'Suggest'}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+const firstIdentity = (kind: string, byId: ReadonlyMap<string, Predicate>) =>
+  (kind === 'person' ? ['x_handle', 'website', 'url'] : ['domain', 'website', 'url', 'x_handle'])
+    .map((p) => byId.get(p))
+    .find((p) => p && (p.subject_kinds.includes(kind) || p.subject_kinds.includes('*')));
+
+/** A dialog that adds an entry of one kind and opens it. */
+export function NewEntry({ kind, open, onClose }: { kind: string; open: boolean; onClose: () => void }) {
+  const { may, send, busy, error } = useSend();
+  const { byId } = usePredicates();
+  const navigate = useNavigate();
+  const [name, setName] = useState('');
+  const [key, setKey] = useState('');
+  const [source, setSource] = useState('');
+  if (!may) return null;
+  const identity = firstIdentity(kind, byId);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const it = { new: 'it' };
+    const done = await send(
+      {
+        new: { it: { kind } },
+        changes: [
+          { op: 'set', subject: it, predicate: 'name', value: name.trim() },
+          ...(identity && key.trim() ? [{ op: 'set' as const, subject: it, predicate: identity.id, value: key.trim() }] : []),
+        ],
+      },
+      source || (key.trim() && isUrlLike(key.trim()) ? key.trim() : ''),
+    );
+    if (!done) return;
+    onClose();
+    setName('');
+    setKey('');
+    setSource('');
+    if (done.published) navigate(`/e/${encodeURIComponent(done.entities.it!)}`);
+  };
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()} title={`Add a ${kind}`} width={400}>
+      <form className="edit-form" onSubmit={submit}>
+        <Labeled label="Name">{(id) => <Input id={id} required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}</Labeled>
+        {identity && <Labeled label={identity.id === 'x_handle' ? 'X handle' : labelOf(identity.id, byId)}>{(id) => <Input id={id} maxLength={500} value={key} onChange={(e) => setKey(e.target.value)} />}</Labeled>}
+        <Source value={source} onChange={setSource} needed={may === 'suggest'} />
+        {problem(error)}
+        <div className="edit-actions">
+          <Button type="submit" variant="primary" disabled={busy || !name.trim()}>
+            {may === 'publish' ? 'Add' : 'Suggest'}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
