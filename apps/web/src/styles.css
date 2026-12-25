@@ -3215,3 +3215,174 @@ a.elink:hover .elink-name {
     max-width: 120px;
   }
 }
+
+/* ── Your lists ─────────────────────────────────────────────────────────── */
+
+.save {
+  position: relative;
+}
+
+/* The header animates in, which makes it a stacking context; lift it while the popover is open. */
+.entity-head:has(.save-pop) {
+  position: relative;
+  z-index: 5;
+}
+
+.save-pop {
+  width: min(340px, calc(100vw - 2 * var(--gutter)));
+}
+
+.save-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.save-lists {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  border-top: 1px solid var(--rule-2);
+}
+
+.save-lists:empty {
+  display: none;
+}
+
+.save-lists label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  border-bottom: 1px solid var(--rule-2);
+  cursor: pointer;
+}
+
+.save-lists input {
+  accent-color: var(--accent);
+}
+
+.save-name {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--serif);
+  font-size: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.save-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.server-form .list-shelf {
+  flex: 0 1 150px;
+}
+
+.save-pop .server-form .field:first-child {
+  flex-basis: 100%;
+}
+
+.save-pop .server-form .list-shelf {
+  flex: 1 1 0;
+}
+
+.lists-page .page-head {
+  padding: clamp(28px, 5vw, 48px) 0 22px;
+  display: grid;
+  gap: 10px;
+}
+
+.list-new {
+  max-width: 520px;
+  margin-bottom: 8px;
+}
+
+.list-new .field {
+  height: 36px;
+}
+
+.list-card {
+  margin-top: 34px;
+}
+
+.list-card header {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--ink);
+}
+
+.list-card h2 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 24px;
+  font-weight: 460;
+  line-height: 1.15;
+}
+
+.list-meta {
+  flex: 1;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.list-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.list-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.list-items li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--rule-2);
+}
+
+.list-items .elink {
+  flex: 0 1 auto;
+}
+
+.list-items .kind {
+  flex: none;
+}
+
+.list-note {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list-items .icon-btn {
+  margin-left: auto;
+}
+
+.list-empty {
+  margin: 14px 0 0;
+  font-size: 14px;
+  color: var(--ink-3);
+}

@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
+import { SaveToList } from '../components/SaveToList';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ApiError, isRedirect, type EntityView, type Fact } from '../api';
 import { Avatar, CopyButton, EntityLink, FactProvenance, HandleHint, Icon, KindTag, Skel, SkelRows, SourceBadge, graphPath } from '../components/bits';
@@ -271,6 +272,12 @@ export function EntityBody({ view, preds }: { view: EntityView; preds: Predicate
           <Link to={graphPath(view.id)} className="btn">
             <Icon name="graph" /> Neighborhood graph
           </Link>
+          {view.kind !== 'list' && (
+            <SaveToList
+              entity={{ id: view.id, kind: view.kind, name: view.name }}
+              saved={view.incoming.some((f) => f.predicate === 'includes' && f.subject.id.startsWith('local:list:'))}
+            />
+          )}
           <a className="btn ghost" href={`${client.base}/v0/entities/${encodeURIComponent(view.id)}`} target="_blank" rel="noreferrer">
             JSON <Icon name="ext" size={12} />
           </a>
