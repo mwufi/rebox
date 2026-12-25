@@ -113,7 +113,7 @@ describe('query sort and count', () => {
     const body = { find: 'company', where: mine, sort: { predicate: 'headcount', order: 'desc' }, columns: [{ predicate: 'headcount' }] };
     const alice = await q(body, { 'x-rebox-viewer': 'alice' });
     expect(ids(alice)).toEqual([ada, bo, cy, del]);
-    expect(row(alice, ada).cells.headcount.items[0]).toEqual({ value: 500, source: 'notes' });
+    expect(row(alice, ada).cells.headcount.items[0]).toEqual({ value: 500, source: 'notes', layer: 'user/alice/notes' });
     expect(ids(await q(body))).toEqual([bo, cy, ada, del]);
   });
 

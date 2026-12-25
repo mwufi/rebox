@@ -3,8 +3,11 @@ import { ExternalLink } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Fact } from '../api';
-import { botName, dayText, hostOf, isUrlLike, plural, scopeOf, sourceName } from '../lib/format';
-import { Button, Popover } from '../ui';
+import { botName, dayText, hostOf, isUrlLike, plural, sourceName } from '../lib/format';
+import { PRIVATE_SAYS, spaceOfLayer } from '../lib/audience';
+import { useSession } from '../lib/session';
+import { Button, Popover, SpaceIcon } from '../ui';
+import { Audience } from './Audience';
 import { workerPath } from './bits';
 import { EditFact } from './EditFact';
 import { useCanChange } from './Editing';
@@ -14,7 +17,11 @@ export interface SourceLink {
   title?: string;
 }
 
-const VISIBLE_TO: Record<string, string> = { public: 'Everyone', team: 'Your team', firm: 'Your team', user: 'Only you' };
+/** Who or what says so: a person by name, else the source. What is private to the reader can only be theirs. */
+function useSaidBy() {
+  const me = useSession().card?.you.id;
+  return (f: Fact) => (spaceOfLayer(f.layer) === 'me' || (f.by && f.by.id === me) ? 'You' : f.by ? (f.by.name ?? f.by.id) : sourceName(f.source));
+}
 
 interface Shown {
   fact: Fact;
@@ -29,15 +36,16 @@ const supportOf = ({ fact, count }: Shown) => count ?? fact.support ?? 1;
 function Detail({ fact, label, links, count, close }: Shown & { close: () => void }) {
   const [editing, setEditing] = useState(false);
   const canChange = useCanChange()(fact) && !links;
+  const saidBy = useSaidBy()(fact);
   const n = supportOf({ fact, count });
   const cited: (SourceLink & { quote?: string | null; by?: string | null; at?: string | null })[] =
     (links ?? (fact.evidence ?? []).map((e) => ({ url: e.url, quote: e.quote, by: e.author, at: e.observed_at }))).filter((c) => isUrlLike(c.url));
   if (editing) return <EditFact entity={fact.subject} fact={fact} onDone={close} />;
   return (
-    <section className="source-detail" aria-label={label ?? sourceName(fact.source)}>
+    <section className="source-detail" aria-label={label ?? saidBy}>
       <p className="source-name" title={fact.source_ref}>
-        {label ?? sourceName(fact.source)}
-        {(label || n > 1) && <span className="muted">{[label && sourceName(fact.source), n > 1 && `${plural(n, 'source')} agree`].filter(Boolean).join(' · ')}</span>}
+        {label ?? saidBy}
+        {(label || n > 1) && <span className="muted">{[label && saidBy, n > 1 && `${plural(n, 'source')} agree`].filter(Boolean).join(' · ')}</span>}
       </p>
       {cited.length > 0 && (
         <ul className="source-links" aria-label="Sources">
@@ -58,7 +66,7 @@ function Detail({ fact, label, links, count, close }: Shown & { close: () => voi
           <dt>Updated</dt>
           <dd>{dayText(fact.updated_at)}</dd>
         </div>
-        {fact.worker && (
+        {fact.worker && !fact.by && spaceOfLayer(fact.layer) !== 'me' && (
           <div>
             <dt>Added by</dt>
             <dd>
@@ -68,7 +76,9 @@ function Detail({ fact, label, links, count, close }: Shown & { close: () => voi
         )}
         <div>
           <dt>Visible to</dt>
-          <dd>{VISIBLE_TO[scopeOf(fact.layer)] ?? scopeOf(fact.layer)}</dd>
+          <dd>
+            <Audience space={spaceOfLayer(fact.layer)} />
+          </dd>
         </div>
       </dl>
       {canChange && (
@@ -83,7 +93,9 @@ function Detail({ fact, label, links, count, close }: Shown & { close: () => voi
 /** `also` adds the other facts a row stands for, each with its own source. */
 export function SourceButton({ also = [], ...shown }: Shown & { also?: Shown[] }) {
   const all = [shown, ...also];
-  const names = [...new Set(all.map((s) => sourceName(s.fact.source)))];
+  const saidBy = useSaidBy();
+  const names = [...new Set(all.map((s) => saidBy(s.fact)))];
+  const space = all.map((s) => spaceOfLayer(s.fact.layer)).find(Boolean);
   const more = Math.max(names.length, ...all.map(supportOf)) - 1;
   return (
     <Popover
@@ -92,7 +104,8 @@ export function SourceButton({ also = [], ...shown }: Shown & { also?: Shown[] }
       width={320}
       className="source-pop"
       trigger={
-        <button type="button" className="source" aria-label={`Source: ${names[0]}${more > 0 ? ` and ${more} more` : ''}`}>
+        <button type="button" className="source" aria-label={`Source: ${names[0]}${more > 0 ? ` and ${more} more` : ''}${space ? `. ${PRIVATE_SAYS[space]}` : ''}`}>
+          {space && <SpaceIcon space={space} size={12} />}
           {names[0]}
           {more > 0 && ` +${more}`}
         </button>

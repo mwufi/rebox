@@ -1,6 +1,6 @@
 export { Button, ButtonLink, IconButton, type ButtonProps, type IconButtonProps } from './Button';
 export { Dialog, SidePanel, type DialogProps, type SidePanelProps } from './Dialog';
-export { Avatar, EntityChip, isBlank, OPTION_COLORS, OptionTag, type Option, type OptionColor } from './Entity';
+export { Avatar, EntityChip, isBlank, OPTION_COLORS, OptionTag, PrivateMark, SpaceIcon, type Option, type OptionColor } from './Entity';
 export { Checkbox, Input, Labeled, Select, TextArea, type InputProps, type SelectOption } from './Field';
 export { Menu, type MenuItem, type MenuProps } from './Menu';
 export { EmptyState, PageHeader } from './Page';

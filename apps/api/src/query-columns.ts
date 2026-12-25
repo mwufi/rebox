@@ -39,12 +39,16 @@ export interface CellItem {
   from?: string;
   to?: string;
   source: string;
+  /** The private layer it is in; left out for what is shared. */
+  layer?: string;
 }
 /** `n` is present when the cell has more items than it carries. */
 export interface Cell {
   items: CellItem[];
   n?: number;
 }
+
+const privateLayer = (r: FoldedRow) => (/^(user|team|firm)\//.test(r.layer_id) ? { layer: r.layer_id } : {});
 
 export const columnKey = (c: { p: Predicate; dir: Dir }) => (c.dir === 'in' ? `in:${c.p.id}` : c.p.id);
 
@@ -133,7 +137,7 @@ export async function readCells(tx: Tx, ids: readonly string[], columns: readonl
   if (attrs.length) {
     for (const r of await foldFacts(tx, { roots: ids, dir: 'out', attributesOnly: true, predicates: attrs })) {
       const row = cells.get(r.root)!;
-      (row[r.predicate] ??= { items: [] }).items.push({ value: r.value, source: r.source });
+      (row[r.predicate] ??= { items: [] }).items.push({ value: r.value, source: r.source, ...privateLayer(r) });
     }
   }
   const edges: { key: string; root: string; rows: FoldedRow[]; n: number }[] = [];
@@ -163,7 +167,7 @@ export async function readCells(tx: Tx, ids: readonly string[], columns: readonl
       if (!entity) return [];
       const from = day(r.valid_from);
       const to = day(r.valid_to);
-      return [{ entity, source: r.source, ...(r.value ? { value: r.value } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) }];
+      return [{ entity, source: r.source, ...privateLayer(r), ...(r.value ? { value: r.value } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) }];
     });
     cells.get(e.root)![e.key] = e.n > items.length ? { items, n: e.n } : { items };
   }

@@ -53,6 +53,17 @@
   text-overflow: ellipsis;
 }
 
+/* What only some can see lies on their paper, here as everywhere. */
+.row-list-by[data-space] {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--space-paper);
+}
+
+.tr .td[data-space] {
+  background: var(--space-paper);
+}
+
 .td[data-num],
 .th[data-num] button,
 .th[data-num] .th-plain {

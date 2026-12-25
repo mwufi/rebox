@@ -18,7 +18,15 @@ export interface Principal {
   viewer: string | null;
   /** role 'worker': the external worker this token belongs to (CONTRACTS §12). */
   workerId?: string;
+  /**
+   * The account that asked to be answered as everyone is (X-Rebox-See: everyone). It reads and may do what
+   * a visitor does, but it is let into a graph for members only, where everyone means every member.
+   */
+  seenBy?: string;
 }
+
+/** Whether a caller gets past the door of a graph for members only (CONTRACTS §15). */
+export const isMember = (p: Principal): boolean => p.role !== 'anonymous' || p.seenBy !== undefined;
 
 /** External worker tokens: `rbxw_<worker id>_<32 hex>` (CONTRACTS §12). */
 const WORKER_TOKEN_RE = /^rbxw_([a-z0-9][a-z0-9-]{2,62})_([0-9a-f]{32})$/;
@@ -126,7 +134,7 @@ async function verifyUserToken(db: Db, token: string, { sessionDays, idleMinutes
  */
 export async function authenticate(
   config: Config,
-  headers: { authorization?: string | undefined; viewer?: string | undefined },
+  headers: { authorization?: string | undefined; viewer?: string | undefined; see?: string | undefined },
   db?: Db,
 ): Promise<Principal> {
   let role: Role = 'anonymous';
@@ -153,6 +161,10 @@ export async function authenticate(
       graphRole = account.graphRole;
     } else throw unauthorized();
   }
+
+  const see = headers.see?.trim();
+  if (see && see !== 'everyone') throw badRequest('X-Rebox-See must be everyone');
+  if (see && role === 'user') return { role: 'anonymous', viewer: null, seenBy: viewer! };
 
   const rawViewer = headers.viewer?.trim();
   if (rawViewer && config.env === 'dev' && role !== 'user') {

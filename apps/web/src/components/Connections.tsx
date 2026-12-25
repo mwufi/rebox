@@ -3,6 +3,7 @@ import { Table2 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { EntityRef, Fact } from '../api';
+import { spaceOfLayer } from '../lib/audience';
 import { compareEdges, tieText, type FactGroup, type PredicateIndex, type TieGroup } from '../lib/facts';
 import { edgeProps, factWhen, shortDate } from '../lib/format';
 import { useApi } from '../lib/hooks';
@@ -25,9 +26,11 @@ const whenText = (f: Fact) => {
   return `${LASTING.has(f.predicate) ? 'Since ' : ''}${shortDate(f.valid_from)}`;
 };
 
-function Row({ entity, note, when, edit, source }: { entity: EntityRef; note?: string; when?: string; edit: ReactNode; source: ReactNode }) {
+function Row({ entity, facts, note, when, edit, source }: { entity: EntityRef; facts: Fact[]; note?: string; when?: string; edit: ReactNode; source: ReactNode }) {
+  // A link that is also known to everyone is not a private one.
+  const spaces = facts.map((f) => spaceOfLayer(f.layer));
   return (
-    <li>
+    <li data-space={(spaces.every(Boolean) && spaces[0]) || undefined}>
       <EntityChip entity={entity} size={28} />
       {note && <span className="link-note">{note}</span>}
       {when && <span className="link-when">{when}</span>}
@@ -50,7 +53,7 @@ export function TiedList({ group }: { group: TieGroup }) {
           const [first, ...rest] = tie.facts;
           const dated = tie.facts.find((f) => whenText(f.fact));
           return (
-            <Row key={tie.entity.id} entity={tie.entity} note={tieText(tie)} when={dated && whenText(dated.fact)} edit={!rest.length && <EditButton fact={first!.fact} />} source={<SourceButton {...first!} label={rest.length ? first!.label : undefined} also={rest} />} />
+            <Row key={tie.entity.id} entity={tie.entity} facts={tie.facts.map((f) => f.fact)} note={tieText(tie)} when={dated && whenText(dated.fact)} edit={!rest.length && <EditButton fact={first!.fact} />} source={<SourceButton {...first!} label={rest.length ? first!.label : undefined} also={rest} />} />
           );
         })}
       </ul>
@@ -124,7 +127,7 @@ export function EdgeGroup({ group, side, entityId, entity, preds }: { group: Fac
       <ul className="links">
         {facts.map((f) => {
           const other = otherOf(f);
-          return <Row key={`${other.id}|${f.layer}|${f.valid_from}`} entity={other} note={edgeProps(f.value)} when={whenText(f)} edit={<EditButton fact={f} />} source={<SourceButton fact={f} />} />;
+          return <Row key={`${other.id}|${f.layer}|${f.valid_from}`} entity={other} facts={[f]} note={edgeProps(f.value)} when={whenText(f)} edit={<EditButton fact={f} />} source={<SourceButton fact={f} />} />;
         })}
       </ul>
       {error && <p className="empty">Could not load more: {error}</p>}

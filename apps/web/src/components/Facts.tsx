@@ -1,5 +1,6 @@
 /** What is known about an entry: field, value, source. */
 import type { Fact } from '../api';
+import { spaceOfLayer } from '../lib/audience';
 import type { FactGroup } from '../lib/facts';
 import { YEARLIKE, dayText, hrefFor, valueText } from '../lib/format';
 import { EditButton } from './Editing';
@@ -42,7 +43,7 @@ export function FactList({ groups }: { groups: FactGroup[] }) {
         <div key={g.predicate}>
           <dt>{g.label}</dt>
           {g.facts.map((f) => (
-            <dd key={`${f.layer}|${attrText(f.value)}`}>
+            <dd key={`${f.layer}|${attrText(f.value)}`} data-space={spaceOfLayer(f.layer) ?? undefined}>
               <Value fact={f} />
               <EditButton fact={f} />
               <SourceButton fact={f} />

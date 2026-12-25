@@ -1,11 +1,10 @@
 /** The first visit to a space, and "New pipeline" later: pick what it is for. */
-import { Lock, Users } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { kindLabel } from '../lib/format';
 import { useTitle } from '../lib/hooks';
 import { useKinds } from '../lib/session';
-import { Button, ButtonLink, EmptyState, Input, Select } from '../ui';
+import { Button, ButtonLink, EmptyState, Input, Select, SpaceIcon } from '../ui';
 import { attempt, spacePath, useCrm } from './space';
 
 export function StartPage() {
@@ -50,7 +49,7 @@ export function StartPage() {
     <div className="crm-start">
       <h1>{pipelines.length ? 'New pipeline' : 'What do you want to keep track of?'}</h1>
       <p className="crm-who">
-        {space === 'team' ? <Users size={14} aria-hidden /> : <Lock size={14} aria-hidden />}
+        <SpaceIcon space={space} />
         {space === 'team' ? 'Only your team sees what you put here.' : 'Only you see what you put here.'}
       </p>
       <ul className="crm-templates">

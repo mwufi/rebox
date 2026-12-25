@@ -61,7 +61,7 @@ export function createLimiter(trustProxy?: boolean, now = () => Date.now()): Lim
       const kind = kindOf(c.req.method, c.req.path);
       // The operator's own two tokens are not limited: the bots and ./rebox use them.
       if (!kind || p.role === 'admin' || p.role === 'ingest') return 0;
-      const who = kind === 'signIn' || p.role === 'anonymous' ? null : (p.workerId ?? p.viewer);
+      const who = kind === 'signIn' ? null : p.role === 'anonymous' ? (p.seenBy ?? null) : (p.workerId ?? p.viewer);
       const limits = PER_MINUTE[kind];
       return who ? take(`${kind}:${p.role}:${who}`, limits.signedIn) : take(`${kind}:${address(c, trustProxy)}`, limits.visitor);
     },

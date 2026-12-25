@@ -7,7 +7,8 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { useHref, useNavigate } from 'react-router-dom';
 import { displayName } from '../../lib/format';
 import { usePhone } from '../../lib/useMedia';
-import { Avatar } from '../Entity';
+import { spaceOfId } from '../../lib/audience';
+import { Avatar, PrivateMark } from '../Entity';
 import { IconButton } from '../Button';
 import { Checkbox } from '../Field';
 import { Menu, type MenuItem } from '../Menu';
@@ -376,7 +377,7 @@ function Grid({
             const ticked = selected?.has(row.id) ?? false;
             return (
               <div key={row.id} role="row" aria-rowindex={r + 2} aria-selected={onSelectedChange ? ticked : undefined} className="tr" style={{ transform: `translateY(${r * ROW}px)` }}>
-                <div role="gridcell" id={`${id}-${r}-0`} className="td first" data-active={active?.r === r && active.c === 0 ? '' : undefined} onClick={() => setActive({ r, c: 0 })}>
+                <div role="gridcell" id={`${id}-${r}-0`} className="td first" data-space={spaceOfId(row.entity.id) ?? undefined} data-active={active?.r === r && active.c === 0 ? '' : undefined} onClick={() => setActive({ r, c: 0 })}>
                   {onSelectedChange && (
                     <span
                       className="tick"
@@ -392,6 +393,7 @@ function Grid({
                   <NameLink row={row} hrefOf={hrefOf} awayOf={awayOf} onOpen={onOpen} tabIndex={-1}>
                     {displayName(row.entity)}
                   </NameLink>
+                  <PrivateMark id={row.entity.id} />
                 </div>
                 {columns.map((column, i) => {
                   const value = valueOf(row, column);
@@ -407,6 +409,7 @@ function Grid({
                       id={`${id}-${r}-${i + 1}`}
                       className="td"
                       data-num={NUMERIC.has(column.type) ? '' : undefined}
+                      data-space={row.spaces?.[column.id]}
                       data-active={isActive || isEditing ? '' : undefined}
                       onClick={(e) => {
                         if ((e.target as HTMLElement).closest('a,button')) return;
@@ -522,7 +525,9 @@ function RowList({ label, rows, columns, nameLabel = 'Name', sort, onSortChange,
             <NameLink row={row} hrefOf={hrefOf} awayOf={awayOf} onOpen={onOpen}>
               <Avatar entity={row.entity} size={36} />
               <span className="row-list-text">
-                <span>{displayName(row.entity)}</span>
+                <span>
+                  {displayName(row.entity)} <PrivateMark id={row.entity.id} />
+                </span>
                 <span className="muted small">
                   {lines
                     .map((c) => cellPhrase(c, valueOf(row, c)))
@@ -532,7 +537,7 @@ function RowList({ label, rows, columns, nameLabel = 'Name', sort, onSortChange,
                 </span>
               </span>
               {sorted && (
-                <span className="row-list-by">
+                <span className="row-list-by" data-space={row.spaces?.[sorted.id]}>
                   {sorted.type === 'url' || sorted.type === 'record' ? cellText(sorted, valueOf(row, sorted)) : <CellView column={sorted} value={valueOf(row, sorted)} label={sorted.label} />}
                 </span>
               )}
