@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { isShared } from '../src/keys.js';
 import { checkNormalized, normalizers, type NormalizerName } from '../src/normalize.js';
 import { mint, setupApp, uid } from './helpers.js';
 
@@ -84,5 +85,14 @@ describe('writer and the X spider incident (S12)', () => {
     expect(bad.body.details).toEqual([
       { index: 1, message: 'identity value "http://WWW.com/" is not normalized (url): expected "http://www.com"' },
     ]);
+  });
+});
+
+describe('shared cases of values that do not count (contracts/shared-keys.json)', () => {
+  const { cases } = JSON.parse(readFileSync(file.replace('normalize-cases', 'shared-keys'), 'utf8')) as {
+    cases: { kind: string; predicate: string; value: string; name: string | null; shared: boolean }[];
+  };
+  it.each(cases)('$kind $predicate $value of $name: $shared', (c) => {
+    expect(isShared(c.kind, c.predicate, c.value, c.name)).toBe(c.shared);
   });
 });

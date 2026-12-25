@@ -1,0 +1,24 @@
+{
+ "description": "CONTRACTS §4, values that do not count. apps/api (keys.ts) and apps/worker (keys.py) both load this file: `shared` says whether the value is ignored when matching an entity of this kind and name.",
+ "cases": [
+  {"kind": "company", "predicate": "domain", "value": "github.com", "name": "Acme", "shared": true},
+  {"kind": "company", "predicate": "domain", "value": "github.com", "name": "GitHub, Inc.", "shared": false},
+  {"kind": "company", "predicate": "domain", "value": "github.com", "name": null, "shared": false},
+  {"kind": "company", "predicate": "domain", "value": "acme.ai", "name": "Something Else", "shared": false},
+  {"kind": "company", "predicate": "domain", "value": "acme.github.io", "name": "Acme", "shared": false},
+  {"kind": "company", "predicate": "domain", "value": "x.com", "name": "X Corp.", "shared": false},
+  {"kind": "company", "predicate": "domain", "value": "x.com", "name": "Exa", "shared": true},
+  {"kind": "company", "predicate": "website", "value": "https://linktr.ee", "name": "Acme", "shared": true},
+  {"kind": "company", "predicate": "website", "value": "https://linktr.ee", "name": "Linktree", "shared": false},
+  {"kind": "company", "predicate": "website", "value": "https://linktr.ee/acme", "name": "Acme", "shared": false},
+  {"kind": "person", "predicate": "website", "value": "https://linktr.ee/ada", "name": "Ada", "shared": true},
+  {"kind": "person", "predicate": "website", "value": "https://ada.dev", "name": "Ada", "shared": true},
+  {"kind": "launch", "predicate": "url", "value": "https://acme.ai/launch", "name": "Acme 2", "shared": false},
+  {"kind": "launch", "predicate": "url", "value": "https://producthunt.com", "name": "Acme 2", "shared": true},
+  {"kind": "person", "predicate": "email", "value": "info@acme.ai", "name": "Ada", "shared": true},
+  {"kind": "person", "predicate": "email", "value": "sales+west@acme.ai", "name": "Ada", "shared": true},
+  {"kind": "person", "predicate": "email", "value": "ada+news@acme.ai", "name": "Ada", "shared": false},
+  {"kind": "person", "predicate": "email", "value": "ada@acme.ai", "name": "Ada", "shared": false},
+  {"kind": "person", "predicate": "x_handle", "value": "info", "name": "Ada", "shared": false}
+ ]
+}

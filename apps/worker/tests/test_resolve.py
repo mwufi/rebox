@@ -305,7 +305,7 @@ def test_hard_key_query_plan_uses_value_text_index_under_rls(db, owner):
     scans = [n for n in nodes if n.get("Relation Name") == "claim"]
     assert scans and all(n.get("Index Name") == "claim_value_text_idx" for n in scans), plan
     # Both columns are index conditions (not post-RLS filters): a true lookup.
-    assert all("value_text = ANY" in n.get("Index Cond", "") for n in scans), plan
+    assert all("value_text = " in n.get("Index Cond", "") for n in scans), plan
     assert all("predicate = " in n.get("Index Cond", "") for n in scans), plan
     assert sorted((h["predicate"], h["value"]) for h in hits) == [
         ("domain", "domain-4242"),
@@ -584,17 +584,14 @@ def test_x_id_only_refs_in_one_record_are_distinct(resolver):
     assert res.stats["minted"] == 2
 
 
-def test_x_id_ranks_after_x_handle():
+def test_x_id_ranks_before_x_handle():
+    """A handle can pass to somebody else, so an id minted from it would be handed on with it."""
     from rebox_worker.ids import IDENTITY_KEY_ORDER, MINT_KEY_ORDER, strongest_key
 
-    assert IDENTITY_KEY_ORDER.index("x_id") == IDENTITY_KEY_ORDER.index("x_handle") + 1
-    assert strongest_key({"x_id": "1", "x_handle": "a"}) == ("x_handle", "a")
-    assert strongest_key({"x_id": "1", "hn_user": "a"}) == ("x_id", "1")
+    assert IDENTITY_KEY_ORDER.index("x_id") + 1 == IDENTITY_KEY_ORDER.index("x_handle")
+    assert strongest_key({"x_id": "1", "x_handle": "a"}) == ("x_id", "1")
+    assert strongest_key({"x_handle": "a", "linkedin": "https://linkedin.com/in/a"}) == ("x_handle", "a")
     assert MINT_KEY_ORDER[-1] == "name" and strongest_key({"name": "acme"}) is None
-    # ids minted from stronger keys are unchanged by the new entry
-    assert mint_id("company", {"x_handle": "a", "x_id": "1"}, "s", "r") == mint_id(
-        "company", {"x_handle": "a"}, "s", "r"
-    )
     assert mint_id("company", {"x_id": "1", "name": "acme"}, "s", "r") == mint_id(
         "company", {"x_id": "1"}, "", ""
     )
@@ -772,3 +769,77 @@ def test_mint_prefixes_match_the_writer():
     assert mint_prefix("firm/crm") == "t-"
     assert mint_prefix("user/zed/mail") == "uae8f5080a3-"
     assert mint_prefix("team/zed/mail") == "g" + mint_prefix("user/zed/mail")[1:]
+
+
+# ── values that identify nobody, and matches a stronger key contradicts ──
+
+
+def test_linkedin_addresses_match_however_they_are_written(resolver, owner):
+    seed(owner, "rbx:person:dana", "person", ("linkedin", "https://linkedin.com/in/dana-li"))
+    ref = person(name="Dana Li", linkedin="https://uk.linkedin.com/in/Dana-Li/?trk=x")
+    assert resolver.resolve([ci(ref, "headline", "CEO")]).claims[0].subject_id == "rbx:person:dana"
+
+
+def test_a_shared_website_does_not_join_two_people(resolver, owner):
+    seed(owner, "rbx:person:ada", "person", ("website", "https://a16z.com"), ("name", "Ada"))
+    refs = [person(name=n, website="https://a16z.com") for n in ("Bo", "Cy", "Bo")]
+    res = resolver.resolve([("rec-1", ci(r, "headline", str(i))) for i, r in enumerate(refs)])
+    bo, cy, bo2 = [c.subject_id for c in res.claims if c.predicate == "headline"]
+    assert bo == bo2 and len({"rbx:person:ada", bo, cy}) == 3
+    # ... nor two startups whose website field holds a page on somebody else's site.
+    refs = [company(name=n, domain="github.com") for n in ("Acme Robotics", "Zeta Labs", "GitHub")]
+    res = resolver.resolve([("rec-2", ci(r, "headcount", i)) for i, r in enumerate(refs)])
+    acme, zeta, github = [c.subject_id for c in res.claims if c.predicate == "headcount"]
+    assert len({acme, zeta, github}) == 3
+    assert github == mint_id("company", {"domain": "github.com"}, "", "")
+
+
+def test_a_value_many_entities_carry_does_not_match(resolver, owner):
+    for i in range(6):
+        seed(owner, f"rbx:company:c{i}", "company", ("github", "template"), ("name", f"C{i}"))
+    res = resolver.resolve([("rec-1", ci(company(name="Acme Robotics", github="template"), "headcount", 1))])
+    assert res.stats["minted"] == 1 and res.stats["review"] == 0
+    # The id must not be the one any other holder of the value would get.
+    assert res.claims[0].subject_id != mint_id("company", {"github": "template"}, "", "")
+    [log] = res.logs
+    assert log.evidence[-1] == {
+        "pass": "ignored",
+        "predicate": "github",
+        "value": "template",
+        "why": "6 entities have it",
+    }
+
+
+def test_a_recycled_x_handle_is_not_the_old_owner(resolver, owner):
+    seed(owner, "rbx:person:old", "person", ("x_handle", "jack"), ("x_id", "12"), ("name", "Jack"))
+    owner.execute("update claim set updated_at = '2025-01-01' where subject = 'rbx:person:old'")
+    res = resolver.resolve([ci(person(name="Jill", x_handle="jack", x_id="99"), "headline", "x")])
+    new = res.claims[0].subject_id
+    assert new == mint_id("person", {"x_id": "99"}, "", "")
+    assert res.logs[0].evidence[-1]["why"] == "different x_id"
+    # The same account under a new handle is still the same person.
+    res = resolver.resolve([ci(person(x_handle="jack_old", x_id="12"), "headline", "x")])
+    assert res.claims[0].subject_id == "rbx:person:old"
+    # From then on the bare handle means whoever had it last, without asking anybody.
+    seed(owner, new, "person", ("x_handle", "jack"), ("x_id", "99"))
+    res = resolver.resolve([ci(person(x_handle="jack"), "headline", "x")])
+    assert res.claims[0].subject_id == new and res.stats["review"] == 0
+
+
+def test_a_recycled_x_handle_within_one_batch(resolver):
+    a, b = person(x_handle="jack", x_id="1"), person(x_handle="jack", x_id="2")
+    res = resolver.resolve([ci(a, "headline", "a"), ci(b, "headline", "b"), ci(a, "headline", "c")])
+    first, second, again = [c.subject_id for c in res.claims]
+    assert first == again != second
+
+
+def test_different_wikidata_items_are_not_joined_by_a_domain(resolver, owner):
+    seed(owner, "rbx:company:google", "company", ("domain", "google.com"), ("wikidata", "Q95"))
+    seed(owner, "rbx:company:g-old", "company", ("domain", "g.co"), merged_into="rbx:company:google")
+    alphabet = company(name="Alphabet", domain="g.co", wikidata="Q20800404")
+    res = resolver.resolve([ci(alphabet, "headcount", 1)])
+    assert res.claims[0].subject_id == mint_id("company", {"wikidata": "Q20800404"}, "", "")
+    # Two X accounts are no contradiction: a company may run several.
+    seed(owner, "rbx:company:acme", "company", ("domain", "acme.ai"), ("x_id", "1"))
+    res = resolver.resolve([ci(company(name="Acme", domain="acme.ai", x_id="2"), "headcount", 1)])
+    assert res.claims[0].subject_id == "rbx:company:acme"

@@ -7,6 +7,7 @@ import { PEOPLE_LAYER, type EditMeta } from './edits.js';
 import { canonicalIds, entityRefs, type EntityRef } from './entities.js';
 import { ApiError, validation, type ErrorDetail } from './errors.js';
 import { foldFacts } from './fold.js';
+import { isShared } from './keys.js';
 import { isNormalizerName, normalizers } from './normalize.js';
 import { isEdge, type Predicate, type Vocab } from './vocab.js';
 import type { PeopleActor, Writer } from './writer.js';
@@ -48,7 +49,7 @@ export type Change = z.infer<typeof change>;
 export type Changes = z.infer<typeof changesBody>;
 
 /** Identity keys, strongest first, as the worker mints with them (CONTRACTS §3). */
-const MINT_ORDER = ['wikidata', 'domain', 'github', 'x_handle', 'x_id', 'hn_user', 'hn_story', 'url', 'website'];
+const MINT_ORDER = ['wikidata', 'domain', 'github', 'x_id', 'x_handle', 'linkedin', 'hn_user', 'hn_story', 'url', 'website'];
 const B32 = 'abcdefghijklmnopqrstuvwxyz234567';
 
 function base32(bytes: Buffer): string {
@@ -99,9 +100,11 @@ export function prepare(body: Changes, vocab: Vocab): Changes {
 
 function identityOf(body: Changes, key: string, vocab: Vocab): Map<string, string[]> {
   const out = new Map<string, string[]>();
-  for (const c of body.changes) {
-    if (c.op !== 'set' || !('new' in c.subject) || c.subject.new !== key || typeof c.value !== 'string') continue;
-    if (vocab.predicates.get(c.predicate)?.meta.identity) out.set(c.predicate, [...(out.get(c.predicate) ?? []), c.value]);
+  const { kind } = body.new[key]!;
+  const own = body.changes.flatMap((c) => (c.op === 'set' && 'new' in c.subject && c.subject.new === key && typeof c.value === 'string' ? [{ predicate: c.predicate, value: c.value }] : []));
+  const name = own.find((c) => c.predicate === 'name')?.value ?? null;
+  for (const c of own) {
+    if (vocab.predicates.get(c.predicate)?.meta.identity && !isShared(kind, c.predicate, c.value, name)) out.set(c.predicate, [...(out.get(c.predicate) ?? []), c.value]);
   }
   return out;
 }

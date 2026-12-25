@@ -66,7 +66,7 @@ import logging
 import os
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -85,6 +85,7 @@ from .predicates import Predicate, load_predicates
 from .resolve import (
     AMBIGUOUS_CONFIDENCE,
     LogRow,
+    Pair,
     Resolved,
     Resolver,
     ReviewRow,
@@ -468,7 +469,7 @@ class ImportResolver(Resolver):
             return
         super()._remember(batch, r, context_ids, resolved)
 
-    def _mint(self, batch: _Batch, r: _Ref, record: str) -> _Decision:
+    def _mint(self, batch: _Batch, r: _Ref, record: str, ignored: Mapping[Pair, Any]) -> _Decision:
         origin = self._origin
         if origin and origin.split(":")[1:2] == [r.kind]:
             existing = self._origin_hits.get(origin)
@@ -482,14 +483,15 @@ class ImportResolver(Resolver):
                 )
             identity: dict[str, list[str]] = {}
             for k, v in r.pairs:
-                identity.setdefault(k, []).append(v)
+                if (k, v) not in ignored:
+                    identity.setdefault(k, []).append(v)
             # No minting key (identity-less, or only keys like x_id): the resolver would key the
             # id by record, which differs per claim. Keep the source's id: stable and idempotent.
             if strongest_key(identity) is None:
                 return _Decision(
                     Resolved(origin, minted=True), "minted", 1.0, [{"pass": "mint", "basis": "origin_id"}]
                 )
-        return super()._mint(batch, r, record)
+        return super()._mint(batch, r, record, ignored)
 
     def _pick(self, batch, r, candidates, evidence, *, confidence, how):  # type: ignore[override]
         """Several target entities match: if one of them is the bundle's own id (both instances
