@@ -72,6 +72,7 @@ export function crmRoutes({ db, vocab, writer }: Deps) {
             space: s.id,
             can_manage: s.canManage,
             ...(await loadSettings(tx, s)),
+            has_tasks: (await tx`select 1 from crm_task where layer_id = ${s.layer} limit 1`).length > 0,
             people,
             former_people: await formerPeople(tx, s, people),
             templates: TEMPLATES.filter((t) => t.kinds.every((k) => kinds.has(k))).map(({ id, name, description }) => ({ id, name, description })),
