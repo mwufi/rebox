@@ -91,6 +91,14 @@ describe('EditFact', () => {
     });
   });
 
+  it('asks for dates only when somebody has some to give', async () => {
+    show(PUBLISHER, <EditFact entity={ref(ODILE.id, ODILE.name)} predicate="worked_at" />);
+    expect(await screen.findByLabelText('Worked at')).toBeTruthy();
+    expect(screen.queryByLabelText('From')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Add dates' }));
+    expect(screen.getByLabelText('From')).toBeTruthy();
+  });
+
   it('removes after asking', async () => {
     const { posts } = show(PUBLISHER, <EditFact entity={quill} fact={batch} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Remove' }));
