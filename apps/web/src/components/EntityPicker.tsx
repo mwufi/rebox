@@ -95,12 +95,15 @@ export function EntityPicker({
   value,
   kind,
   onChange,
+  onType,
   placeholder = 'any',
   label,
 }: {
   value: string;
   kind?: string;
   onChange: (id: string) => void;
+  /** What is typed while nothing is picked. */
+  onType?: (text: string) => void;
   placeholder?: string;
   label: string;
 }) {
@@ -139,6 +142,7 @@ export function EntityPicker({
             onClick={() => {
               onChange('');
               setQ('');
+              onType?.('');
               setTimeout(() => inputRef.current?.focus(), 0);
             }}
           >
@@ -177,6 +181,7 @@ export function EntityPicker({
             aria-autocomplete="list"
             onChange={(e) => {
               setQ(e.target.value);
+              onType?.(e.target.value);
               setOpen(true);
             }}
             onFocus={() => setOpen(true)}

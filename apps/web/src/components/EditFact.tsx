@@ -2,7 +2,7 @@
  * Forms that change the public graph: one fact, or a new entry. What the person may do decides whether
  * it is published or goes to a steward. They render nothing for someone who may do neither.
  */
-import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ApiError, type EditBody, type EntityRef, type Fact, type Predicate } from '../api';
 import { labelOf } from '../lib/facts';
@@ -101,14 +101,15 @@ export function EditFact({ entity, predicate: given, fact, onDone }: EditFactPro
   const may = useMayEdit();
   const { list, byId } = usePredicates();
   const [picked, setPicked] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
   if (!may) return null;
   const id = given ?? fact?.predicate ?? picked;
   const predicate = id ? byId.get(id) : undefined;
   const options = editable(list, entity.kind).map((p) => ({ value: p.id, label: p.object_kind || p.id !== 'founded_year' ? labelOf(p.id, byId) : 'Year founded' }));
   return (
-    <div className="edit-fact">
+    <div className="edit-fact" ref={box}>
       {!given && !fact && (
-        <Labeled label="Add">{(fieldId) => <Select id={fieldId} label="What to add" placeholder="Choose what to add" value={picked} onChange={setPicked} options={options} />}</Labeled>
+        <Labeled label="Add">{(fieldId) => <Select id={fieldId} label="What to add" placeholder="Choose what to add" value={picked} onChange={setPicked} options={options} next={() => box.current?.querySelector<HTMLElement>('form :is(input, textarea, .select)')} />}</Labeled>
       )}
       {predicate && <FactForm key={predicate.id} entity={entity} predicate={predicate} fact={fact} onDone={onDone} />}
     </div>
@@ -125,6 +126,7 @@ function FactForm({ entity, predicate, fact, onDone }: { entity: EditFactProps['
   const [value, setValue] = useState(fact && !record && fact.value !== null ? String(fact.value) : '');
   const [props, setProps] = useState<Record<string, string>>(() => Object.fromEntries(details.map(([k]) => [k, typeof record?.[k] === 'string' ? (record[k] as string) : ''])));
   const [object, setObject] = useState(fact?.object?.id ?? '');
+  const [typed, setTyped] = useState('');
   const [fresh, setFresh] = useState<string | null>(null);
   const [from, setFrom] = useState(showDate(fact?.valid_from));
   const [to, setTo] = useState(showDate(fact?.valid_to));
@@ -178,9 +180,9 @@ function FactForm({ entity, predicate, fact, onDone }: { entity: EditFactProps['
           {edge && fresh === null && (
             <div className="labeled">
               <span className="labeled-name">{label}</span>
-              <EntityPicker label={label} kind={kind} value={object} onChange={setObject} placeholder={kind ? `Find ${oneKind(kind)}` : 'Find an entry'} />
+              <EntityPicker label={label} kind={kind} value={object} onChange={setObject} onType={setTyped} placeholder={kind ? `Find ${oneKind(kind)}` : 'Find an entry'} />
               {!object && kind && (
-                <button type="button" className="link-btn" onClick={() => setFresh('')}>
+                <button type="button" className="link-btn" onClick={() => setFresh(typed.trim())}>
                   Not here yet? Add it
                 </button>
               )}
@@ -282,6 +284,7 @@ function NewEntryForm({ kind: given, name: called = '', onDone }: Asked & { onDo
   const [key, setKey] = useState('');
   const [source, setSource] = useState('');
   const kind = given ?? picked;
+  const nameField = useRef<HTMLInputElement>(null);
   const identity = kind ? firstIdentity(kind, byId) : undefined;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -304,9 +307,9 @@ function NewEntryForm({ kind: given, name: called = '', onDone }: Asked & { onDo
   return (
     <form className="edit-form" onSubmit={submit}>
       {!given && (
-        <Labeled label="Kind">{(id) => <Select id={id} label="Kind" placeholder="Choose a kind" value={kind} onChange={setPicked} options={kinds.map((k) => ({ value: k, label: titled(kindLabel(k, 1)) }))} />}</Labeled>
+        <Labeled label="Kind">{(id) => <Select id={id} label="Kind" placeholder="Choose a kind" value={kind} onChange={setPicked} options={kinds.map((k) => ({ value: k, label: titled(kindLabel(k, 1)) }))} next={() => nameField.current} />}</Labeled>
       )}
-      <Labeled label="Name">{(id) => <Input id={id} required autoFocus={!!given} maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}</Labeled>
+      <Labeled label="Name">{(id) => <Input ref={nameField} id={id} required autoFocus={!!given} maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}</Labeled>
       {identity && <Labeled label={identity.id === 'x_handle' ? 'X handle' : labelOf(identity.id, byId)}>{(id) => <Input id={id} maxLength={500} value={key} onChange={(e) => setKey(e.target.value)} />}</Labeled>}
       <Source value={source} onChange={setSource} needed={may === 'suggest'} />
       {problem(error)}
