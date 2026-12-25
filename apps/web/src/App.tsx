@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, Route, Routes, useLocation, useNavigate, Link } from 'react-router-dom';
 import { Icon, entityPath, Skel } from './components/bits';
 import { Suggest } from './components/EntityPicker';
+import { MovedNotice } from './components/Notices';
 import { ServerGate, ServerSwitcher } from './components/Servers';
 import { useTheme } from './lib/hooks';
 import { kindLooks, kindStyles } from './lib/kinds';
@@ -138,7 +139,10 @@ export function Layout() {
           </nav>
         </div>
       </header>
-      <main id="main">{problem ? <ServerGate /> : <Outlet />}</main>
+      <main id="main">
+        <MovedNotice />
+        {problem ? <ServerGate /> : <Outlet />}
+      </main>
       <footer className="foot">
         <div className="wrap">
           <span>

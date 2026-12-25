@@ -10,13 +10,30 @@ import { z } from 'zod';
 import type { Frag, Tx } from './db.js';
 import { decodeCursor, encodeCursor, isIdCursor } from './cursor.js';
 import { isIsoDate, isoToMs } from './dates.js';
-import { entityRefs } from './entities.js';
+import { entityRefs, type EntityRef } from './entities.js';
 import { validation, type ErrorDetail } from './errors.js';
+import {
+  MAX_COLUMNS,
+  columnSchema,
+  isSortKey,
+  planColumn,
+  readCells,
+  sortAfter,
+  sortCte,
+  sortOrder,
+  sortSchema,
+  type Cell,
+  type Column,
+  type Sort,
+  type SortKey,
+} from './query-columns.js';
 import { likeEscape, privateVisibleLayers } from './sqlfrag.js';
 import { isEdge, type Predicate, type Vocab } from './vocab.js';
 
 export const MAX_FILTERS = 10;
 export const MAX_LIMIT = 200;
+/** `count` stops here. */
+export const MAX_COUNT = 10_000;
 
 const scalar = z.union([z.string(), z.number(), z.boolean()]);
 const isoDate = z.string().refine(isIsoDate, 'must be an ISO date or timestamp');
@@ -58,6 +75,9 @@ export const querySchema = z
     where: z.array(z.unknown()).max(MAX_FILTERS).default([]),
     limit: z.number().int().min(1).max(MAX_LIMIT).default(50),
     cursor: z.string().nullish(),
+    columns: z.array(columnSchema).max(MAX_COLUMNS).default([]),
+    sort: sortSchema.nullish(),
+    count: z.boolean().default(false),
   })
   .strict();
 
@@ -75,11 +95,17 @@ export interface QueryPlan {
   filters: CompiledFilter[];
   limit: number;
   after: string | null;
+  columns: Column[];
+  sort: Sort | null;
+  sortAfter: SortKey | null;
+  count: boolean;
 }
 
 export interface QueryResult {
-  results: { id: string; kind: string; name: string | null; reasons: string[] }[];
+  results: (EntityRef & { reasons: string[]; cells?: Record<string, Cell> })[];
   next: string | null;
+  /** With `count`: how many match, up to MAX_COUNT. */
+  count?: number;
 }
 
 function zodMessage(err: z.ZodError): string {
@@ -140,9 +166,25 @@ export function planQuery(body: unknown, vocab: Vocab): QueryPlan {
       filters.push({ type: 'attr', p, f: a });
     }
   });
+  const column = (spec: { predicate: string; dir: 'out' | 'in' }): Column[] => {
+    const c = planColumn(vocab, q.find, spec);
+    if (typeof c !== 'string') return [c];
+    details.push({ index: -1, message: c });
+    return [];
+  };
+  const columns = q.columns.flatMap(column);
+  const sort = q.sort ? (column(q.sort).map((c) => ({ ...c, order: q.sort!.order }))[0] ?? null) : null;
   if (details.length) throw validation(details);
-  const after = decodeCursor(q.cursor, isIdCursor)?.id ?? null;
-  return { find: q.find, filters, limit: q.limit, after };
+  return {
+    find: q.find,
+    filters,
+    limit: q.limit,
+    after: sort ? null : (decodeCursor(q.cursor, isIdCursor)?.id ?? null),
+    columns,
+    sort,
+    sortAfter: sort ? decodeCursor(q.cursor, isSortKey) : null,
+    count: q.count,
+  };
 }
 
 // ── SQL generation ──────────────────────────────────────────────────────────────────────────
@@ -335,6 +377,8 @@ interface Matched {
 interface Row {
   id: string;
   kind: string;
+  /** The value the row was sorted by, as text. */
+  v: string | null;
   reasons: (Matched | null)[];
 }
 
@@ -356,11 +400,25 @@ export async function runQuery(tx: Tx, plan: QueryPlan): Promise<QueryResult> {
     : tx`'[]'::jsonb`;
   const allChecks = checks.reduce((acc, c) => tx`${acc} ${c}`, tx``);
 
+  // `matches` is every match; `inner` is one page of them.
+  const matches =
+    plan.filters.length === 0
+      ? tx`entity e where e.kind = ${plan.find} and e.merged_into is null`
+      : tx`(${plan.filters.map((_, i) => tx`select id from ${tx(`cand_${i}`)}`).reduce((acc, sel) => tx`${acc} intersect ${sel}`)}) k
+          join entity e on e.id = k.id
+          where e.kind = ${plan.find} and e.merged_into is null ${allChecks}`;
   let inner: Frag;
-  if (plan.filters.length === 0) {
+  if (plan.sort) {
+    candidateCtes.push(sortCte(tx, plan.sort));
+    inner = tx`
+      select e.id, e.kind, s.v::text as v, row_number() over (order by ${sortOrder(tx, plan.sort)}) as ord
+      from (select e.id, e.kind from ${matches}) e left join sorted s on s.id = e.id
+      where true ${sortAfter(tx, plan.sort, plan.sortAfter)}
+      order by ord limit ${plan.limit + 1}`;
+  } else if (plan.filters.length === 0) {
     const after = plan.after ? tx`and e.id > ${plan.after}` : tx``;
     inner = tx`
-      select e.id, e.kind from entity e
+      select e.id, e.kind, null as v, 0 as ord from entity e
       where e.kind = ${plan.find} and e.merged_into is null ${after}
       order by e.id
       limit ${plan.limit + 1}`;
@@ -370,7 +428,7 @@ export async function runQuery(tx: Tx, plan: QueryPlan): Promise<QueryResult> {
       .reduce((acc, sel) => tx`${acc} intersect ${sel}`);
     const after = plan.after ? tx`where k.id > ${plan.after}` : tx``;
     inner = tx`
-      select e.id, e.kind
+      select e.id, e.kind, null as v, 0 as ord
       from (select k.id from (${driver}) k ${after} order by k.id) k
       join entity e on e.id = k.id
       where e.kind = ${plan.find} and e.merged_into is null ${allChecks}
@@ -378,23 +436,31 @@ export async function runQuery(tx: Tx, plan: QueryPlan): Promise<QueryResult> {
       limit ${plan.limit + 1}`;
   }
 
+  const ctes = candidateCtes.length ? tx`with ${candidateCtes.reduce((acc, cte) => tx`${acc}, ${cte}`)}` : tx``;
   const rows = await tx<Row[]>`
-    ${candidateCtes.length ? tx`with ${candidateCtes.reduce((acc, cte) => tx`${acc}, ${cte}`)}` : tx``}
-    select e.id, e.kind, ${reasonsSql} as reasons
+    ${ctes}
+    select e.id, e.kind, e.v, ${reasonsSql} as reasons
     from (${inner}) e
-    order by e.id`;
+    order by e.ord, e.id`;
+  const [counted] = plan.count
+    ? await tx<{ n: number }[]>`
+        ${ctes}
+        select count(*)::int as n from (select e.id from ${matches} limit ${MAX_COUNT}) m`
+    : [];
 
   const page = rows.slice(0, plan.limit);
+  const last = page[page.length - 1];
   const refIds = page.flatMap((r) => [r.id, ...r.reasons.flatMap((m) => (m?.other ? [m.other] : []))]);
   const refs = await entityRefs(tx, refIds);
+  const cells = plan.columns.length ? await readCells(tx, page.map((r) => r.id), plan.columns) : null;
   return {
     results: page.map((r) => ({
-      id: r.id,
-      kind: r.kind,
-      name: refs.get(r.id)?.name ?? null,
+      ...(refs.get(r.id) ?? { id: r.id, kind: r.kind, name: null }),
       reasons: plan.filters.map((cf, i) => formatReason(cf, r.reasons[i] ?? null, (id) => refs.get(id)?.name ?? id)),
+      ...(cells ? { cells: cells.get(r.id)! } : {}),
     })),
-    next: rows.length > plan.limit ? encodeCursor({ id: page[page.length - 1]!.id }) : null,
+    next: rows.length > plan.limit && last ? encodeCursor(plan.sort ? { v: last.v, id: last.id } : { id: last.id }) : null,
+    ...(counted ? { count: counted.n } : {}),
   };
 }
 

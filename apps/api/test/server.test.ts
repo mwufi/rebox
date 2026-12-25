@@ -1,9 +1,11 @@
 import { webcrypto } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { loadConfig } from '../src/config.js';
 import { ADMIN, INGEST, nameClaim, setupApp, uid } from './helpers.js';
 
 const open = setupApp();
 const closed = setupApp({ config: { access: 'private', name: 'Reading room', description: 'Authors and their books.' } });
+const left = setupApp({ config: { movedTo: 'https://new.graph.test' } });
 const admin = { authorization: `Bearer ${ADMIN}` };
 
 describe('GET /v0/server', () => {
@@ -20,6 +22,20 @@ describe('GET /v0/server', () => {
     expect((await open.get('/v0/server', admin)).body.you).toEqual({ role: 'admin', can_read: true });
     expect((await open.get('/v0/server', { authorization: `Bearer ${INGEST}` })).body.you.role).toBe('ingest');
     expect((await open.get('/v0/server', { authorization: 'Bearer nope' })).status).toBe(401);
+  });
+});
+
+describe('a server that moved', () => {
+  it('says where it lives now, and says nothing when it has not moved', async () => {
+    expect((await left.get('/v0/server')).body.moved_to).toBe('https://new.graph.test');
+    expect('moved_to' in (await open.get('/v0/server')).body).toBe(false);
+  });
+
+  it('reads REBOX_MOVED_TO as an address and rejects anything else', () => {
+    const env = { DATABASE_URL: 'postgres://x' };
+    expect(loadConfig({ ...env, REBOX_MOVED_TO: 'https://new.graph.test/some/page' }).movedTo).toBe('https://new.graph.test');
+    expect(loadConfig(env).movedTo).toBeNull();
+    expect(() => loadConfig({ ...env, REBOX_MOVED_TO: 'new graph' })).toThrow(/REBOX_MOVED_TO/);
   });
 });
 

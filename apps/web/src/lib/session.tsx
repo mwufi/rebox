@@ -2,8 +2,8 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { ApiError, createClient, type Client, type ServerCard } from '../api';
 import { ApiContext } from './hooks';
 import { kindLooks, lookOf, type Look } from './kinds';
-import { HOME, entryFor, readServers, removeServer, saveServer, serverHref, type ServerEntry } from './servers';
-import { checkServer, type Trust } from './trust';
+import { HOME, entryFor, moveServer, readServers, removeServer, saveServer, serverHref, successorOf, type ServerEntry } from './servers';
+import { checkServer, followMove, noteMove, proveServer, type Trust } from './trust';
 
 export interface Session {
   /** The server this page is browsing. */
@@ -18,7 +18,7 @@ export interface Session {
   loading: boolean;
   signIn(token: string): void;
   signOut(): void;
-  /** Saves a server and opens it. */
+  /** Saves a server and opens it. One already saved under another address (same id) is re-pointed, sign-in included when it proves the pinned key. */
   open(entry: ServerEntry): void;
   forget(key: string): void;
 }
@@ -59,6 +59,9 @@ export function useLook(): (kind: string) => Look {
 }
 
 const go = (href: string) => window.location.assign(href);
+/** The page now open, at the same path on another server. */
+const pageAt = (from: string, to: string) =>
+  serverHref(to, window.location.pathname.slice(serverHref(from, '').length) || '/') + window.location.search + window.location.hash;
 
 export function ServerProvider({
   serverKey,
@@ -72,6 +75,10 @@ export function ServerProvider({
 }) {
   const [servers, setServers] = useState(readServers);
   const server = useMemo(() => entryFor(serverKey, servers), [serverKey, servers]);
+  const successor = given ? undefined : successorOf(serverKey, servers);
+  useEffect(() => {
+    if (successor) go(pageAt(serverKey, successor.key));
+  }, [successor, serverKey]);
   const guarded = !given && server.key !== HOME && !!server.token;
   const [trust, setTrust] = useState<Trust | null>(guarded ? null : 'ok');
   useEffect(() => {
@@ -91,16 +98,19 @@ export function ServerProvider({
   const [state, setState] = useState<{ card?: ServerCard; problem: Session['problem']; loading: boolean }>({ problem: null, loading: true });
 
   useEffect(() => {
-    if (trust === null) return;
+    if (trust === null || successor) return;
     const ctl = new AbortController();
     setState({ problem: null, loading: true });
     client
       .server({ signal: ctl.signal })
-      .then((card) => {
+      .then(async (card) => {
+        const moved = given ? null : await followMove(entryFor(serverKey), card.moved_to, window.location.origin);
+        if (ctl.signal.aborted) return;
+        if (moved) return go(pageAt(serverKey, moved.key));
         if (trust === 'changed') return setState({ card, problem: 'changed', loading: false });
         setState({ card, problem: card.you.can_read ? null : 'private', loading: false });
         const known = readServers().find((e) => e.key === serverKey);
-        if (!known || known.name !== card.name) setServers(saveServer({ ...entryFor(serverKey), name: card.name }));
+        if (!known || known.name !== card.name || (card.id && known.id !== card.id)) setServers(saveServer({ ...entryFor(serverKey), name: card.name, id: card.id ?? known?.id }));
       })
       .catch((err: unknown) => {
         if (ctl.signal.aborted) return;
@@ -110,7 +120,7 @@ export function ServerProvider({
         else setState({ problem: err instanceof ApiError && err.status === 401 ? 'denied' : 'unreachable', loading: false });
       });
     return () => ctl.abort();
-  }, [client, serverKey, trust]);
+  }, [client, given, serverKey, trust, successor]);
 
   const session = useMemo<Session>(
     () => ({
@@ -128,8 +138,18 @@ export function ServerProvider({
         window.location.reload();
       },
       open(entry) {
-        saveServer(entry);
-        go(serverHref(entry.key));
+        void (async () => {
+          const twin = entry.id ? readServers().find((e) => e.key !== HOME && e.key !== entry.key && e.id === entry.id) : undefined;
+          const proven = twin?.pin ? await proveServer(entry.url) : null;
+          if (twin && (!twin.token || proven === twin.pin)) {
+            const moved = moveServer(twin.key, entry, proven ?? undefined);
+            saveServer({ ...moved, name: entry.name ?? moved.name, ...(entry.token ? { token: entry.token, pin: undefined } : {}) });
+            noteMove({ from: twin.key, to: entry.key, name: entry.name ?? moved.name });
+          } else {
+            saveServer(entry);
+          }
+          go(serverHref(entry.key));
+        })();
       },
       forget(key) {
         setServers(removeServer(key));
@@ -141,7 +161,7 @@ export function ServerProvider({
 
   return (
     <SessionContext.Provider value={session}>
-      <ApiContext.Provider value={client}>{trust === null ? null : children}</ApiContext.Provider>
+      <ApiContext.Provider value={client}>{trust === null || successor ? null : children}</ApiContext.Provider>
     </SessionContext.Provider>
   );
 }
