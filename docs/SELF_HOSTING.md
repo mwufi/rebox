@@ -40,6 +40,8 @@ ssh -L 3000:localhost:3000 you@your-server
 
 The certificate is issued and renewed by itself. For an address that only exists inside a VPN, add `--private-tls`; browsers will warn until they trust the server's own certificate authority.
 
+Visitors get a budget of searches and changes a minute, counted by address, so one script cannot take the server down for everyone. If you put your own proxy in front instead of using `--domain`, run `./rebox set REBOX_TRUST_PROXY=true`, or everyone behind it shares one budget. Docker Desktop and rootless Docker hide callers' addresses in the same way; use Docker Engine on Linux for a public graph.
+
 ## A graph for a community
 
 ```bash

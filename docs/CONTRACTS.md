@@ -226,6 +226,7 @@ Every decision writes `resolution_log`. Batch-local cache so one batch resolves 
 | `REBOX_MOVED_TO` | api | set at an address the server has left: the address it lives at now, shown as `moved_to` on the card so explorers follow it (§15) |
 | `REBOX_SETUP_TOKEN` | api | 32 or more characters; makes the first owner (§18) |
 | `REBOX_SESSION_DAYS` | api | `30` (how long a browser stays signed in, §18) |
+| `REBOX_TRUST_PROXY`, `REBOX_RATE_LIMITS` | api | `false`, on in production (§52) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `COSIGN_CLIENT_ID` | api (optional) | offer sign-in with that provider (§18, docs/SIGN_IN.md) |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`, `OIDC_TRUST_EMAIL` | api (optional) | offer sign-in with the graph's own OpenID Connect provider (§18) |
 | `USER_AGENT` | worker | `rebox-bot/0.1 (+https://rebox.example)` |
@@ -446,3 +447,17 @@ A server set up with `./rebox up` has no vocabulary until its owner picks a temp
 - The first template also sets `access` and `writes`. A later one leaves them alone.
 - Table `template` lists the templates in use. An upgrade runs their SQL again, so new predicates arrive without a migration.
 - Sample entries live in `public/sample`, written by `sample-connector-000000` with trust 0.1. Removing the sample deletes them, except an entry that anyone has written about in another layer, private ones included: that one stays with its sample facts and counts as `kept`.
+
+## 52. Request limits
+
+In production every caller has a budget a minute. It refills evenly, so a short burst is fine. Over it, the answer is 429 `{error: "rate_limited", message, retry_after}` with a `Retry-After` header, in seconds.
+
+| What | Visitor, by address | Account or external bot |
+| --- | --- | --- |
+| `GET /v0/search`, `POST /v0/query` | 120 | 300 |
+| any other call under `/v0` that is not a GET | 60 | 300 |
+| `/v0/auth/*`, `/v0/setup` | 30 | 30, by address |
+
+- Other reads are not limited, and neither are the admin and ingest tokens.
+- An IPv6 /64 counts as one address. Behind a proxy, set `REBOX_TRUST_PROXY=true` and the API takes the last address in `X-Forwarded-For`; without it, everyone behind the proxy shares one budget. `./rebox up --domain` and the AWS stack set it.
+- Budgets live in the memory of each API process. Several processes allow that many times more. `REBOX_RATE_LIMITS=off` turns them off, and `REBOX_ENV=dev` has none.

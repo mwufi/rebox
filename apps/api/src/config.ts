@@ -1,5 +1,10 @@
 import { providersFromEnv, type ProviderConfig } from './signin/providers.js';
 
+/** Request limits (CONTRACTS §52). `trustProxy`: callers arrive through a proxy that sets X-Forwarded-For. */
+export interface LimitConfig {
+  trustProxy: boolean;
+}
+
 export interface Config {
   databaseUrl: string;
   port: number;
@@ -19,6 +24,8 @@ export interface Config {
   /** Lets the first person in as the owner, while the graph has none (CONTRACTS §18). */
   setupToken: string | null;
   sessionDays: number;
+  /** Null = no limits. */
+  limits?: LimitConfig | null;
 }
 
 function token(value: string | undefined): string | null {
@@ -97,6 +104,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     providers: providersFromEnv(env),
     setupToken: setupToken(env.REBOX_SETUP_TOKEN),
     sessionDays: sessionDays(env.REBOX_SESSION_DAYS),
+    limits: env.REBOX_ENV === 'dev' || env.REBOX_RATE_LIMITS === 'off' ? null : { trustProxy: env.REBOX_TRUST_PROXY === 'true' },
   };
   if (config.env === 'prod') refuseDevSecrets(config);
   return config;

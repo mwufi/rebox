@@ -147,6 +147,9 @@ empty_machine() {
   nonce="$(printf 'ab%.0s' {1..16})"
   same "it proves its identity at the new address" "https://rebox.test:$https_port" \
     "$(https "https://rebox.test:$https_port/v0/server/proof?nonce=$nonce&origin=https%3A%2F%2Frebox.test%3A$https_port" | json origin)"
+  has "a visitor who searches without pause is slowed down" "$(https -o /dev/null -w '%{http_code} ' --retry 0 "https://rebox.test:$https_port/v0/search?q=ada&n=[1-200]")" "200 429"
+  same "and somebody at another address is not" 200 "$(docker exec "$(container api)" node -e \
+    'fetch("http://127.0.0.1:3000/v0/search?q=ada", { headers: { "x-forwarded-for": "203.0.113.5" } }).then((r) => console.log(r.status))')"
   same "HTTP sends people to HTTPS" 308 "$(https -o /dev/null -w '%{http_code}' "http://rebox.test:$http_port/")"
 
   echo "── data saved by an older version"

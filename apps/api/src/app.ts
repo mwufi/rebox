@@ -11,6 +11,7 @@ import { authenticate, unauthorized, type Principal } from './auth.js';
 import type { Config } from './config.js';
 import type { Db } from './db.js';
 import { ApiError, notFound } from './errors.js';
+import { createLimiter } from './limits.js';
 import { accountRoutes } from './routes/accounts.js';
 import { adminRoutes } from './routes/admin.js';
 import { editRoutes } from './routes/edits.js';
@@ -59,6 +60,7 @@ export function createApp(given: Deps) {
   const deps: RouteDeps = { ...given, settings: createSettings(given.db, given.config) };
   const log = deps.log ?? ((line) => process.stdout.write(`${JSON.stringify(line)}\n`));
   const app = new Hono<AppEnv>();
+  const limiter = deps.config.limits ? createLimiter(deps.config.limits) : null;
 
   app.use(requestId());
   app.use(async (c, next) => {
@@ -75,7 +77,7 @@ export function createApp(given: Deps) {
     });
   });
   // CORS * for /v0/* (CONTRACTS §15).
-  app.use('/v0/*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'PATCH', 'DELETE'], maxAge: 600 }));
+  app.use('/v0/*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'PATCH', 'DELETE'], exposeHeaders: ['Retry-After'], maxAge: 600 }));
   app.use('/auth/*', bodyLimit({ maxSize: 16 * 1024 }));
   app.use('/internal/*', bodyLimit({ maxSize: 16 * 1024 * 1024 }));
   app.use('/v0/*', bodyLimit({ maxSize: 256 * 1024 }));
@@ -87,6 +89,11 @@ export function createApp(given: Deps) {
         deps.db,
       );
       c.set('principal', principal);
+      const wait = limiter?.check(c, principal) ?? 0;
+      if (wait > 0) {
+        c.header('Retry-After', String(wait));
+        return c.json({ error: 'rate_limited', message: `too many requests; try again in ${wait} second${wait === 1 ? '' : 's'}`, retry_after: wait }, 429);
+      }
       if (principal.role === 'anonymous' && !isOpenPath(c.req.path) && (await deps.settings.get()).access === 'private') throw unauthorized();
     }
     await next();
