@@ -143,6 +143,7 @@ Query (AND of filters; v0):
 | `POST /v0/admin/merge {"from","into","review_id?"}` | sets `entity.merged_into`, logs `merge_log`, resolves review item, emits `change` op `merge` |
 | `POST /v0/admin/split {"id"}` | clears `merged_into`, logs, emits `split` |
 | `POST /v0/admin/review/:id/dismiss` | marks dismissed |
+| `POST /v0/admin/predicates {"predicates": [{id, subject_kinds, object_kind, cardinality, meta}]}` | adds or replaces up to 200 predicates → `{"created", "updated"}`. A kind exists once a predicate names it. An attribute cannot become an edge or the reverse (409) |
 
 Reads follow `merged_into` chains: facts of merged-away entities appear on the target; search and query return only un-merged entities.
 
