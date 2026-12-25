@@ -19,13 +19,15 @@ export interface Health {
 const MIN_FREE_BYTES = 2 * 1024 ** 3;
 const NOTHING: WatchConfig = { backupMaxAgeHours: null, alertUrl: null, sources: [] };
 const HOUR_MS = 3_600_000;
+/** Refused sign-ins, tokens and requests in an hour that are worth a look. Someone who mistypes makes a few. */
+const MANY_REFUSALS = 50;
 const short = (s: string | null) => (s ?? 'no reason given').trim().split('\n').pop()!.slice(0, 300);
 
 /** `disk` is the file system the API runs on, which holds the database too when Docker runs both. */
 export async function checkHealth(db: Db, config: Config, diskPath = '/'): Promise<Health> {
   const problems: Problem[] = [];
   const { backupMaxAgeHours, alertUrl, sources } = config.watch ?? NOTHING;
-  const { lastGood, last, bots, stuck, age } = await db.withView(NO_VIEW, async (tx) => {
+  const { lastGood, last, bots, stuck, age, refused } = await db.withView(NO_VIEW, async (tx) => {
     const [lastGood] = await tx<{ at: Date; file: string; bytes: string }[]>`select at, file, bytes from backup_run where ok order by at desc limit 1`;
     const [last] = await tx<{ ok: boolean; error: string | null }[]>`select ok, error from backup_run order by at desc limit 1`;
     // A source is broken when its newest finished job gave up after all its retries.
@@ -40,7 +42,10 @@ export async function checkHealth(db: Db, config: Config, diskPath = '/'): Promi
          and not exists (select 1 from job where status = 'running' or finished_at > now() - interval '6 hours') as stuck`;
     const [{ age }] = await tx<[{ age: number }]>`
       select coalesce(extract(epoch from now() - min(created_at)) * 1000, 0)::float8 as age from server_identity`;
-    return { lastGood, last, bots, stuck, age };
+    const refused = await tx<{ address: string | null; times: number }[]>`
+      select address, sum(coalesce((detail->>'times')::int, 1))::int as times from security_log
+      where action like '%.refused' and at > now() - interval '1 hour' group by address order by times desc`;
+    return { lastGood, last, bots, stuck, age, refused };
   });
 
   if (backupMaxAgeHours !== null) {
@@ -55,6 +60,12 @@ export async function checkHealth(db: Db, config: Config, diskPath = '/'): Promi
       if (sources.includes(b.source)) problems.push({ id: `bot:${b.source}`, message: `The ${b.source} bot keeps failing: ${short(b.last_error)}` });
     }
     if (stuck) problems.push({ id: 'bots', message: 'The bots have stopped: nothing has picked up their work for 6 hours' });
+  }
+
+  const refusals = refused.reduce((n, r) => n + r.times, 0);
+  if (refusals >= MANY_REFUSALS) {
+    const most = refused[0]!;
+    problems.push({ id: 'refused', message: `${refusals} sign-ins or requests were refused in the last hour, ${most.times} of them from ${most.address ?? 'an unknown address'}. See the security log` });
   }
 
   const fs = await statfs(diskPath).catch(() => null);
@@ -110,11 +121,16 @@ export async function reportProblems(db: Db, config: Config, name: string, log: 
 
 export function watchHealth(deps: { db: Db; config: Config; name: () => Promise<string>; log: Log }, everyMs = 5 * 60_000): () => void {
   let busy = false;
+  let pruned = 0;
   const tick = async () => {
     if (busy) return;
     busy = true;
     try {
       await reportProblems(deps.db, deps.config, await deps.name(), deps.log);
+      if (Date.now() - pruned > 24 * HOUR_MS) {
+        await deps.db.withView(NO_VIEW, (tx) => tx`select prune_security_log(${deps.config.logDays ?? 400})`);
+        pruned = Date.now();
+      }
     } catch (err) {
       deps.log({ at: new Date().toISOString(), level: 'error', msg: 'health check failed', error: err instanceof Error ? err.message : String(err) });
     } finally {

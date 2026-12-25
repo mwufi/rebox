@@ -2,6 +2,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, RouteDeps } from '../app.js';
+import { changed } from '../audit.js';
 import { actorId, requireCan } from '../auth.js';
 import { NO_VIEW } from '../db.js';
 import { badRequest, conflict } from '../errors.js';
@@ -34,7 +35,7 @@ const patchBody = z
   .refine((b) => Object.keys(b).length > 0, 'nothing to change');
 
 export function settingsRoutes(deps: RouteDeps) {
-  const { db, settings } = deps;
+  const { audit, db, settings } = deps;
   const app = new Hono<AppEnv>();
 
   app.get('/v0/settings', async (c) => {
@@ -60,10 +61,12 @@ export function settingsRoutes(deps: RouteDeps) {
     if (next.access === 'private' && next.joining === 'anyone') {
       throw conflict('a members-only graph cannot let anyone join; set joining to invited as well');
     }
-    await db.withView(NO_VIEW, (tx) => {
+    await db.withView(NO_VIEW, async (tx) => {
       const { join_domains, ...columns } = r.data;
       const row = { ...columns, ...(join_domains ? { join_domains: tx.json(join_domains) } : {}) };
-      return tx`update graph_setting set ${tx(row as never)}, updated_at = now(), updated_by = ${actorId(p)}`;
+      await tx`update graph_setting set ${tx(row as never)}, updated_at = now(), updated_by = ${actorId(p)}`;
+      const detail = changed(now, next, Object.keys(r.data) as (keyof typeof now)[]);
+      if (detail) await audit.record(tx, c, { action: 'settings.changed', detail });
     });
     settings.invalidate();
     return c.json(await settings.get());

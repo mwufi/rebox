@@ -521,6 +521,18 @@ export interface Invite {
 }
 
 /** One claim in a POST /v0/me/claims body (§16). */
+/** One line of the security log (§53). */
+export interface SecurityEvent {
+  id: number;
+  at: string;
+  action: string;
+  /** Null: someone who was not signed in. */
+  actor: { id: string; name: string | null } | null;
+  target: { id: string; name: string | null } | null;
+  address: string | null;
+  detail: Record<string, unknown>;
+}
+
 export interface MyClaim {
   subject: { id: string } | { mint: { id: string; kind: string } };
   predicate: string;
@@ -657,6 +669,8 @@ export function createClient(opts: ClientOptions = {}) {
     changeAccount: (id: string, body: { role?: GraphRole; status?: Account['status'] }) =>
       call<Omit<Account, 'sign_ins'>>('PATCH', `/v0/admin/users/${enc(id)}`, { body }),
     signInLink: (id: string) => call<{ link: string; expires_at: string }>('POST', `/v0/admin/users/${enc(id)}/sign-in-link`, { body: {} }),
+    securityLog: (p: { action?: string; before?: number | null } & Sig = {}) =>
+      call<{ events: SecurityEvent[]; next: number | null }>('GET', `/v0/admin/log${qs({ action: p.action, before: p.before })}`, p),
     invites: (o: Sig = {}) => call<Invite[]>('GET', '/v0/admin/invites', o),
     createInvite: (body: { role: GraphRole; email?: string; uses?: number }) => call<Invite & { link: string }>('POST', '/v0/admin/invites', { body }),
     cancelInvite: (id: string) => call<{ ok: true }>('POST', `/v0/admin/invites/${enc(id)}/cancel`, { body: {} }),

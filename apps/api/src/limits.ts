@@ -3,10 +3,9 @@
  * process: a bucket that holds a minute's worth of requests and refills evenly.
  */
 import type { Context } from 'hono';
-import { getConnInfo } from '@hono/node-server/conninfo';
+import { callerAddress } from './address.js';
 import type { AppEnv } from './app.js';
 import type { Principal } from './auth.js';
-import type { LimitConfig } from './config.js';
 
 /** Requests a minute. Plain page reads are cheap and not limited. */
 const PER_MINUTE = {
@@ -26,13 +25,9 @@ function kindOf(method: string, path: string): Kind | null {
   return method === 'GET' || method === 'HEAD' || method === 'OPTIONS' ? null : 'write';
 }
 
-/** Behind our own proxy the last hop it recorded; anything before that is the caller's claim. */
-function address(c: Context<AppEnv>, trustProxy: boolean): string {
-  const hop = trustProxy ? c.req.header('x-forwarded-for')?.split(',').pop()?.trim() : undefined;
-  // Tests call the app without a socket.
-  const socket = (c.env as { incoming?: unknown } | undefined)?.incoming ? getConnInfo(c).remote.address : undefined;
-  const ip = hop || socket || 'unknown';
-  // One IPv6 customer gets a /64, so count that as one address.
+/** One IPv6 customer gets a /64, so that counts as one address. */
+function address(c: Context<AppEnv>, trustProxy?: boolean): string {
+  const ip = callerAddress(c, trustProxy) ?? 'unknown';
   return ip.includes(':') && !ip.includes('.') ? ip.split(':').slice(0, 4).join(':') : ip;
 }
 
@@ -41,7 +36,7 @@ export interface Limiter {
   check(c: Context<AppEnv>, p: Principal): number;
 }
 
-export function createLimiter(config: LimitConfig, now: () => number = Date.now): Limiter {
+export function createLimiter(trustProxy?: boolean, now: () => number = Date.now): Limiter {
   const buckets = new Map<string, { left: number; at: number }>();
   let pruned = now();
 
@@ -68,7 +63,7 @@ export function createLimiter(config: LimitConfig, now: () => number = Date.now)
       if (!kind || p.role === 'admin' || p.role === 'ingest') return 0;
       const who = kind === 'signIn' || p.role === 'anonymous' ? null : (p.workerId ?? p.viewer);
       const limits = PER_MINUTE[kind];
-      return who ? take(`${kind}:${p.role}:${who}`, limits.signedIn) : take(`${kind}:${address(c, config.trustProxy)}`, limits.visitor);
+      return who ? take(`${kind}:${p.role}:${who}`, limits.signedIn) : take(`${kind}:${address(c, trustProxy)}`, limits.visitor);
     },
   };
 }

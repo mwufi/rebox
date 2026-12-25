@@ -81,6 +81,7 @@ Run these in the `rebox` folder.
 | `./rebox sign-in-link <account id>` | a one-time sign-in link for someone who is locked out; without an id it lists the accounts |
 | `./rebox set KEY=value` | changes a setting and restarts |
 | `./rebox logs` | follows the logs |
+| `./rebox security-log` | who signed in, changed people or settings, or took data out, as CSV |
 | `./rebox stop` / `./rebox up` | stops and starts; the data stays |
 
 Settings live in `rebox.env`. `.env.example` describes each one, including the API keys that turn on more sources.
@@ -98,7 +99,7 @@ A new graph is empty and nothing writes to it by itself. To fill it from the out
 
 ## Alerts
 
-Rebox checks itself every five minutes: did the backups work, are the bots running, is the disk filling up. Give it a web address to tell you:
+Rebox checks itself every five minutes: did the backups work, are the bots running, is the disk filling up, is somebody trying to get in. Give it a web address to tell you:
 
 ```bash
 ./rebox alerts https://hooks.slack.com/services/...
@@ -113,7 +114,20 @@ A server that is down cannot send anything. For that, let an uptime service of y
 | The last backup failed / No backup for … hours | `./rebox logs backup` says why. Most often the disk is full: free some space, then run `./rebox backup` |
 | The … bot keeps failing | `./rebox logs worker`. A key that ran out: `./rebox set EXA_API_KEY=...`. To go on without it, run `./rebox bots on` with the others |
 | The bots have stopped | `./rebox up` starts them again |
+| … sign-ins or requests were refused in the last hour | Somebody is trying keys, or a script still uses an old one. Settings → Security log says from where |
 | The disk is almost full | Keep fewer backups (`./rebox set BACKUP_KEEP=7`), and run `docker image prune` to delete leftovers of old builds |
+
+## The security log
+
+**Settings → Security log** shows owners who signed in, who was refused, who changed people, settings and bots, and who downloaded or deleted the Team's data, each with the time and the address it came from. **Download CSV** saves all of it, and so does this:
+
+```
+./rebox security-log > security-log.csv
+```
+
+- Nobody can change or delete an event through Rebox. Events are kept for 400 days; `./rebox set REBOX_LOG_DAYS=730` keeps them for two years.
+- Somebody with root on the server can reach the database, so a firm that needs proof keeps a copy elsewhere. Every event is also a line in the server's own log (`./rebox logs api`) with `"msg":"security"`. Point your log collector at Docker's logs.
+- What the operator does with `./rebox` appears as `admin`. Who had a shell on the server is in the server's own log.
 
 ## Backups
 

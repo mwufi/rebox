@@ -241,6 +241,7 @@ Every decision writes `resolution_log`. Batch-local cache so one batch resolves 
 | `REBOX_MOVED_TO` | api | set at an address the server has left: the address it lives at now, shown as `moved_to` on the card so explorers follow it (§15) |
 | `REBOX_SETUP_TOKEN` | api | 32 or more characters; makes the first owner (§18) |
 | `REBOX_SESSION_DAYS` | api | `30` (how long a browser stays signed in, §18) |
+| `REBOX_LOG_DAYS` | api | `400` (how long the security log keeps an event, §53) |
 | `REBOX_ALERT_URL`, `REBOX_BACKUP_MAX_AGE_HOURS` | api | unset (§51) |
 | `REBOX_TRUST_PROXY`, `REBOX_RATE_LIMITS` | api | `false`, on in production (§52) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `COSIGN_CLIENT_ID` | api (optional) | offer sign-in with that provider (§18, docs/SIGN_IN.md) |
@@ -555,7 +556,7 @@ A server set up with `./rebox up` has no vocabulary until its owner picks a temp
 | `GET /v0/admin/health` | owner: `{ok, version, problems: [{id, message}], last_backup: {at, file, bytes}, disk: {free, total}, alerts}` |
 | `POST /v0/admin/health/test` | owner: sends a test message to `REBOX_ALERT_URL`; 409 when it is not set or does not answer |
 
-- Problems: the last backup failed, or none for `REBOX_BACKUP_MAX_AGE_HOURS` (unset = nobody makes backups here); a bot of `REBOX_SOURCES` whose newest job used up its retries; bots that have picked up nothing for 6 hours; less than 2 GB of free disk.
+- Problems: 50 refused sign-ins or requests in an hour (§53); the last backup failed, or none for `REBOX_BACKUP_MAX_AGE_HOURS` (unset = nobody makes backups here); a bot of `REBOX_SOURCES` whose newest job used up its retries; bots that have picked up nothing for 6 hours; less than 2 GB of free disk.
 - The API checks every 5 minutes and writes each new problem to its log. With `REBOX_ALERT_URL` it also posts `{"text"}` there, once when a problem starts and once when it is over. Table `problem` holds what was told, so restarts and a second API instance do not repeat it. A message that did not arrive is tried again at the next check.
 
 ## 52. Request limits
@@ -571,3 +572,20 @@ In production every caller has a budget a minute. It refills evenly, so a short 
 - Other reads are not limited, and neither are the admin and ingest tokens.
 - An IPv6 /64 counts as one address. Behind a proxy, set `REBOX_TRUST_PROXY=true` and the API takes the last address in `X-Forwarded-For`; without it, everyone behind the proxy shares one budget. `./rebox up --domain` and the AWS stack set it.
 - Budgets live in the memory of each API process. Several processes allow that many times more. `REBOX_RATE_LIMITS=off` turns them off, and `REBOX_ENV=dev` has none.
+
+## 53. The security log (migration 0053)
+
+Table `security_log` holds who got in, who was refused, and who changed people, settings and bots, deleted Team data or downloaded it. The API's database role can add to it and read it, not change or delete it. A change and its event are saved in one transaction.
+
+| Method + path | Effect |
+| --- | --- |
+| `GET /v0/admin/log?action=&actor=&since=&until=&before=&limit=` | owner: `{events: [{id, at, action, actor: {id, name}, target: {id, name}, address, request_id, detail}], next}`, newest first; `next` goes in `before`; `action` takes several with commas |
+| `GET /v0/admin/log.csv` | owner: all of it, or what `action`, `actor`, `since` and `until` leave, oldest first |
+
+- `actor` is an account, a bot, or `admin` or `ingest` for the shared tokens; null when nobody was signed in. `address` is where the request came from (§52 on proxies).
+- The actions are listed in `apps/api/src/audit.ts`. In `detail`, `{field: [before, after]}` is a change. Tokens, links, the values in a bot's config and the names of entries are never in it, so a takedown (§20) leaves nothing here.
+- Refusals: the first of a kind from one address is written at once, the rest of that minute as one row with `times`. 50 in an hour are a problem (§51), so they reach `REBOX_ALERT_URL`.
+- Edits of the graph have their own history (§19), and so has the CRM (§21). What people do in their own space is not logged.
+- Each event is also a line on standard output, `{"msg": "security", ...}`, for a log collector that this server cannot change. Every request there has `actor` and `address`.
+- Events are deleted after `REBOX_LOG_DAYS` (400; 90 to 3650).
+- A new route that changes something writes an event, or `apps/api/test/audit.test.ts` says where else its history is kept.

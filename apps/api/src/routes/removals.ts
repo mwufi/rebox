@@ -37,7 +37,7 @@ interface RemovalRow {
 }
 
 export function removalRoutes(deps: RouteDeps) {
-  const { db, vocab } = deps;
+  const { audit, db, vocab } = deps;
   const app = new Hono<AppEnv>();
   async function reasonOf(c: Context): Promise<string> {
     const r = reasonBody.safeParse(
@@ -107,9 +107,11 @@ export function removalRoutes(deps: RouteDeps) {
     const p = c.get('principal');
     requireCan(p, 'review');
     const id = numericId(c);
-    const done = await db.withView(NO_VIEW, (tx) => tx`
-      update removal set status = 'dismissed', decided_by = ${actorId(p)}, decided_at = now() where id = ${id} and status = 'open'`);
-    if (!done.count) throw notFound('no open request with that number');
+    await db.withView(NO_VIEW, async (tx) => {
+      const done = await tx`update removal set status = 'dismissed', decided_by = ${actorId(p)}, decided_at = now() where id = ${id} and status = 'open'`;
+      if (!done.count) throw notFound('no open request with that number');
+      await audit.record(tx, c, { action: 'removal.dismissed', target: id });
+    });
     return c.json({ ok: true });
   });
 
@@ -119,7 +121,7 @@ export function removalRoutes(deps: RouteDeps) {
     const reason = await reasonOf(c);
     const id = await db.withView(PUBLIC, async (tx) => (await canonicalIds(tx, [c.req.param('id')])).get(c.req.param('id')));
     if (!id) throw notFound(`entity ${c.req.param('id')} not found`);
-    return c.json(await takeDown(db, await vocab.get(), id, actorId(p), reason));
+    return c.json(await takeDown(db, await vocab.get(), id, actorId(p), reason, (tx, target) => audit.record(tx, c, { action: 'entry.removed', target })));
   });
 
   app.post('/v0/removals/:id/lift', async (c) => {
@@ -130,6 +132,7 @@ export function removalRoutes(deps: RouteDeps) {
       const done = await tx`update removal set status = 'lifted', decided_by = ${actorId(p)}, decided_at = now() where id = ${id} and status in ('done', 'held')`;
       if (!done.count) throw notFound('no takedown with that number');
       await tx`delete from removed_key where removal_id = ${id}`;
+      await audit.record(tx, c, { action: 'removal.lifted', target: id });
     });
     return c.json({ ok: true });
   });
@@ -138,9 +141,11 @@ export function removalRoutes(deps: RouteDeps) {
     const p = c.get('principal');
     requireCan(p, 'remove');
     const id = numericId(c);
-    const done = await db.withView(NO_VIEW, (tx) => tx`
-      update removal set status = 'done', decided_by = ${actorId(p)}, decided_at = now() where id = ${id} and status = 'held'`);
-    if (!done.count) throw notFound('no held entry with that number');
+    await db.withView(NO_VIEW, async (tx) => {
+      const done = await tx`update removal set status = 'done', decided_by = ${actorId(p)}, decided_at = now() where id = ${id} and status = 'held'`;
+      if (!done.count) throw notFound('no held entry with that number');
+      await audit.record(tx, c, { action: 'removal.kept_out', target: id });
+    });
     return c.json({ ok: true });
   });
 

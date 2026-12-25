@@ -8,6 +8,8 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { requestId, type RequestIdVariables } from 'hono/request-id';
+import { callerAddress } from './address.js';
+import { actorOf, createAudit, type Audit } from './audit.js';
 import { authenticate, unauthorized, type Principal } from './auth.js';
 import type { Config } from './config.js';
 import { crmRoutes } from './crm/routes.js';
@@ -17,6 +19,7 @@ import { createLimiter } from './limits.js';
 import { accountRoutes } from './routes/accounts.js';
 import { adminRoutes } from './routes/admin.js';
 import { editRoutes } from './routes/edits.js';
+import { auditRoutes } from './routes/audit.js';
 import { healthRoutes } from './routes/health.js';
 import { internalRoutes } from './routes/internal.js';
 import { importRoutes } from './routes/imports.js';
@@ -51,6 +54,7 @@ export interface Deps {
 /** Deps plus what createApp makes from them. */
 export interface RouteDeps extends Deps {
   settings: SettingsCache;
+  audit: Audit;
 }
 
 export type AppEnv = { Variables: RequestIdVariables & { principal: Principal } };
@@ -83,10 +87,10 @@ export function explorerPolicy(indexHtml: string): string {
 }
 
 export function createApp(given: Deps) {
-  const deps: RouteDeps = { ...given, settings: createSettings(given.db, given.config) };
-  const log = deps.log ?? ((line) => process.stdout.write(`${JSON.stringify(line)}\n`));
+  const log = given.log ?? ((line: Record<string, unknown>) => process.stdout.write(`${JSON.stringify(line)}\n`));
+  const deps: RouteDeps = { ...given, settings: createSettings(given.db, given.config), audit: createAudit(given.db, given.config, log) };
   const app = new Hono<AppEnv>();
-  const limiter = deps.config.limits ? createLimiter(deps.config.limits) : null;
+  const limiter = deps.config.limits ? createLimiter(deps.config.trustProxy) : null;
 
   app.use(requestId());
   app.use(async (c, next) => {
@@ -99,6 +103,8 @@ export function createApp(given: Deps) {
       method: c.req.method,
       path: c.req.path,
       status: c.res.status,
+      actor: actorOf(c.get('principal')),
+      address: callerAddress(c, deps.config.trustProxy),
       ms: Math.round((performance.now() - start) * 10) / 10,
     });
   });
@@ -134,6 +140,7 @@ export function createApp(given: Deps) {
   });
   app.route('/', serverRoutes(deps));
   app.route('/', healthRoutes(deps));
+  app.route('/', auditRoutes(deps));
   app.route('/', settingsRoutes(deps));
   app.route('/', signInRoutes({ ...deps, log }));
   app.route('/', inviteRoutes(deps));
@@ -176,8 +183,11 @@ export function createApp(given: Deps) {
   app.notFound(() => {
     throw notFound('no such route');
   });
-  app.onError((err, c) => {
-    if (err instanceof ApiError) return c.json(err.body(), err.status);
+  app.onError(async (err, c) => {
+    if (err instanceof ApiError) {
+      await deps.audit.refused(c, err);
+      return c.json(err.body(), err.status);
+    }
     const e = err as { status?: number; message?: string; code?: string };
     // Hono's own HTTPExceptions (e.g. body-limit 413).
     if (typeof e.status === 'number' && e.status >= 400 && e.status < 500) {

@@ -1,0 +1,16 @@
+# One pull request a month for each group. Fixes for vulnerabilities come at once when the
+# repository has "Dependabot security updates" turned on (docs/RELEASING.md).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: monthly }
+    groups: { npm: { patterns: ['*'], update-types: [minor, patch] } }
+  - package-ecosystem: uv
+    directory: /apps/worker
+    schedule: { interval: monthly }
+    groups: { python: { patterns: ['*'], update-types: [minor, patch] } }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups: { actions: { patterns: ['*'] } }

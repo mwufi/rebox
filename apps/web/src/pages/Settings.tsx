@@ -9,6 +9,7 @@ import { FieldSettings } from './settings/Fields';
 import { GraphSettingsForm } from './settings/Graph';
 import { PeopleSettings } from './settings/People';
 import { SampleEntries } from './settings/Sample';
+import { SecurityLog } from './settings/SecurityLog';
 
 export function SettingsPage() {
   useTitle('Settings');
@@ -25,6 +26,7 @@ export function SettingsPage() {
           { id: 'people', label: 'People', content: <PeopleSettings /> },
         ]
       : []),
+    ...(you?.can?.manage ? [{ id: 'security', label: 'Security log', content: <SecurityLog /> }] : []),
     ...(you?.can?.vocabulary ? [{ id: 'fields', label: 'Kinds and fields', content: <FieldSettings /> }] : []),
   ];
   if (!tabs.length)
