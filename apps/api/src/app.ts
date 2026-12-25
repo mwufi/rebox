@@ -14,6 +14,7 @@ import type { Db } from './db.js';
 import { ApiError, notFound } from './errors.js';
 import { accountRoutes } from './routes/accounts.js';
 import { adminRoutes } from './routes/admin.js';
+import { editRoutes } from './routes/edits.js';
 import { internalRoutes } from './routes/internal.js';
 import { inviteRoutes } from './routes/invites.js';
 import { readRoutes } from './routes/read.js';
@@ -100,6 +101,7 @@ export function createApp(given: Deps) {
   app.route('/', inviteRoutes(deps));
   app.route('/', readRoutes(deps));
   app.route('/', timelineRoutes(deps));
+  app.route('/', editRoutes(deps));
   app.route('/', wikiRoutes({ ...deps, log }));
   app.route('/', internalRoutes(deps));
   app.route('/', adminRoutes(deps));

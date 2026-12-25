@@ -14,3 +14,9 @@ apps/api/public/
 coverage/
 !fixtures/coverage/
 .screens/
+/rebox.env
+/backups/
+/.rollback*
+/build.log
+/start.log
+/VERSION

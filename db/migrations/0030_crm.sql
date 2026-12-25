@@ -1,4 +1,4 @@
--- The CRM layer (CONTRACTS §19): a private working space on top of the graph.
+-- The CRM layer (CONTRACTS §20): a private working space on top of the graph.
 --
 -- A space is one layer: `firm/crm` (Team) or `user/<id>/crm` (Only me). Real facts (names, domains,
 -- links between people and companies) are claims in that layer. Everything else lives in the crm_*

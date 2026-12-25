@@ -1,4 +1,4 @@
-/** Taking a space's data out: one kind or pipeline as CSV, or all of it as JSON (CONTRACTS §19). */
+/** Taking a space's data out: one kind or pipeline as CSV, or all of it as JSON (CONTRACTS §20). */
 import { z } from 'zod';
 import type { Tx } from '../db.js';
 import { badRequest } from '../errors.js';

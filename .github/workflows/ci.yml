@@ -111,7 +111,7 @@ jobs:
           terraform validate
       - name: shellcheck
         working-directory: .
-        run: shellcheck db/migrate.sh scripts/*.sh infra/docker/*.sh
+        run: shellcheck rebox install.sh deploy/*.sh db/migrate.sh scripts/*.sh infra/docker/*.sh
       - name: compose config
         working-directory: .
         run: docker compose config -q
@@ -126,3 +126,12 @@ jobs:
       - name: Build worker image
         if: hashFiles('apps/worker/pyproject.toml') != ''
         run: docker build -f infra/docker/worker.Dockerfile -t rebox-worker:ci .
+
+  # Installs a server from this commit the way a person would, and takes it through backup,
+  # restore, HTTPS, a failed upgrade and data from an older version.
+  selfhost:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/test-selfhost.sh

@@ -30,9 +30,18 @@ An open graph of people, companies, launches and events, starting with the San F
 | `config/` | `seeds.yaml` (who the spiders start from, Exa queries), `trust.yaml` (trust per source) |
 | `contracts/` | Cases both services must agree on (normalizers) |
 | `db/` | SQL migrations, seed vocabulary, `migrate.sh` |
+| `rebox`, `install.sh`, `deploy/` | Running a server for real: install, backup, restore, upgrade |
 | `infra/` | Dockerfiles, Grafana provisioning, Terraform for AWS |
 | `fixtures/` | Recorded raw records and sample lists for offline runs and tests |
 | `docs/` | Contracts, runbooks, slice specs |
+
+## Run your own
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mwufi/rebox/main/install.sh | sh
+```
+
+One command and one link: the server starts with its own passwords and prints a link that makes you the owner. Backups, HTTPS, upgrades and moving to another machine are in `docs/SELF_HOSTING.md`.
 
 ## Local development
 
@@ -48,7 +57,7 @@ make sync SOURCE=hn     # run one connector now
 make test        # all test suites
 ```
 
-Or the whole stack: `docker compose up --build` (API + explorer on :3000, Grafana on :3001).
+Or the whole development stack: `docker compose up --build` (API + explorer on :3000, Grafana on :3001).
 
 ## Worker commands you'll use
 
@@ -74,5 +83,6 @@ rebox-worker workers list           # who wrote what
 | `docs/DEDUPE.md` | What gets merged automatically vs reviewed, and how to undo |
 | `docs/MERGE.md` | Export a graph and import it into another instance |
 | `docs/COVERAGE.md` | Check a list against the graph |
+| `docs/SELF_HOSTING.md` | Install, back up, restore and upgrade your own server |
 | `docs/RUNBOOK.md` | Operating the stack (and AWS, when we get there) |
 | `docs/specs/` | The slice specs the system was built from |

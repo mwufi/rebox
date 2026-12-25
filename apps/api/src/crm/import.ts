@@ -1,5 +1,5 @@
 /**
- * CSV import (CONTRACTS §19). The browser reads the file and sends rows in batches, so a large file
+ * CSV import (CONTRACTS §20). The browser reads the file and sends rows in batches, so a large file
  * needs no large request, shows real progress and can stop half way.
  *
  *   preview          what each row would do; writes nothing

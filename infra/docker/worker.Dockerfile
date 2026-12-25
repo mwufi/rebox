@@ -46,7 +46,9 @@ RUN apt-get update \
  && useradd --system --uid 10001 --gid 10001 --create-home --home-dir /home/rebox rebox \
  && mkdir -p /data/raw \
  && chown -R 10001:10001 /data
+ARG REBOX_VERSION=dev
 ENV PATH=/opt/venv/bin:$PATH \
+    REBOX_VERSION=${REBOX_VERSION} \
     PYTHONUNBUFFERED=1
 COPY --from=build /opt/venv /opt/venv
 COPY --from=build /app/apps/worker /app/apps/worker

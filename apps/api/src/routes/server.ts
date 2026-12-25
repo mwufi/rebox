@@ -5,6 +5,7 @@ import { can, localIdPrefix, privateLayers, TEAM_ID_PREFIX } from '../auth.js';
 import { NO_VIEW } from '../db.js';
 import { badRequest, conflict } from '../errors.js';
 import { loadIdentity, proofText, type Identity } from '../identity.js';
+import { waiting } from './edits.js';
 import { hasOwner } from '../signin/accounts.js';
 
 export const SERVER_PATH = '/v0/server';
@@ -36,6 +37,7 @@ export function serverRoutes(deps: RouteDeps) {
       you.local_ids = localIdPrefix(p.viewer!);
       if (can(p, s.writes).team) you.team_ids = TEAM_ID_PREFIX;
     }
+    if (can(p, s.writes).review) you.waiting = await db.withView(NO_VIEW, waiting);
     const me = await identity();
     return c.json({
       rebox: 'v0',
@@ -47,6 +49,7 @@ export function serverRoutes(deps: RouteDeps) {
       contact: s.contact,
       access: s.access,
       writes: s.writes,
+      version: config.version ?? 'dev',
       joining: s.joining,
       sign_in: config.providers.map(({ id, name }) => ({ id, name })),
       ...(config.setupToken && !(await db.withView(NO_VIEW, hasOwner)) ? { setup: true } : {}),

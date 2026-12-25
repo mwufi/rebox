@@ -11,6 +11,8 @@ export interface Config {
   access: 'public' | 'private';
   /** The addresses this server answers at; it proves its identity only for these (CONTRACTS §15). */
   origins: string[];
+  /** The release this image was built from. */
+  version?: string;
   /** Set at an address this server has left: where it lives now, shown on the card (CONTRACTS §15). */
   movedTo: string | null;
   providers: ProviderConfig[];
@@ -40,6 +42,20 @@ function origins(value: string | undefined, port: number): string[] {
   });
 }
 
+/** Values from .env.example and docker-compose.yml: fine on a laptop, an open door anywhere else. */
+const DEV_SECRETS = new Set(['dev-ingest-token', 'dev-admin-token', 'rebox_app', 'dev']);
+
+function refuseDevSecrets(c: Config) {
+  const bad = [
+    ['ADMIN_TOKEN', c.adminToken],
+    ['INGEST_TOKEN', c.ingestToken],
+    ['the password in DATABASE_URL', URL.canParse(c.databaseUrl) ? decodeURIComponent(new URL(c.databaseUrl).password) : null],
+  ].filter(([, v]) => v && DEV_SECRETS.has(v));
+  if (bad.length > 0) {
+    throw new Error(`${bad.map(([name]) => name).join(', ')}: still the development default. Set your own, or REBOX_ENV=dev on your own machine`);
+  }
+}
+
 function movedTo(value: string | undefined): string | null {
   const v = value?.trim();
   if (!v) return null;
@@ -66,7 +82,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!databaseUrl) throw new Error('DATABASE_URL is required');
   const port = Number(env.PORT ?? 3000);
   if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new Error(`invalid PORT: ${env.PORT}`);
-  return {
+  const config: Config = {
     databaseUrl,
     port,
     ingestToken: token(env.INGEST_TOKEN),
@@ -76,9 +92,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     description: env.REBOX_DESCRIPTION?.trim() || null,
     access: access(env.REBOX_ACCESS),
     origins: origins(env.REBOX_ORIGINS, port),
+    version: env.REBOX_VERSION?.trim() || 'dev',
     movedTo: movedTo(env.REBOX_MOVED_TO),
     providers: providersFromEnv(env),
     setupToken: setupToken(env.REBOX_SETUP_TOKEN),
     sessionDays: sessionDays(env.REBOX_SESSION_DAYS),
   };
+  if (config.env === 'prod') refuseDevSecrets(config);
+  return config;
 }

@@ -1,5 +1,5 @@
 /**
- * What a space knows, as filters, columns and an order for POST /v0/query (CONTRACTS §19), so "in the
+ * What a space knows, as filters, columns and an order for POST /v0/query (CONTRACTS §20), so "in the
  * deal pipeline, not touched in 60 days, and worked at Stripe" is one question.
  *
  * Row-level security decides what these read: a caller outside the space gets "no such pipeline".
