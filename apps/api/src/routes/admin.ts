@@ -1,5 +1,5 @@
 /**
- * Admin API v0 (CONTRACTS §7): review queue, merge, split, dismiss. Admin token only.
+ * Admin API v0 (CONTRACTS §7): review queue, merge, split, dismiss. Stewards and the admin token.
  *
  * Every write runs in one transaction under the admin view (all public layers visible and
  * writable), locks the entity rows it changes, and records the decision twice: in `merge_log`
@@ -9,13 +9,11 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, Deps } from '../app.js';
-import { adminView, requireRole } from '../auth.js';
+import { actorId, adminView, requireCan } from '../auth.js';
 import type { Tx } from '../db.js';
 import { entityRefs, type EntityRef } from '../entities.js';
 import { badRequest, notFound } from '../errors.js';
 
-/** Admin tokens carry no identity in v0; merge_log.actor and review_item.resolved_by use this. */
-const ACTOR = 'admin';
 const STATUSES = ['open', 'merged', 'dismissed'] as const;
 const MAX_REVIEW = 200;
 
@@ -106,7 +104,7 @@ export function adminRoutes(deps: Deps) {
   const { db } = deps;
   const app = new Hono<AppEnv>();
   const admin = async (c: { get(key: 'principal'): AppEnv['Variables']['principal'] }) => {
-    requireRole(c.get('principal'), 'admin');
+    requireCan(c.get('principal'), 'review');
     return adminView(db);
   };
 
@@ -150,9 +148,9 @@ export function adminRoutes(deps: Deps) {
       }
 
       await tx`update entity set merged_into = ${into} where id = ${from}`;
-      await tx`insert into merge_log (op, from_id, into_id, actor) values ('merge', ${from}, ${into}, ${ACTOR})`;
+      await tx`insert into merge_log (op, from_id, into_id, actor) values ('merge', ${from}, ${into}, ${actorId(c.get('principal'))})`;
       if (review) {
-        await tx`update review_item set status = 'merged', resolved_by = ${ACTOR}, resolved_at = now() where id = ${reviewId}::bigint`;
+        await tx`update review_item set status = 'merged', resolved_by = ${actorId(c.get('principal'))}, resolved_at = now() where id = ${reviewId}::bigint`;
       }
       const seq = await emitChange(tx, 'merge', from, into);
       return { merged: { from, into }, review_id: review ? Number(review.id) : null, seq };
@@ -169,7 +167,7 @@ export function adminRoutes(deps: Deps) {
       if (!row.merged_into) throw badRequest(`${id} is not merged`);
       const was = row.merged_into;
       await tx`update entity set merged_into = null where id = ${id}`;
-      await tx`insert into merge_log (op, from_id, into_id, actor) values ('split', ${id}, ${was}, ${ACTOR})`;
+      await tx`insert into merge_log (op, from_id, into_id, actor) values ('split', ${id}, ${was}, ${actorId(c.get('principal'))})`;
       const seq = await emitChange(tx, 'split', id, was);
       return { split: { id, from: was }, seq };
     });
@@ -184,7 +182,7 @@ export function adminRoutes(deps: Deps) {
       const row = await lockReview(tx, id);
       if (row.status !== 'open') throw badRequest(`review item ${id} is already ${row.status}`);
       const [updated] = await tx<ReviewRow[]>`
-        update review_item set status = 'dismissed', resolved_by = ${ACTOR}, resolved_at = now()
+        update review_item set status = 'dismissed', resolved_by = ${actorId(c.get('principal'))}, resolved_at = now()
         where id = ${id}::bigint returning *`;
       return (await toItems(tx, [updated!]))[0]!;
     });

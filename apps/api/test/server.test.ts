@@ -17,7 +17,7 @@ describe('GET /v0/server', () => {
   });
 
   it('reports the role behind a token', async () => {
-    expect((await open.get('/v0/server', admin)).body.you).toEqual({ role: 'admin', can_read: true });
+    expect((await open.get('/v0/server', admin)).body.you).toMatchObject({ role: 'admin', can_read: true, can: { manage: true, team: false } });
     expect((await open.get('/v0/server', { authorization: `Bearer ${INGEST}` })).body.you.role).toBe('ingest');
     expect((await open.get('/v0/server', { authorization: 'Bearer nope' })).status).toBe(401);
   });
@@ -87,7 +87,7 @@ describe('REBOX_ACCESS=private', () => {
     expect(r.status).toBe(200);
     expect(r.body.name).toBe('Members Co');
     const card = (await closed.get('/v0/server', admin)).body;
-    expect(card.you).toEqual({ role: 'admin', can_read: true });
+    expect(card.you).toMatchObject({ role: 'admin', can_read: true, can: { manage: true, team: false } });
     expect(card.kinds).toContain('company');
   });
 });
