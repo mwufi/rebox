@@ -186,6 +186,25 @@ describe('personal layers', () => {
     expect((await t.get('/v0/server')).body.kinds).toContain('graph');
   });
 
+  it('keeps saved tables for one person, or for the Team, and nobody else', async () => {
+    const made = (await t.post('/v0/admin/users', { id: `views_${tag}`, role: 'editor' }, admin)).body;
+    const a = { id: made.id, auth: { authorization: `Bearer ${made.token}` } };
+    const b = await account(`member_${tag}`);
+    const you = (await t.get('/v0/server', a.auth)).body.you;
+    const view = (id: string, name: string) =>
+      [['view_name', name], ['view_kind', 'company'], ['view_params', 's=name~asc']].map(([predicate, value]) => ({ subject: { mint: { id, kind: 'view' } }, predicate, value, source_ref: id }));
+    const [mine, team] = [`local:view:${you.local_ids}m`, `local:view:${you.team_ids}${tag}`];
+    expect((await t.post('/v0/me/claims', { layer: `user/${a.id}/views`, claims: view(mine, 'Mine') }, a.auth)).body).toEqual({ written: 3, minted: 1 });
+    expect((await t.post('/v0/me/claims', { layer: 'firm/views', claims: view(team, 'Ours') }, a.auth)).body).toEqual({ written: 3, minted: 1 });
+
+    const query = { find: 'view', where: [], columns: [{ predicate: 'view_name' }, { predicate: 'view_params' }] };
+    const read = async (headers?: Record<string, string>) =>
+      (await t.post('/v0/query', query, headers)).body.results.map((r: any) => [r.id, r.cells.view_name.items[0].value, r.cells.view_params.items[0].value]);
+    expect((await read(a.auth)).sort()).toEqual([[mine, 'Mine', 's=name~asc'], [team, 'Ours', 's=name~asc']].sort());
+    for (const headers of [undefined, b.auth, admin]) expect(await read(headers)).toEqual([]);
+    expect((await t.post('/v0/me/forget', { layer: 'firm/views', claims: [{ subject: team }] }, a.auth)).body).toEqual({ deleted: 3, entities: 1 });
+  });
+
   it('writes only its own layers', async () => {
     const a = await account(`own_${tag}`);
     const b = await account(`other_${tag}`);

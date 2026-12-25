@@ -7,8 +7,6 @@ import { Markdown } from '../lib/markdown';
 import { useSession } from '../lib/session';
 import { Button } from '../ui';
 
-type Missing = { missing: true; can_generate: boolean; public: boolean };
-
 function generateError(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 401 || err.status === 403) return 'Only editors can do this.';
@@ -23,14 +21,7 @@ function generateError(err: unknown): string {
 export function WikiSection({ id, name }: { id: string; name: string }) {
   const client = useApi();
   const key = `wiki:${id}`;
-  const r = useAsync<Wiki | Missing>(key, (signal) =>
-    client.wiki(id, { signal }).catch((err: unknown) => {
-      if (err instanceof ApiError && err.status === 404 && err.body?.error === 'not_found' && 'can_generate' in (err.body ?? {})) {
-        return { missing: true, can_generate: Boolean(err.body?.can_generate), public: Boolean(err.body?.public) } as Missing;
-      }
-      throw err;
-    }),
-  );
+  const r = useAsync(key, (signal) => client.wiki(id, { signal }));
   const [local, setLocal] = useState<Wiki | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,10 +31,10 @@ export function WikiSection({ id, name }: { id: string; name: string }) {
   }, [id]);
 
   const data = local ?? r.data;
-  const wiki = data && !('missing' in data) ? data : null;
+  const wiki = data && data.content_md !== null ? data : null;
   const you = useSession().card?.you;
   const allowed = Boolean(data?.public) || you?.role === 'admin' || Boolean(you?.can?.team);
-  const canGenerate = allowed && Boolean(data && (data.can_generate ?? !('missing' in data)));
+  const canGenerate = allowed && Boolean(data && (data.can_generate ?? wiki));
 
   const generate = async () => {
     setBusy(true);

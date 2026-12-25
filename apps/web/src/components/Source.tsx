@@ -3,7 +3,7 @@ import { ExternalLink } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Fact } from '../api';
-import { dayText, hostOf, isUrlLike, plural, scopeOf, sourceName } from '../lib/format';
+import { botName, dayText, hostOf, isUrlLike, plural, scopeOf, sourceName } from '../lib/format';
 import { Button, Popover } from '../ui';
 import { workerPath } from './bits';
 import { EditFact } from './EditFact';
@@ -62,7 +62,7 @@ function Detail({ fact, label, links, count, close }: Shown & { close: () => voi
           <div>
             <dt>Added by</dt>
             <dd>
-              <Link to={workerPath(fact.worker)}>{fact.worker}</Link>
+              <Link to={workerPath(fact.worker)}>{botName(fact.worker)}</Link>
             </dd>
           </div>
         )}

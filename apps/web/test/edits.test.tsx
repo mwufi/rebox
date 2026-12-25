@@ -162,7 +162,7 @@ describe('on the pages', () => {
         <Route path="/e/:id/history" element={<HistoryPage />} />
         <Route path="/t/:kind" element={<TablePage />} />
       </Routes>,
-      { [`GET ${at}`]: () => QUILLWORK, [`GET ${at}/timeline`]: () => ({ events: [] }), [`GET ${at}/wiki`]: () => new Response('{"error":"not_found"}', { status: 404 }), ...routes },
+      { [`GET ${at}`]: () => QUILLWORK, [`GET ${at}/timeline`]: () => ({ events: [] }), [`GET ${at}/wiki`]: () => ({ content_md: null, can_generate: false, public: false }), ...routes },
       path,
     );
 

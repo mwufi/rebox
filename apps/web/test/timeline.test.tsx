@@ -69,8 +69,8 @@ function renderEntity(routes: Parameters<typeof mockFetch>[0], role: 'user' | 'a
   return m;
 }
 
-const notFoundWiki = () =>
-  new Response(JSON.stringify({ error: 'not_found', message: 'no wiki for this entity yet', can_generate: true, public: false }), { status: 404 });
+const noWiki = () =>
+  ({ content_md: null, can_generate: true, public: false });
 
 describe('timeline helpers', () => {
   it('groups by year in order and formats dates by precision', () => {
@@ -111,7 +111,7 @@ describe('markdown', () => {
 
 describe('EntityPage timeline and wiki', () => {
   it('renders a year-grouped timeline with linked entities, evidence and source badges', async () => {
-    renderEntity({ 'GET /v0/entities/rbx%3Aperson%3Aodile/timeline': () => TIMELINE, 'GET /v0/entities/rbx%3Aperson%3Aodile/wiki': notFoundWiki });
+    renderEntity({ 'GET /v0/entities/rbx%3Aperson%3Aodile/timeline': () => TIMELINE, 'GET /v0/entities/rbx%3Aperson%3Aodile/wiki': noWiki });
     const tl = await screen.findByRole('list', { name: 'Timeline, newest first' });
     expect(within(tl).getByText('2023')).toBeTruthy();
     const items = within(tl).getAllByRole('listitem').filter((li) => li.classList.contains('tl-event'));
@@ -150,7 +150,7 @@ describe('EntityPage timeline and wiki', () => {
   });
 
   it('leaves out the article and the timeline when there is nothing to read or do', async () => {
-    renderEntity({ 'GET /v0/entities/rbx%3Aperson%3Aodile/timeline': () => ({ events: [TIMELINE.events[0]!] }), 'GET /v0/entities/rbx%3Aperson%3Aodile/wiki': notFoundWiki });
+    renderEntity({ 'GET /v0/entities/rbx%3Aperson%3Aodile/timeline': () => ({ events: [TIMELINE.events[0]!] }), 'GET /v0/entities/rbx%3Aperson%3Aodile/wiki': noWiki });
     expect(await screen.findByRole('heading', { level: 1, name: 'Odile Fernsby' })).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Timeline' })).toBeNull());
     expect(screen.queryByRole('region', { name: 'Article' })).toBeNull();
@@ -163,7 +163,7 @@ describe('EntityPage timeline and wiki', () => {
       'GET /v0/predicates': () => PREDICATES,
       'GET /v0/entities/rbx%3Aperson%3Aodile': () => hn,
       'GET /v0/entities/rbx%3Aperson%3Aodile/timeline': () => ({ events: [] }),
-      'GET /v0/entities/rbx%3Aperson%3Aodile/wiki': notFoundWiki,
+      'GET /v0/entities/rbx%3Aperson%3Aodile/wiki': noWiki,
     });
     render(
       <ApiContext.Provider value={createClient({ fetch: m.fetch })}>
