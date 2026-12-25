@@ -56,6 +56,20 @@ export async function openSpace(db: Db, identity: () => Promise<Identity>, p: Pr
   };
 }
 
+/** Team as the server itself works in it, for what a starter template sets up before anyone has signed in. */
+export function serverSpace(me: Identity, actor: string): Space {
+  return {
+    id: 'team',
+    layer: TEAM_LAYER,
+    account: actor,
+    canManage: true,
+    view: { visible: [TEAM_LAYER], writable: [TEAM_LAYER] },
+    idPrefix: TEAM_ID_PREFIX,
+    digest: (seed) => me.digest(`${TEAM_LAYER}\n${seed}`),
+    actor: { kind: 'user', userId: actor, team: true, visible: [TEAM_LAYER] },
+  };
+}
+
 export function requireManage(s: Space): void {
   if (!s.canManage) throw forbidden('only a steward may do this');
 }

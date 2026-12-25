@@ -45,6 +45,25 @@ describe('starter templates', () => {
     expect((await apply(template.id, true)).body.sample_facts).toBe(0);
   });
 
+  it('starts a members-only graph of people and companies with a Deals pipeline', async () => {
+    const pipelines = () => t.owner`select p.name, p.created_by, (select count(*)::int from crm_stage s where s.pipeline_id = p.id) as stages from crm_pipeline p`;
+    await t.owner`delete from crm_pipeline`;
+    await t.patch('/v0/settings', { access: 'public' }, admin);
+    await apply('people');
+    expect(await pipelines()).toEqual([]);
+
+    await t.owner`delete from predicate`;
+    await t.owner`update graph_setting set access = null`;
+    t.reset();
+    await apply('people');
+    expect(await pipelines()).toEqual([{ name: 'Deals', created_by: 'admin', stages: 7 }]);
+
+    // Taken out by the team, it does not come back with the next template.
+    await t.owner`delete from crm_pipeline`;
+    await apply('people');
+    expect(await pipelines()).toEqual([]);
+  });
+
   it('keeps who can read when the owner chose it before the template', async () => {
     await t.patch('/v0/settings', { access: 'public' }, admin);
     await apply('people');
