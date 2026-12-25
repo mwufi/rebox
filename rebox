@@ -36,6 +36,7 @@ Usage: ./rebox <command>
   template NAME [--sample]    add a starter template to a running server
   template --remove-sample    delete the sample entries
   setup-link            print the one-time link that makes the first owner
+  audit                 compare this server with what a SOC 2 audit asks for
   people                print who can get in and with what, as CSV, for an access review
   sign-in-link [ID]     print a one-time sign-in link for an account; without ID, list them
   status                version, health, last backup, what is wrong, disk space
@@ -334,6 +335,8 @@ cmd_sign_in_link() {
   say "  $url"
 }
 
+newest_backup() { find "$backups" -maxdepth 1 -name 'rebox-*.tar' 2>/dev/null | sort | tail -n 1; }
+
 cmd_status() {
   need_env
   check_docker
@@ -341,7 +344,7 @@ cmd_status() {
   step "version      $(version)"
   if healthy; then step "server       healthy"; else step "server       NOT ANSWERING (./rebox logs api)"; fi
   local last
-  last="$(find "$backups" -maxdepth 1 -name 'rebox-*.tar' 2>/dev/null | sort | tail -n 1)"
+  last="$(newest_backup)"
   step "last backup  $([ -n "$last" ] && basename "$last" || echo none)$([ -n "$last" ] && sealed "$last" && echo ', encrypted')"
   step "bots         $(get REBOX_SOURCES | grep . || echo off)"
   step "database     $(compose exec -T db psql -U postgres -XAt rebox -c "select pg_size_pretty(pg_database_size('rebox'))" 2>/dev/null || echo unknown)"
@@ -522,10 +525,14 @@ cmd_restore() {
 
 installed() { [ -L "$home/current" ]; }
 
+newest() { # the newest release, or nothing
+  curl -fsSL -m 10 "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1 || true
+}
+
 fetch() { # VERSION → prints it, with its code in versions/<it>
   local want="${1:-}" tmp
   if [ -z "$want" ]; then
-    want="$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)" || true
+    want="$(newest)"
     [ -n "$want" ] || want=main
   fi
   case "$want" in *[!a-zA-Z0-9._-]*) die "not a version: $want" ;; esac
@@ -592,6 +599,19 @@ cmd_rollback() {
   mv "$home/.rollback" "$home/.rollback.done"
 }
 
+cmd_audit() {
+  need_env
+  check_docker
+  local last facts private=true encrypted=false
+  last="$(newest_backup)"
+  if [ -n "$last" ] && sealed "$last"; then encrypted=true; fi
+  [ -z "$(find "$env_file" "$backups" -maxdepth 0 \( -perm -040 -o -perm -004 \) 2>/dev/null)" ] || private=false
+  # Nothing in here holds a quote: a version, an address, two names and yes or no.
+  facts="$(printf '{"version":"%s","newest":"%s","url":"%s","by":"%s","private":%s,"encrypted":%s}' \
+    "$(version)" "$(newest)" "$(get REBOX_URL)" "$(id -un)@$(uname -n)" "$private" "$encrypted")"
+  compose exec -T -e FACTS="$facts" api node --input-type=module - <"$code/deploy/audit.mjs"
+}
+
 cmd_people() {
   need_env
   api GET /v0/admin/users.csv
@@ -630,6 +650,7 @@ case "$command" in
   logs) cmd_logs "$@" ;;
   security-log) cmd_security_log ;;
   people) cmd_people ;;
+  audit) cmd_audit ;;
   stop) cmd_stop ;;
   help | -h | --help) usage ;;
   *) usage >&2; exit 2 ;;
