@@ -45,7 +45,7 @@ describe('accounts (admin)', () => {
     expect(row!.token_hash).not.toContain(r.body.token);
   });
 
-  it('a new token replaces the old one, and a revoked account cannot sign in', async () => {
+  it('a new token replaces the old one, and revoking an account ends its token for good', async () => {
     const a = await account(`rot_${tag}`);
     expect((await t.get('/v0/server', a.auth)).status).toBe(200);
     const next = (await t.post(`/v0/admin/users/${a.id}/token`, {}, admin)).body.token as string;
@@ -54,7 +54,7 @@ describe('accounts (admin)', () => {
     expect((await t.patch(`/v0/admin/users/${a.id}`, { status: 'revoked' }, admin)).body.status).toBe('revoked');
     expect((await t.get('/v0/server', { authorization: `Bearer ${next}` })).status).toBe(401);
     expect((await t.patch(`/v0/admin/users/${a.id}`, { status: 'active', name: 'Rot' }, admin)).body).toMatchObject({ status: 'active', name: 'Rot' });
-    expect((await t.get('/v0/server', { authorization: `Bearer ${next}` })).status).toBe(200);
+    expect((await t.get('/v0/server', { authorization: `Bearer ${next}` })).status).toBe(401);
     expect((await t.patch(`/v0/admin/users/missing_${tag}`, { name: 'x' }, admin)).status).toBe(404);
     expect((await t.post(`/v0/admin/users/missing_${tag}/token`, {}, admin)).status).toBe(404);
   });

@@ -1,23 +1,25 @@
-/** Server switcher (header) and the gate shown when the current server will not let us read. */
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+/** The graph menu, and the gate shown when the current server will not let us read. */
+import { ChevronsUpDown, Lock, X } from 'lucide-react';
+import { useState, type CSSProperties, type FormEvent } from 'react';
 import { ApiError, createClient, type ServerCard } from '../api';
 import { HOME, hostLabel, parseServerUrl, serverHref, type ServerEntry } from '../lib/servers';
+import { initials } from '../lib/format';
+import { graphColors } from '../lib/graphColor';
 import { useSession } from '../lib/session';
-import { Icon } from './bits';
+import { Button, IconButton, Input, Popover } from '../ui';
 
 const homeHost = () => window.location.host;
-const whoOf = (card: ServerCard) => card.you.name || card.you.id || card.you.role;
 
 async function probe(url: string, token?: string): Promise<ServerCard> {
   try {
     return await createClient({ base: url, token }).server();
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) throw new Error('That token was not accepted.');
-    throw new Error('No Rebox server answered at that address.');
+    throw new Error('No graph answered at that address.');
   }
 }
 
-function TokenForm({ server, label, onDone }: { server: ServerEntry; label: string; onDone: (token: string) => void }) {
+export function TokenForm({ server, label, onDone }: { server: ServerEntry; label: string; onDone: (token: string) => void }) {
   const [token, setToken] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -37,10 +39,10 @@ function TokenForm({ server, label, onDone }: { server: ServerEntry; label: stri
   };
   return (
     <form className="server-form" onSubmit={submit}>
-      <input className="field" type="password" autoComplete="off" placeholder="Your token" aria-label={label} value={token} onChange={(e) => setToken(e.target.value)} />
-      <button type="submit" className="btn primary sm" disabled={busy || !token.trim()}>
+      <Input type="password" autoComplete="off" placeholder="Your token" aria-label={label} value={token} onChange={(e) => setToken(e.target.value)} />
+      <Button type="submit" variant="primary" disabled={busy || !token.trim()}>
         Sign in
-      </button>
+      </Button>
       {error && (
         <p className="server-error" role="alert">
           {error}
@@ -50,7 +52,7 @@ function TokenForm({ server, label, onDone }: { server: ServerEntry; label: stri
   );
 }
 
-function AddServer() {
+export function AddServer() {
   const { open } = useSession();
   const [address, setAddress] = useState('');
   const [found, setFound] = useState<{ key: string; url: string; card: ServerCard } | null>(null);
@@ -63,8 +65,8 @@ function AddServer() {
     setError(null);
     setFound(null);
     const parsed = parseServerUrl(address, window.location.origin);
-    if (!parsed) return setError('Enter a server address, such as books.example.com.');
-    if (parsed.key === HOME) return setError('That is the server you opened this page from.');
+    if (!parsed) return setError('Enter an address, such as books.example.com.');
+    if (parsed.key === HOME) return setError('That is the graph you opened this page from.');
     setBusy(true);
     try {
       setFound({ ...parsed, card: await probe(parsed.url) });
@@ -94,10 +96,9 @@ function AddServer() {
   return (
     <div className="server-add">
       <form className="server-form" onSubmit={connect}>
-        <input
-          className="field"
-          placeholder="Server address"
-          aria-label="Server address"
+        <Input
+          placeholder="Add a graph by address"
+          aria-label="Graph address"
           autoComplete="off"
           spellCheck={false}
           value={address}
@@ -106,9 +107,9 @@ function AddServer() {
             setFound(null);
           }}
         />
-        <button type="submit" className="btn sm" disabled={busy || !address.trim()}>
+        <Button type="submit" disabled={busy || !address.trim()}>
           Connect
-        </button>
+        </Button>
       </form>
       {found && (
         <form className="server-found fade-in" onSubmit={finish}>
@@ -118,18 +119,17 @@ function AddServer() {
           </p>
           {found.card.description && <p className="server-found-desc">{found.card.description}</p>}
           <div className="server-form">
-            <input
-              className="field"
+            <Input
               type="password"
               autoComplete="off"
               placeholder={found.card.access === 'private' ? 'Your token' : 'Your token (optional)'}
-              aria-label="Token for this server"
+              aria-label="Token for this graph"
               value={token}
               onChange={(e) => setToken(e.target.value)}
             />
-            <button type="submit" className="btn primary sm" disabled={busy || (found.card.access === 'private' && !token.trim())}>
+            <Button type="submit" variant="primary" disabled={busy || (found.card.access === 'private' && !token.trim())}>
               Open
-            </button>
+            </Button>
           </div>
         </form>
       )}
@@ -142,88 +142,58 @@ function AddServer() {
   );
 }
 
+/** The graph this page is browsing. Opens the list of graphs this browser knows, and a way to add one. */
 export function ServerSwitcher() {
   const session = useSession();
   const { server, servers, card } = session;
-  const [open, setOpen] = useState(false);
-  const [signingIn, setSigningIn] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
   const label = (session.problem === 'changed' ? undefined : card?.name) ?? server.name ?? hostLabel(server, homeHost());
-  const signedIn = card && card.you.role !== 'anonymous';
 
   return (
-    <div className="server-switch" ref={root}>
-      <button type="button" className="server-btn" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)} title="Switch server">
-        <span className="server-btn-name">{label}</span>
-        <Icon name="chevron" size={11} />
-      </button>
-      {open && (
-        <div className="server-pop fade-in" role="dialog" aria-label="Servers">
-          <span className="eyebrow">Servers</span>
-          <ul className="server-list">
-            {servers.map((s) => {
-              const current = s.key === server.key;
-              return (
-                <li key={s.key} aria-current={current ? 'true' : undefined}>
-                  <a href={serverHref(s.key)}>
-                    <span className="server-name">{(current && session.problem !== 'changed' ? card?.name : undefined) ?? s.name ?? hostLabel(s, homeHost())}</span>
-                    <span className="server-host">{hostLabel(s, homeHost())}</span>
-                  </a>
-                  {s.token && <span className="server-tag">signed in</span>}
-                  {!current && s.key !== HOME && (
-                    <button type="button" className="icon-btn" aria-label={`Remove ${s.name ?? s.key}`} title="Remove" onClick={() => session.forget(s.key)}>
-                      <Icon name="x" size={11} />
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-
-          <div className="server-me">
-            {signedIn ? (
-              <>
-                <span>
-                  Signed in to {label} as <b>{whoOf(card)}</b>
+    <Popover
+      label="Graphs"
+      className="graphs-pop"
+      sideOffset={4}
+      trigger={
+        <button type="button" className="graph-name">
+          <span>{label}</span>
+          {card?.access === 'private' && <Lock size={13} aria-label="Private" />}
+          <ChevronsUpDown size={14} aria-hidden />
+        </button>
+      }
+    >
+      <ul className="graph-list">
+        {servers.map((s) => {
+          const current = s.key === server.key;
+          const name = (current ? label : s.name) ?? hostLabel(s, homeHost());
+          const host = hostLabel(s, homeHost());
+          return (
+            <li key={s.key} aria-current={current ? 'true' : undefined}>
+              <a href={serverHref(s.key)}>
+                <GraphTile server={s} name={name} />
+                <span className="graph-list-text">
+                  <span>{name}</span>
+                  {host !== name && <span className="muted small">{host}</span>}
                 </span>
-                <button type="button" className="btn ghost sm" onClick={session.signOut}>
-                  Sign out
-                </button>
-              </>
-            ) : signingIn ? (
-              <TokenForm server={server} label={`Token for ${label}`} onDone={session.signIn} />
-            ) : (
-              <>
-                <span>Not signed in to {label}</span>
-                <button type="button" className="btn ghost sm" onClick={() => setSigningIn(true)}>
-                  Sign in
-                </button>
-              </>
-            )}
-          </div>
+              </a>
+              {s.token && <span className="server-tag">signed in</span>}
+              {!current && s.key !== HOME && <IconButton size="sm" label={`Remove ${s.name ?? s.key}`} icon={<X size={14} />} onClick={() => session.forget(s.key)} />}
+            </li>
+          );
+        })}
+      </ul>
+      <AddServer />
+    </Popover>
+  );
+}
 
-          <span className="eyebrow">Add a server</span>
-          <AddServer />
-        </div>
-      )}
-    </div>
+/** A graph as a square of its own colour. */
+export function GraphTile({ server, name, size = 28 }: { server: ServerEntry; name: string; size?: number }) {
+  const { servers } = useSession();
+  const color = graphColors(servers.some((s) => s.key === server.key) ? servers : [...servers, server], homeHost()).get(server.key);
+  return (
+    <span className="graph-tile" style={{ '--tile': color, width: size, height: size, fontSize: Math.round(size * 0.42) } as CSSProperties} aria-hidden="true">
+      {initials(name)}
+    </span>
   );
 }
 
@@ -235,40 +205,40 @@ export function ServerGate() {
   const name = (problem === 'changed' ? undefined : card?.name) ?? server.name ?? host;
   return (
     <div className="wrap server-gate">
-      <span className="eyebrow">{host}</span>
+      <span className="muted">{host}</span>
       {problem === 'unreachable' ? (
         <>
           <h1 className="page-title">No answer from {name}</h1>
           <p className="lede">
-            {name} may be down, or it may have moved to a new address. If you know the new address, add it from the menu at the top: a graph that proves it is the same one keeps your
-            sign-in and saved items.
+            It is down, or it has moved to a new address. If you know the new address, add it from the menu: a graph that proves it is the same one keeps your sign-in and saved
+            items.
           </p>
         </>
       ) : problem === 'changed' ? (
         <>
           <h1 className="page-title">This address no longer proves it is {name}</h1>
           <p className="lede">
-            Your token was not sent. Whoever answers at {host} now does not hold the key {name} had when you signed in. The server may have moved or been rebuilt, or the address may
+            Your token was not sent. Whoever answers at {host} now does not hold the key {name} had when you signed in. It may have moved or been rebuilt, or the address may
             belong to someone else.
           </p>
           <p className="lede">Sign in again only if whoever runs {name} told you about the change. Otherwise forget the token and browse it as a visitor.</p>
           <TokenForm server={server} label={`Token for ${name}`} onDone={session.signIn} />
-          <button type="button" className="btn ghost sm" style={{ marginTop: 14 }} onClick={session.signOut}>
+          <Button variant="ghost" size="sm" onClick={session.signOut}>
             Forget the saved token
-          </button>
+          </Button>
         </>
       ) : (
         <>
           <h1 className="page-title">{problem === 'denied' ? `${name} did not accept your token` : `${name} is private`}</h1>
           <p className="lede">
             {card?.description ? `${card.description} ` : ''}
-            Reading it needs a token from whoever runs it. The token stays in this browser and is sent to this server only.
+            Sign in with the token its owner gave you. It stays in this browser.
           </p>
           <TokenForm server={server} label={`Token for ${name}`} onDone={session.signIn} />
           {problem === 'denied' && (
-            <button type="button" className="btn ghost sm" style={{ marginTop: 14 }} onClick={session.signOut}>
+            <Button variant="ghost" size="sm" onClick={session.signOut}>
               Forget the saved token
-            </button>
+            </Button>
           )}
         </>
       )}

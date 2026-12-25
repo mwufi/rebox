@@ -29,14 +29,14 @@ const GLYPH: Record<Look, string> = {
   other: '',
 };
 
-/** CSS giving each borrowed kind its colour, glyph and avatar tint. */
+/** CSS giving each borrowed kind its colour, glyph and picture shape. */
 export function kindStyles(looks: ReadonlyMap<string, Look>): string {
   let css = '';
   for (const [kind, look] of looks) {
     if (look === kind || look === 'other') continue;
     css += `[data-kind='${kind}']{--k:var(--k-${look})}`;
     css += `.kind-glyph[data-kind='${kind}']{${GLYPH[look]}}`;
-    css += `.avatar[data-kind='${kind}']{color:var(--k-${look});background:color-mix(in srgb,var(--k-${look}) 12%,var(--card))${look === 'company' ? ';border-radius:22%' : ''}}`;
+    if (look === 'person') css += `.avatar[data-kind='${kind}']{border-radius:50%}`;
   }
   return css;
 }

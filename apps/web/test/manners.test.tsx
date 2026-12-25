@@ -93,7 +93,7 @@ describe('an address that does not answer like a Rebox server', () => {
     saveServer({ key: 'books.example.com', url: 'https://books.example.com', name: 'Reading Room' });
     open('books.example.com');
     expect(await screen.findByRole('heading', { name: 'No answer from Reading Room' })).toBeTruthy();
-    expect(screen.getByText(/may be down, or it may have moved to a new address/)).toBeTruthy();
+    expect(screen.getByText(/It is down, or it has moved to a new address/)).toBeTruthy();
     expect(entryFor('books.example.com').name).toBe('Reading Room');
     await expect(createClient({ base: 'https://books.example.com' }).server()).rejects.toThrow();
   });

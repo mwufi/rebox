@@ -83,18 +83,26 @@ async function verifyWorkerToken(db: Db, token: string): Promise<string | null> 
   return id;
 }
 
-async function verifyUserToken(db: Db, token: string): Promise<{ id: string; graphRole: GraphRole } | null> {
-  const m = USER_TOKEN_RE.exec(token);
-  if (!m) return null;
-  const id = m[1]!;
-  const [row] = await db.withView(NO_VIEW, (tx) =>
-    tx<{ token_hash: string | null; status: string; role: GraphRole }[]>`select token_hash, status, role from account where id = ${id}`,
-  );
-  const expected = Buffer.from(row?.token_hash ?? sha256Hex(`missing:${id}`), 'hex');
-  const given = createHash('sha256').update(token).digest();
-  const ok = expected.length === given.length && timingSafeEqual(expected, given);
-  if (!row || !row.token_hash || !ok || row.status !== 'active') return null;
-  return { id, graphRole: row.role };
+/** An account token is a live session, or the token an owner handed out; both only while the account is active. */
+async function verifyUserToken(db: Db, token: string, sessionDays: number): Promise<{ id: string; graphRole: GraphRole } | null> {
+  const id = USER_TOKEN_RE.exec(token)?.[1];
+  if (!id) return null;
+  const hash = sha256Hex(token);
+  return db.withView(NO_VIEW, async (tx) => {
+    const [row] = await tx<{ role: GraphRole; stale: boolean | null }[]>`
+      select a.role, s.last_used_at < now() - interval '1 hour' as stale
+      from account a left join account_session s on s.account_id = a.id and s.token_hash = ${hash} and s.expires_at > now()
+      where a.id = ${id} and a.status = 'active' and (s.token_hash is not null or a.token_hash = ${hash})`;
+    if (!row) return null;
+    if (row.stale) {
+      await tx`
+        update account_session
+        set last_used_at = now(), expires_at = case when renews then now() + ${sessionDays} * interval '1 day' else expires_at end
+        where token_hash = ${hash}`;
+      await tx`update account set last_seen_at = now() where id = ${id}`;
+    }
+    return { id, graphRole: row.role };
+  });
 }
 
 /**
@@ -123,7 +131,7 @@ export async function authenticate(
       role = 'worker';
       workerId = id;
     } else if (db && token.startsWith('rbxu_')) {
-      const account = await verifyUserToken(db, token);
+      const account = await verifyUserToken(db, token, config.sessionDays);
       if (!account) throw unauthorized();
       role = 'user';
       viewer = account.id;

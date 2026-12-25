@@ -1,5 +1,9 @@
 /** The record of what people change in shared layers (CONTRACTS §17). */
+import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
+
+/** Where facts written by people on the public graph live. */
+export const PEOPLE_LAYER = 'public/people';
 
 /** The built-in worker behind every claim a person writes to a shared layer (migration 0020). */
 export const PEOPLE_WORKER = 'people-external-000000';
@@ -32,8 +36,24 @@ export async function claimStates(tx: Tx, layer: string, keys: readonly ClaimKey
     for update of c`;
 }
 
-/** Writes one `edit` row per claim whose state differs between the two snapshots. */
-export async function recordEdits(tx: Tx, layer: string, actor: string, before: readonly ClaimState[], after: readonly ClaimState[]): Promise<void> {
+/** What a set of changes made in one go carries besides who made it. */
+export interface EditMeta {
+  note?: string | null;
+  suggestion?: string | null;
+  approvedBy?: string | null;
+  /** The action this one reverses. */
+  undoes?: string | null;
+}
+
+/** Writes one `edit` row per claim whose state differs between the two snapshots; returns their shared action id. */
+export async function recordEdits(
+  tx: Tx,
+  layer: string,
+  actor: string,
+  before: readonly ClaimState[],
+  after: readonly ClaimState[],
+  meta: EditMeta = {},
+): Promise<string | null> {
   const was = new Map(before.map((s) => [s.claim_id, s]));
   const is = new Map(after.map((s) => [s.claim_id, s]));
   const rows = [...new Set([...was.keys(), ...is.keys()])].flatMap((id) => {
@@ -42,12 +62,16 @@ export async function recordEdits(tx: Tx, layer: string, actor: string, before: 
     const { claim_id, subject, predicate, object_id, source_ref } = (a ?? b)!;
     return [{ claim_id, subject, predicate, object_id, source_ref, before: b ? JSON.parse(b.state) : null, after: a ? JSON.parse(a.state) : null }];
   });
-  if (rows.length === 0) return;
+  if (rows.length === 0) return null;
+  const action = randomUUID();
   await tx`
-    insert into edit (layer_id, claim_id, subject, predicate, object_id, source_ref, actor, before, after)
-    select ${layer}, x.claim_id, x.subject, x.predicate, x.object_id, x.source_ref, ${actor}, x.before, x.after
+    insert into edit (action, layer_id, claim_id, subject, predicate, object_id, source_ref, actor, before, after,
+                      note, suggestion_id, approved_by, undoes)
+    select ${action}, ${layer}, x.claim_id, x.subject, x.predicate, x.object_id, x.source_ref, ${actor}, x.before, x.after,
+           ${meta.note ?? null}, ${meta.suggestion ?? null}::bigint, ${meta.approvedBy ?? null}, ${meta.undoes ?? null}
     from jsonb_to_recordset(${tx.json(rows as never)}::jsonb) as x(
       claim_id bigint, subject text, predicate text, object_id text, source_ref text, before jsonb, after jsonb)`;
+  return action;
 }
 
 export interface Author {
