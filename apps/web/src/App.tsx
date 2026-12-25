@@ -5,55 +5,52 @@ import { HomePage } from './pages/Home';
 import { SearchPage } from './pages/Search';
 import { EntityPage, EntrySkeleton } from './pages/Entity';
 import { QueryRedirect, TablePage } from './pages/Table';
-import { ReviewPage } from './pages/Review';
-import { ApiPage } from './pages/ApiDocs';
 import { NotFound } from './pages/NotFound';
-import { StartPage } from './pages/Start';
-import { WorkerPage, WorkersPage } from './pages/Workers';
-import { ListsPage } from './pages/Lists';
-import { SettingsPage } from './pages/Settings';
-import { JoinPage, SetupPage } from './pages/Arrive';
 
-// d3-force is only needed on the graph page.
+// The pages most visits never open load when they are.
 const GraphPage = lazy(() => import('./pages/Graph'));
 const CrmRoutes = lazy(() => import('./crm/Pages'));
+const ReviewPage = lazy(() => import('./pages/Review').then((m) => ({ default: m.ReviewPage })));
+const WorkersPage = lazy(() => import('./pages/Workers').then((m) => ({ default: m.WorkersPage })));
+const WorkerPage = lazy(() => import('./pages/Workers').then((m) => ({ default: m.WorkerPage })));
+const ListsPage = lazy(() => import('./pages/Lists').then((m) => ({ default: m.ListsPage })));
+const SettingsPage = lazy(() => import('./pages/Settings').then((m) => ({ default: m.SettingsPage })));
+const ApiPage = lazy(() => import('./pages/ApiDocs').then((m) => ({ default: m.ApiPage })));
+const StartPage = lazy(() => import('./pages/Start').then((m) => ({ default: m.StartPage })));
+const JoinPage = lazy(() => import('./pages/Arrive').then((m) => ({ default: m.JoinPage })));
+const SetupPage = lazy(() => import('./pages/Arrive').then((m) => ({ default: m.SetupPage })));
 
 export function AppRoutes() {
   return (
-    <Routes>
-      <Route path="join" element={<JoinPage />} />
-      <Route path="setup" element={<SetupPage />} />
-      <Route path="start" element={<StartPage />} />
-      <Route element={<Layout />}>
-        <Route index element={<HomePage />} />
-        <Route path="search" element={<SearchPage />} />
-        <Route path="e/:id" element={<EntityPage />} />
-        <Route
-          path="e/:id/graph"
-          element={
-            <Suspense fallback={<EntrySkeleton />}>
-              <GraphPage />
-            </Suspense>
-          }
-        />
-        <Route path="t/:kind" element={<TablePage />} />
-        <Route path="query" element={<QueryRedirect />} />
-        <Route path="review" element={<ReviewPage />} />
-        <Route path="workers" element={<WorkersPage />} />
-        <Route path="workers/:id" element={<WorkerPage />} />
-        <Route path="lists/:id?" element={<ListsPage />} />
-        <Route
-          path="crm/:space/*"
-          element={
-            <Suspense fallback={null}>
-              <CrmRoutes />
-            </Suspense>
-          }
-        />
-        <Route path="settings/:tab?" element={<SettingsPage />} />
-        <Route path="api" element={<ApiPage />} />
-        <Route path="*" element={<NotFound />} />
-      </Route>
-    </Routes>
+    <Suspense fallback={null}>
+      <Routes>
+        <Route path="join" element={<JoinPage />} />
+        <Route path="setup" element={<SetupPage />} />
+        <Route path="start" element={<StartPage />} />
+        <Route element={<Layout />}>
+          <Route index element={<HomePage />} />
+          <Route path="search" element={<SearchPage />} />
+          <Route path="e/:id" element={<EntityPage />} />
+          <Route
+            path="e/:id/graph"
+            element={
+              <Suspense fallback={<EntrySkeleton />}>
+                <GraphPage />
+              </Suspense>
+            }
+          />
+          <Route path="t/:kind" element={<TablePage />} />
+          <Route path="query" element={<QueryRedirect />} />
+          <Route path="review" element={<ReviewPage />} />
+          <Route path="workers" element={<WorkersPage />} />
+          <Route path="workers/:id" element={<WorkerPage />} />
+          <Route path="lists/:id?" element={<ListsPage />} />
+          <Route path="crm/:space/*" element={<CrmRoutes />} />
+          <Route path="settings/:tab?" element={<SettingsPage />} />
+          <Route path="api" element={<ApiPage />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+      </Routes>
+    </Suspense>
   );
 }

@@ -64,48 +64,51 @@ function renderAt(path: string, extra: Parameters<typeof mockFetch>[0] = {}) {
 }
 
 describe('WorkersPage', () => {
-  it('lists workers by kind with trust, 24h claims, a sparkline and the last run', async () => {
+  it('lists the bots by what they wrote today, with their trust, hours and last run', async () => {
     const m = renderAt('/workers');
-    const link = await screen.findByRole('link', { name: HN });
+    const link = await screen.findByRole('link', { name: 'Hacker News connector' });
     expect(link.getAttribute('href')).toBe(`/workers/${HN}`);
-    const rows = screen.getAllByRole('row').slice(1);
-    // Connectors before parsers.
-    expect(rows.map((r) => within(r).getByRole('rowheader').querySelector('a')!.textContent)).toEqual([HN, PARSER]);
+    const table = screen.getByRole('grid', { name: 'Bots' });
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows.map((r) => r.querySelector('a')!.textContent)).toEqual(['Hacker News connector', 'X parse parser']);
     const hn = rows[0]!;
-    expect(within(hn).getByText('connector')).toBeTruthy();
-    expect(within(hn).getByText('0.80')).toBeTruthy();
+    expect(within(hn).getByText('Reads a source')).toBeTruthy();
+    expect(within(hn).getByText('80%')).toBeTruthy();
     expect(within(hn).getByText('380')).toBeTruthy();
-    expect(within(hn).getByText('failed').closest('[data-status]')!.getAttribute('title')).toBe('WriterError: writer returned 503');
-    expect(within(hn).getByRole('img', { name: `${HN}: 380 claims in the last 48 hours` })).toBeTruthy();
-    expect(within(rows[1]!).getByRole('img', { name: `${PARSER}: 12 claims in the last 48 hours` })).toBeTruthy();
-    // Summary register.
-    expect(screen.getByText('claims written, 24 h').previousElementSibling!.textContent).toBe('392');
-    expect(screen.getByText('last run failed').previousElementSibling!.textContent).toBe('1');
+    expect(within(hn).getByText('Failed').closest('[data-status]')!.getAttribute('title')).toBe('WriterError: writer returned 503');
+    expect(within(hn).getByRole('img', { name: '380 facts in the last 48 hours' })).toBeTruthy();
+    expect(within(rows[1]!).getByRole('img', { name: '12 facts in the last 48 hours' })).toBeTruthy();
+    expect(screen.getByRole('figure').textContent).toContain('392 facts, last 48 hours');
     const ts = m.calls.find((c) => c.url.startsWith('/v0/stats/timeseries'))!;
     expect(ts.url).toMatch(/metric=claims&by=worker&bucket=hour&since=/);
+  });
+
+  it('says so when there are none', async () => {
+    renderAt('/workers', { 'GET /v0/workers': () => [] });
+    expect(await screen.findByRole('heading', { name: 'No bots yet' })).toBeTruthy();
   });
 });
 
 describe('WorkerPage', () => {
-  it('shows runs with stats and durations, throughput, predicates and recent facts', async () => {
+  it('shows what a bot wrote, its runs and what it is', async () => {
     renderAt(`/workers/${HN}`);
-    expect(await screen.findByRole('heading', { level: 1, name: HN })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Hacker News connector' })).toBeTruthy();
     const runs = screen.getByRole('region', { name: 'Runs' });
     const rows = within(runs).getAllByRole('row').slice(1);
     expect(within(rows[0]!).getByText('1m 34s')).toBeTruthy();
     expect(within(rows[0]!).getByText('420')).toBeTruthy();
-    expect(within(rows[1]!).getByText('failed')).toBeTruthy();
+    expect(within(rows[1]!).getByText('Failed')).toBeTruthy();
     expect(within(runs).getByText('WriterError: writer returned 503')).toBeTruthy();
-    const tp = screen.getByRole('region', { name: 'Throughput' });
-    expect(within(tp).getByText('380 claims written, last 48 h')).toBeTruthy();
-    // Hovering a column shows its value.
-    const col = tp.querySelectorAll('path.col');
-    expect(col).toHaveLength(1);
-    fireEvent.mouseEnter(col[0]!.parentElement!);
-    expect(within(tp).getByText('380').tagName).toBe('B');
-    expect(screen.getByRole('list', { name: 'Claims by predicate' }).textContent).toContain('Posted');
-    const recent = screen.getByRole('region', { name: 'Recent facts' });
+    const written = screen.getByRole('region', { name: 'Facts written' });
+    const total = written.querySelector('figcaption')!;
+    expect(total.textContent).toBe('380 facts, last 48 hours');
+    // Hovering an hour reads it out.
+    fireEvent.mouseEnter(written.querySelectorAll('.columns-plot span')[0]!);
+    expect(total.textContent).toMatch(/^0 facts, \w{3}/);
+    expect(screen.getByRole('list', { name: 'Facts by field' }).textContent).toContain('Posted');
+    const recent = screen.getByRole('region', { name: 'Latest facts' });
     expect(within(recent).getByRole('link', { name: 'Show HN: Quillwork' }).getAttribute('href')).toBe('/e/rbx%3Alaunch%3Aquill');
+    expect(within(recent).getByRole('button', { name: /^Source: Hacker News/ })).toBeTruthy();
     expect(screen.getByText('{"seeds":["frontpage"]}')).toBeTruthy();
   });
 
