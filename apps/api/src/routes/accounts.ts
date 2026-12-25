@@ -7,6 +7,8 @@
  *   PATCH /v0/admin/users/:id        name / role / status
  *   POST  /v0/admin/users/:id/token  replace the token → {id, token}
  * Signed-in account:
+ *   GET   /v0/me         the account, its sign-ins and how many browsers it is signed in on
+ *   PATCH /v0/me         its name
  *   POST /v0/me/claims   write claims to one of its own user/<id>/<source> layers, or to firm/<source>
  *   POST /v0/me/forget   delete claims from such a layer, and private entities left with none
  *   GET  /v0/team        the accounts that share the Team space (editors and up)
@@ -18,10 +20,10 @@ import { can, GRAPH_ROLES, newUserToken, privateLayers, requireCan, requireRole,
 import { NO_VIEW, type Tx } from '../db.js';
 import { claimStates, recordEdits, type ClaimKey } from '../edits.js';
 import { badRequest, conflict, notFound, validation, type ErrorDetail } from '../errors.js';
+import { RESERVED_IDS } from '../signin/accounts.js';
+import { requireEnterable } from './invites.js';
 import { parseLayer, requireLayerWrite, type AccountActor } from '../writer.js';
 
-/** The shared admin token acts under this name in the logs, so no account may take it. */
-const RESERVED_IDS = ['admin'];
 const role = z.enum(GRAPH_ROLES);
 const createBody = z
   .object({
@@ -37,6 +39,7 @@ const patchBody = z
   .object({ name: z.string().trim().min(1).max(200).nullable().optional(), role: role.optional(), status: z.enum(['active', 'revoked']).optional() })
   .strict()
   .refine((b) => Object.keys(b).length > 0, 'nothing to change');
+const meBody = z.object({ name: z.string().trim().min(1).max(200) }).strict();
 const forgetItem = z
   .object({
     subject: z.string().min(1).max(200),
@@ -68,6 +71,14 @@ const present = (r: AccountRow) => ({
 });
 
 const COLS = (tx: Tx) => tx`id, name, avatar, role, status, created_at, last_seen_at`;
+
+interface SignIn {
+  provider: string;
+  email: string | null;
+}
+const SIGN_INS = (tx: Tx) => tx`(
+  select coalesce(jsonb_agg(jsonb_build_object('provider', i.provider, 'email', i.email) order by i.created_at), '[]')
+  from account_identity i where i.account_id = account.id) as sign_ins`;
 
 async function accountActor(deps: Deps, p: Principal): Promise<AccountActor> {
   return { kind: 'user', userId: p.viewer!, team: can(p, 'closed').team, visible: await privateLayers(deps.db, p) };
@@ -103,8 +114,8 @@ export function accountRoutes(deps: Deps) {
 
   app.get('/v0/admin/users', async (c) => {
     requireCan(c.get('principal'), 'manage');
-    const rows = await db.withView(NO_VIEW, (tx) => tx<AccountRow[]>`select ${COLS(tx)} from account order by id`);
-    return c.json(rows.map(present));
+    const rows = await db.withView(NO_VIEW, (tx) => tx<(AccountRow & { sign_ins: SignIn[] })[]>`select ${COLS(tx)}, ${SIGN_INS(tx)} from account order by id`);
+    return c.json(rows.map((r) => ({ ...present(r), sign_ins: r.sign_ins })));
   });
 
   app.patch('/v0/admin/users/:id', async (c) => {
@@ -121,6 +132,11 @@ export function accountRoutes(deps: Deps) {
         set name = ${body.name === undefined ? tx`name` : body.name}, role = ${body.role ?? tx`role`}, status = ${body.status ?? tx`status`}
         where id = ${id}
         returning ${COLS(tx)}`;
+      if (body.status === 'revoked') {
+        await tx`delete from account_session where account_id = ${id}`;
+        await tx`update account set token_hash = null where id = ${id}`;
+        await tx`update invite set uses_left = 0 where account_id = ${id}`;
+      }
       return updated;
     });
     if (!row) throw notFound(`account ${id} not found`);
@@ -132,9 +148,35 @@ export function accountRoutes(deps: Deps) {
     const id = c.req.param('id');
     if (!USER_ID_RE.test(id)) throw notFound(`account ${id} not found`);
     const { token, hash } = newUserToken(id);
-    const [row] = await db.withView(NO_VIEW, (tx) => tx<{ id: string }[]>`update account set token_hash = ${hash} where id = ${id} returning id`);
-    if (!row) throw notFound(`account ${id} not found`);
+    await db.withView(NO_VIEW, async (tx) => {
+      await requireEnterable(tx, c.get('principal'), id);
+      await tx`update account set token_hash = ${hash} where id = ${id}`;
+    });
     return c.json({ id, token });
+  });
+
+  const me = async (id: string) => {
+    const [row] = await db.withView(NO_VIEW, (tx) =>
+      tx<(AccountRow & { sign_ins: SignIn[]; sessions: number })[]>`
+        select ${COLS(tx)}, ${SIGN_INS(tx)},
+          (select count(*)::int from account_session s where s.account_id = account.id and s.expires_at > now()) as sessions
+        from account where id = ${id}`,
+    );
+    return { ...present(row!), sign_ins: row!.sign_ins, sessions: row!.sessions };
+  };
+
+  app.get('/v0/me', async (c) => {
+    const p = c.get('principal');
+    requireRole(p, 'user');
+    return c.json(await me(p.viewer!));
+  });
+
+  app.patch('/v0/me', async (c) => {
+    const p = c.get('principal');
+    requireRole(p, 'user');
+    const { name } = parse(meBody, await json(c));
+    await db.withView(NO_VIEW, (tx) => tx`update account set name = ${name} where id = ${p.viewer}`);
+    return c.json(await me(p.viewer!));
   });
 
   app.post('/v0/me/claims', async (c) => {

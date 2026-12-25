@@ -63,6 +63,21 @@ const ROUTES: Walk[] = [
   { route: 'POST /v0/admin/predicates', allowed: stewards },
   { route: 'POST /v0/admin/workers', allowed: stewards },
   { route: 'PATCH /v0/admin/workers/:id', allowed: stewards, path: '/v0/admin/workers/none' },
+  { route: 'GET /v0/me', allowed: signedIn },
+  { route: 'PATCH /v0/me', allowed: signedIn },
+  { route: 'POST /v0/auth/start', allowed: everyone },
+  { route: 'POST /v0/auth/token', allowed: everyone },
+  { route: 'POST /v0/auth/invite', allowed: everyone },
+  { route: 'POST /v0/auth/join', allowed: everyone },
+  { route: 'POST /v0/auth/sign-out', allowed: signedIn },
+  { route: 'POST /v0/setup', allowed: everyone },
+  { route: 'GET /auth/go', allowed: everyone },
+  { route: 'POST /auth/go', allowed: everyone },
+  { route: 'GET /auth/callback', allowed: everyone },
+  { route: 'GET /v0/admin/invites', allowed: owners },
+  { route: 'POST /v0/admin/invites', allowed: owners },
+  { route: 'POST /v0/admin/invites/:id/cancel', allowed: owners, path: '/v0/admin/invites/none/cancel' },
+  { route: 'POST /v0/admin/users/:id/sign-in-link', allowed: owners, path: '/v0/admin/users/NONE/sign-in-link' },
   { route: 'GET /v0/settings', allowed: owners },
   { route: 'PATCH /v0/settings', allowed: owners },
   { route: 'GET /v0/admin/users', allowed: owners },
@@ -75,7 +90,13 @@ const ROUTES: Walk[] = [
   { route: 'POST /internal/workers', allowed: ['ingest'] },
 ];
 /** What a visitor may still ask of a members-only graph. */
-const OPEN = ['GET /health', 'GET /v0/server', 'GET /v0/server/proof'];
+const OPEN = [
+  'GET /health',
+  'GET /v0/server',
+  'GET /v0/server/proof',
+  'POST /v0/setup',
+  ...ROUTES.map((w) => w.route).filter((r) => /^\w+ (\/v0)?\/auth\/(?!sign-out)/.test(r)),
+];
 
 function call(app: typeof t, w: Walk, caller: Caller) {
   const [method, path] = w.route.split(' ') as [string, string];
