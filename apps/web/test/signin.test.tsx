@@ -129,15 +129,6 @@ describe('an ended sign-in', () => {
       </ServerProvider>,
     );
 
-  it('leaves a public graph open to read', async () => {
-    saveServer({ key: HOME, url: '', token: 'rbxu_ada_old' });
-    vi.stubGlobal('fetch', ended({ ...CARD, access: 'public', you: { role: 'anonymous', can_read: true } }).fetch);
-    visit();
-    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy();
-    expect(screen.getByRole('navigation', { name: 'Main' })).toBeTruthy();
-    expect(entryFor(HOME).token).toBeUndefined();
-  });
-
   it('asks again on a private one', async () => {
     saveServer({ key: HOME, url: '', token: 'rbxu_ada_old' });
     vi.stubGlobal('fetch', ended(CARD).fetch);

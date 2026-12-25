@@ -994,116 +994,7 @@ a.elink:hover .elink-name {
   background: var(--paper-2);
 }
 
-/* ── Query ──────────────────────────────────────────────────────────────── */
-
-.query-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
-  gap: clamp(24px, 4vw, 48px);
-  margin-top: 24px;
-  align-items: start;
-}
-
-@media (max-width: 920px) {
-  .query-layout {
-    grid-template-columns: 1fr;
-  }
-}
-
-.builder {
-  border: 1px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--card);
-  box-shadow: 4px 4px 0 var(--rule);
-  position: sticky;
-  top: 68px;
-}
-
-@media (max-width: 920px) {
-  .builder {
-    position: static;
-  }
-}
-
-.builder-find {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--rule);
-  font-size: 18px;
-}
-
-.builder-find select {
-  font-size: 17px;
-  height: 34px;
-}
-
-.builder-rows {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.builder-row {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--rule-2);
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) 26px;
-  gap: 8px;
-  align-items: start;
-}
-
-.builder-row .conj {
-  color: var(--ink-3);
-  font-size: 14px;
-  padding-top: 6px;
-}
-
-.builder-row .inputs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-}
-
-.builder-row .tag {
-  font-size: 12px;
-  color: var(--ink-3);
-  flex-basis: 100%;
-}
-
-.builder-row .during {
-  min-width: 0;
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  flex-basis: 100%;
-  font-size: 12px;
-  color: var(--ink-3);
-}
-
-.builder-add {
-  display: flex;
-  gap: 6px;
-  padding: 12px 16px;
-  flex-wrap: wrap;
-  align-items: center;
-}
-
-.builder-foot {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  padding: 10px 16px;
-  border-top: 1px solid var(--rule);
-  background: var(--paper-2);
-  flex-wrap: wrap;
-}
-
-.builder-foot .spacer {
-  flex: 1;
-}
+/* ── Entry picker ───────────────────────────────────────────────────────── */
 
 .picker {
   position: relative;
@@ -1138,41 +1029,6 @@ a.elink:hover .elink-name {
 
 .picker .suggest li a {
   padding: 6px 10px;
-}
-
-.query-json {
-  margin: 0;
-  padding: 12px 16px;
-  font-family: var(--mono);
-  font-size: 11px;
-  line-height: 1.55;
-  color: var(--ink-2);
-  background: var(--paper-2);
-  border-top: 1px solid var(--rule);
-  overflow-x: auto;
-  white-space: pre;
-  max-height: 240px;
-}
-
-.reason-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 6px;
-  grid-column: 1 / -1;
-}
-
-.reason {
-  font-family: var(--mono);
-  font-size: 10.5px;
-  color: var(--ink-2);
-  background: var(--paper-2);
-  border-radius: 2px;
-  padding: 2px 6px;
-}
-
-.reason::before {
-  content: '∵ ';
-  color: var(--accent);
 }
 
 /* ── Review ─────────────────────────────────────────────────────────────── */
@@ -1529,10 +1385,6 @@ a.elink:hover .elink-name {
 
 .nowrap {
   white-space: nowrap;
-}
-
-.small {
-  font-size: 11px;
 }
 
 .workers-table .worker-name {
@@ -2288,4 +2140,9 @@ a.elink:hover .elink-name {
   font-weight: 600;
   line-height: 1.2;
   color: var(--ink);
+}
+
+.missed-shelves {
+  list-style: none;
+  margin: 0 0 18px;
 }

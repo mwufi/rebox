@@ -10,7 +10,7 @@ import { z } from 'zod';
 import type { Frag, Tx } from './db.js';
 import { decodeCursor, encodeCursor, isIdCursor } from './cursor.js';
 import { isIsoDate, isoToMs } from './dates.js';
-import { entityRefs, type EntityRef } from './entities.js';
+import { canonicalIds, entityRefs, mergedFrom, type EntityRef } from './entities.js';
 import { validation, type ErrorDetail } from './errors.js';
 import {
   MAX_COLUMNS,
@@ -27,7 +27,7 @@ import {
   type Sort,
   type SortKey,
 } from './query-columns.js';
-import { canonCte, likeEscape, privateVisibleLayers } from './sqlfrag.js';
+import { likeEscape, privateVisibleLayers } from './sqlfrag.js';
 import { isEdge, type Predicate, type Vocab } from './vocab.js';
 
 export const MAX_FILTERS = 10;
@@ -87,7 +87,8 @@ type AttrFilter = z.infer<typeof attrFilter>['attr'];
 
 export type CompiledFilter =
   | { type: 'name'; text: string }
-  | { type: 'edge'; p: Predicate; f: EdgeFilter }
+  /** `targets`: `f.to` with everything merged into the same entity, filled in when the query runs. */
+  | { type: 'edge'; p: Predicate; f: EdgeFilter; targets?: string[] }
   | { type: 'attr'; p: Predicate; f: AttrFilter };
 
 export interface QueryPlan {
@@ -189,13 +190,18 @@ export function planQuery(body: unknown, vocab: Vocab): QueryPlan {
 
 // ── SQL generation ──────────────────────────────────────────────────────────────────────────
 
-/** Canonical (merge-followed) id of an entity id expression. Needs the `canon` CTE. */
+/** Canonical (merge-followed) id of an entity id expression, from the stored merge map. */
 const canonOf = (tx: Tx, expr: Frag) =>
-  tx`coalesce((select cn.root from canon cn where cn.member = ${expr}), ${expr})`;
+  tx`coalesce((select cn.root from entity_merge cn where cn.member = ${expr}), ${expr})`;
 
-/** The id plus every entity merged (transitively) into it, as a text[] expression. */
-const groupOf = (tx: Tx, canonExpr: Frag) =>
-  tx`array(select ${canonExpr} union all select cn.member from canon cn where cn.root = ${canonExpr})`;
+/**
+ * The un-merged entity `id` leads to plus everything merged into it. Looked up before the query is
+ * built: inside it, under row security, Postgres would scan the whole merge map for them.
+ */
+async function mergeGroup(tx: Tx, id: string): Promise<string[]> {
+  const root = (await canonicalIds(tx, [id])).get(id) ?? id;
+  return [root, ...(await mergedFrom(tx, root))];
+}
 
 /** Date-only upper bounds cover the whole day. */
 function upperBound(to: string): { op: 'lt' | 'le'; at: string } {
@@ -234,7 +240,7 @@ function filterSource(tx: Tx, cf: CompiledFilter, anchorExpr: Frag) {
  * Visible claims with `anchor` = the entity the claim is about in direction `dir` (subject for
  * out, object for in) and `other` = the raw other side. Claims on merged-away entities appear a
  * second time anchored on their canonical target (`direct` = 0; the fold prefers direct claims on
- * ties, matching fold.ts). Needs the `canon` CTE.
+ * ties, matching fold.ts).
  */
 export function anchoredClaims(tx: Tx, dir: 'out' | 'in') {
   const cols = tx`c.id, c.layer_id, c.predicate, c.value, c.value_text, c.valid_from, c.valid_to, c.retract, c.updated_at`;
@@ -242,11 +248,11 @@ export function anchoredClaims(tx: Tx, dir: 'out' | 'in') {
     ? tx`(select ${cols}, c.subject as anchor, c.object_id as other, 1 as direct from claim c
           union all
           select ${cols}, cn.root as anchor, c.object_id as other, 0 as direct
-          from canon cn join claim c on c.subject = cn.member)`
+          from entity_merge cn join claim c on c.subject = cn.member)`
     : tx`(select ${cols}, c.object_id as anchor, c.subject as other, 1 as direct from claim c
           union all
           select ${cols}, cn.root as anchor, c.subject as other, 0 as direct
-          from canon cn join claim c on c.object_id = cn.member)`;
+          from entity_merge cn join claim c on c.object_id = cn.member)`;
 }
 
 /** The filter's own predicate on the claim `c` (value / other side / validity). */
@@ -256,20 +262,16 @@ function matchCondition(tx: Tx, cf: CompiledFilter) {
     return tx`c.value_text ilike ${likePattern(cf.text)}`;
   }
   if (cf.type === 'edge') {
-    const { to, during } = cf.f;
+    const { during } = cf.f;
     // The other side must be visible (RLS on entity), as in the fold.
-    // Equivalent to `exists (entity where id = canon(c.other))`: canon only holds members whose
-    // root is visible, so this is either a canon hit or a visible un-merged entity. Written as two
-    // probes so each is a primary-key / CTE lookup instead of a hash join over every entity.
+    // Equivalent to `exists (entity where id = canonical(c.other))`: a merge row is only visible
+    // when its root is, so this is either a merge-map hit or a visible entity. Written as two
+    // probes so each is a primary-key lookup instead of a hash join over every entity.
     const parts = [
       tx`c.other is not null`,
-      tx`(exists (select 1 from canon cn where cn.member = c.other) or exists (select 1 from entity oe where oe.id = c.other))`,
+      tx`(exists (select 1 from entity_merge cn where cn.member = c.other) or exists (select 1 from entity oe where oe.id = c.other))`,
     ];
-    if (to) {
-      const toCanon = canonOf(tx, tx`${to}::text`);
-      // `c.other = any(group)` lets the planner use claim_object_idx / claim_subject_idx.
-      parts.push(tx`c.other = any(${groupOf(tx, toCanon)})`);
-    }
+    if (cf.targets) parts.push(tx`c.other = any(${cf.targets}::text[])`);
     if (during?.to) {
       const ub = upperBound(during.to);
       parts.push(
@@ -326,20 +328,20 @@ function attrCondition(tx: Tx, p: Predicate, a: AttrFilter) {
 function claimCandidates(tx: Tx, cf: Exclude<CompiledFilter, { type: 'name' }>) {
   if (cf.type === 'attr') {
     return tx`(
-      select ${canonOf(tx, tx`c.subject`)} from claim c
+      select coalesce(cn.root, c.subject) from claim c left join entity_merge cn on cn.member = c.subject
       where c.predicate = ${cf.p.id} and c.object_id is null and ${attrCondition(tx, cf.p, cf.f)})`;
   }
-  const { to, during, dir } = cf.f;
+  const { during, dir } = cf.f;
   const [anchor, other] = dir === 'out' ? [tx`c.subject`, tx`c.object_id`] : [tx`c.object_id`, tx`c.subject`];
   const parts: Frag[] = [];
-  if (to) parts.push(tx`and ${other} = any(${groupOf(tx, canonOf(tx, tx`${to}::text`))})`);
+  if (cf.targets) parts.push(tx`and ${other} = any(${cf.targets}::text[])`);
   if (during?.to) {
     const ub = upperBound(during.to);
     parts.push(ub.op === 'lt' ? tx`and (c.valid_from is null or c.valid_from < ${ub.at}::timestamptz)` : tx`and (c.valid_from is null or c.valid_from <= ${ub.at}::timestamptz)`);
   }
   if (during?.from) parts.push(tx`and (c.valid_to is null or c.valid_to >= ${during.from}::timestamptz)`);
   return tx`(
-    select ${canonOf(tx, anchor)} from claim c
+    select coalesce(cn.root, ${anchor}) from claim c left join entity_merge cn on cn.member = ${anchor}
     where c.predicate = ${cf.p.id} and c.object_id is not null ${parts.reduce((acc, p) => tx`${acc} ${p}`, tx``)})`;
 }
 
@@ -351,10 +353,10 @@ function claimCandidates(tx: Tx, cf: Exclude<CompiledFilter, { type: 'name' }>) 
 function nameCandidates(tx: Tx, text: string) {
   const pattern = likePattern(text);
   return tx`(
-    select ${canonOf(tx, tx`s.entity_id`)} from search_name s
+    select coalesce(cn.root, s.entity_id) from search_name s left join entity_merge cn on cn.member = s.entity_id
     where s.name ilike ${pattern} and s.layer_id = any(rebox_visible())
     union
-    select ${canonOf(tx, tx`c.subject`)} from claim c
+    select coalesce(cn.root, c.subject) from claim c left join entity_merge cn on cn.member = c.subject
     where c.layer_id = any(${privateVisibleLayers(tx)}) and c.predicate = 'name' and c.value_text ilike ${pattern})`;
 }
 
@@ -389,12 +391,15 @@ export async function runQuery(tx: Tx, plan: QueryPlan): Promise<QueryResult> {
   // correlated subplans (`offset 0` keeps Postgres from flattening them into hash joins over
   // every claim of the predicate), so the work stops once `limit + 1` rows have matched.
   const candidateCtes: Frag[] = [];
-  const checks = plan.filters.map((cf, i) => {
+  const filters = await Promise.all(
+    plan.filters.map(async (cf) => (cf.type === 'edge' && cf.f.to ? { ...cf, targets: await mergeGroup(tx, cf.f.to) } : cf)),
+  );
+  const checks = filters.map((cf, i) => {
     const cand = cf.type === 'name' ? nameCandidates(tx, cf.text) : claimCandidates(tx, cf);
-    candidateCtes.push(tx`, ${tx(`cand_${i}`)}(id) as materialized ${cand}`);
+    candidateCtes.push(tx`${tx(`cand_${i}`)}(id) as materialized ${cand}`);
     return tx`and exists (select 1 ${filterSource(tx, cf, tx`e.id`)} offset 0)`;
   });
-  const reasonCols = plan.filters.map((cf) => reasonColumn(tx, cf));
+  const reasonCols = filters.map((cf) => reasonColumn(tx, cf));
   const reasonsSql = reasonCols.length
     ? tx`jsonb_build_array(${reasonCols.reduce((acc, col) => tx`${acc}, ${col}`)})`
     : tx`'[]'::jsonb`;
@@ -409,7 +414,7 @@ export async function runQuery(tx: Tx, plan: QueryPlan): Promise<QueryResult> {
           where e.kind = ${plan.find} and e.merged_into is null ${allChecks}`;
   let inner: Frag;
   if (plan.sort) {
-    candidateCtes.push(tx`, ${sortCte(tx, plan.sort)}`);
+    candidateCtes.push(sortCte(tx, plan.sort));
     inner = tx`
       select e.id, e.kind, s.v::text as v, row_number() over (order by ${sortOrder(tx, plan.sort)}) as ord
       from (select e.id, e.kind from ${matches}) e left join sorted s on s.id = e.id
@@ -436,15 +441,15 @@ export async function runQuery(tx: Tx, plan: QueryPlan): Promise<QueryResult> {
       limit ${plan.limit + 1}`;
   }
 
-  const ctes = candidateCtes.reduce((acc, cte) => tx`${acc} ${cte}`, tx``);
+  const ctes = candidateCtes.length ? tx`with ${candidateCtes.reduce((acc, cte) => tx`${acc}, ${cte}`)}` : tx``;
   const rows = await tx<Row[]>`
-    with recursive ${canonCte(tx)} ${ctes}
+    ${ctes}
     select e.id, e.kind, e.v, ${reasonsSql} as reasons
     from (${inner}) e
     order by e.ord, e.id`;
   const [counted] = plan.count
     ? await tx<{ n: number }[]>`
-        with recursive ${canonCte(tx)} ${ctes}
+        ${ctes}
         select count(*)::int as n from (select e.id from ${matches} limit ${MAX_COUNT}) m`
     : [];
 

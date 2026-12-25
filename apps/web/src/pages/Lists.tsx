@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon, KindGlyph, SkelRows, entityPath } from '../components/bits';
+import { MissedShelves } from '../components/Notices';
 import { NewList } from '../components/SaveToList';
 import { displayName, plural } from '../lib/format';
 import { useTitle } from '../lib/hooks';
@@ -89,7 +90,7 @@ function ListCard({ list, onRemove, onDelete }: { list: MyList; onRemove: (item:
 export function ListsPage() {
   useTitle('Your lists');
   const { servers } = useSession();
-  const { shelves, lists, loading, error, setLists } = useLists();
+  const { shelves, missed, lists, loading, error, setLists } = useLists();
   const [failure, setFailure] = useState<string | null>(null);
   const same = (a: MyList, b: MyList) => a.id === b.id && a.shelf.server.key === b.shelf.server.key;
 
@@ -118,6 +119,7 @@ export function ListsPage() {
         </p>
       </header>
 
+      {!loading && <MissedShelves missed={missed} />}
       {loading ? (
         <SkelRows n={4} />
       ) : error ? (
