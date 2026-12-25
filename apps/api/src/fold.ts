@@ -63,6 +63,8 @@ export interface FoldOptions {
   dir: Dir;
   /** Restrict to these predicates. */
   predicates?: readonly string[] | undefined;
+  /** Leave these out: one with very many edges then costs nothing. */
+  except?: readonly string[] | undefined;
   /** Only edges (always true for dir=in). */
   edgesOnly?: boolean;
   /** Only attributes (dir=out); the entity view folds edges separately with `foldEdgeGroups`. */
@@ -106,6 +108,15 @@ function prelude(tx: Tx, roots: readonly string[]) {
 
 const anchorOf = (tx: Tx, dir: Dir) => (dir === 'out' ? tx`c.subject` : tx`c.object_id`);
 const otherOf = (tx: Tx, dir: Dir) => (dir === 'out' ? tx`c.object_id` : tx`c.subject`);
+
+/**
+ * The claims matching `cond`, as a lateral join. `offset 0` keeps it an index lookup per outer row
+ * whatever the planner's statistics say, never a join over a whole predicate or a hub.
+ */
+const claimsWhere = (tx: Tx, cond: Frag) => tx`lateral (
+      select c.id, c.layer_id, c.subject, c.predicate, c.object_id, c.value, c.valid_from, c.valid_to, c.retract,
+             c.source_ref, c.updated_at, c.worker_id, c.evidence
+      from claim c where ${cond} offset 0)`;
 
 /**
  * CTE body for `cand`: candidate claim rows with everything the fold needs. `from` must bind
@@ -173,7 +184,13 @@ export async function foldFacts(tx: Tx, opts: FoldOptions): Promise<FoldedRow[]>
   const edgesOnly = opts.edgesOnly || !out;
   if (edgesOnly && opts.attributesOnly) return [];
   const anchorCol = anchorOf(tx, opts.dir);
-  const predicateFilter = opts.predicates ? tx`and c.predicate = any(${[...opts.predicates]}::text[])` : tx``;
+  // One index lookup per member and wanted predicate, so the claims of other predicates cost
+  // nothing however many there are.
+  const wanted = opts.predicates
+    ? tx`unnest(${[...opts.predicates]}::text[])`
+    : opts.attributesOnly || opts.except
+      ? tx`(select id from predicate where id <> all(${[...(opts.except ?? [])]}::text[]) ${opts.attributesOnly ? tx`and object_kind is null` : tx``})`
+      : null;
   const kindFilter = edgesOnly ? tx`and c.object_id is not null` : opts.attributesOnly ? tx`and c.object_id is null` : tx``;
   return tx<FoldedRow[]>`
     with ${prelude(tx, opts.roots)},
@@ -181,7 +198,9 @@ export async function foldFacts(tx: Tx, opts: FoldOptions): Promise<FoldedRow[]>
       ${candidates(
         tx,
         opts.dir,
-        tx`grp g join claim c on ${anchorCol} = g.member ${predicateFilter} ${kindFilter}`,
+        wanted
+          ? tx`grp g cross join ${wanted} want(id) cross join ${claimsWhere(tx, tx`${anchorCol} = g.member and c.predicate = want.id ${kindFilter}`)} c`
+          : tx`grp g join claim c on ${anchorCol} = g.member ${kindFilter}`,
         tx`g.root`,
         tx`g.member = g.root`,
       )}
@@ -264,15 +283,14 @@ async function nextKeys(tx: Tx, group: readonly string[], dir: Dir, from: readon
       group by predicate
     ),
     keys as (
-      select distinct s.predicate, s.other as pos, m.root, cut.upto
+      select distinct s.predicate, s.other as pos, coalesce(m.root, s.other) as other, cut.upto
       from scan s left join cut on cut.predicate = s.predicate left join entity_merge m on m.member = s.other
       where cut.upto is null or s.other <= cut.upto
     )
-    select k.predicate, k.pos, coalesce(k.root, k.pos) as other, k.upto,
-           (k.root is not null or exists (select 1 from entity_merge m where m.root = k.pos)) and exists (
+    select k.predicate, k.pos, k.other, k.upto,
+           (k.other <> k.pos or exists (select 1 from entity_merge m where m.root = k.pos)) and exists (
              select 1
-             from (select k.root as id where k.root is not null
-                   union all select m.member from entity_merge m where m.root = coalesce(k.root, k.pos)) o
+             from (select k.other as id union all select m.member from entity_merge m where m.root = k.other) o
              cross join unnest(${[...group]}::text[]) a(id)
              cross join lateral (
                select 1 from claim c
@@ -284,10 +302,7 @@ async function nextKeys(tx: Tx, group: readonly string[], dir: Dir, from: readon
     order by k.predicate, k.pos`;
 }
 
-/**
- * Folds the claims behind these keys of the group's root (group[0]). `offset 0` makes the claims an
- * index lookup per key whatever the planner's statistics say, never a join over the predicate.
- */
+/** Folds the claims behind these keys of the group's root (group[0]). */
 async function foldKeys(tx: Tx, group: readonly string[], dir: Dir, keys: readonly Key[]): Promise<PagedRow[]> {
   if (keys.length === 0) return [];
   const root = group[0]!;
@@ -295,12 +310,7 @@ async function foldKeys(tx: Tx, group: readonly string[], dir: Dir, keys: readon
   const from = tx`unnest(${keys.map((k) => k.predicate)}::text[], ${keys.map((k) => k.other)}::text[]) k(predicate, other)
     cross join lateral (select k.other as id union all select m.member from entity_merge m where m.root = k.other) o
     cross join unnest(${[...group]}::text[]) a(id)
-    cross join lateral (
-      select c.id, c.layer_id, c.subject, c.predicate, c.object_id, c.value, c.valid_from, c.valid_to, c.retract,
-             c.source_ref, c.updated_at, c.worker_id, c.evidence
-      from claim c
-      where ${anchorCol} = a.id and c.predicate = k.predicate and ${otherOf(tx, dir)} = o.id and c.object_id is not null
-      offset 0) c`;
+    cross join ${claimsWhere(tx, tx`${anchorCol} = a.id and c.predicate = k.predicate and ${otherOf(tx, dir)} = o.id and c.object_id is not null`)} c`;
   const rows = await tx<FoldedRow[]>`
     with cand as (${candidates(tx, dir, from, tx`${root}::text`, tx`${anchorCol} = ${root}::text`)}),
     ${foldTail(tx)}`;

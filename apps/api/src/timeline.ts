@@ -276,7 +276,7 @@ export function compareEvents(a: Pick<TimelineEvent, 'at' | 'key'>, b: Pick<Time
 export async function buildTimeline(tx: Tx, id: string, kind: string, vocab: Vocab): Promise<TimelineEvent[]> {
   const label = (p: string) => vocab.predicates.get(p)?.meta.label ?? p.replace(/_/g, ' ');
   // One round trip: the merge group, which incoming predicates carry dates at all (a cheap
-  // probe on claim_in_idx, so a hub with thousands of undated incoming edges never folds
+  // probe on claim_dated_in_idx, so a hub with thousands of undated incoming edges never folds
   // them), and the first visible insert in the change feed.
   const [probe] = await tx<{ dated_in: string[]; first: { at: string; layer_id: string; predicate: string | null } | null }[]>`
     with grp(id) as (
@@ -297,7 +297,7 @@ export async function buildTimeline(tx: Tx, id: string, kind: string, vocab: Voc
   const inPreds = (probe?.dated_in ?? []).filter((p) => !EXCLUDED.has(p));
   if (kind === 'company' && !inPreds.includes('founded')) inPreds.push('founded');
   const [out, incAll] = await Promise.all([
-    foldFacts(tx, { roots: [id], dir: 'out' }),
+    foldFacts(tx, { roots: [id], dir: 'out', except: [...EXCLUDED] }),
     inPreds.length ? foldFacts(tx, { roots: [id], dir: 'in', predicates: inPreds }) : Promise.resolve([] as FoldedRow[]),
   ]);
   const founderRows = kind === 'company' ? incAll.filter((r) => r.predicate === 'founded') : [];
