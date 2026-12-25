@@ -16,6 +16,7 @@ on:
       - apps/worker/pyproject.toml
       - apps/worker/uv.lock
       - infra/docker/*.Dockerfile
+      - deploy/compose.yml
       - .github/workflows/scan.yml
 
 permissions:
@@ -29,12 +30,12 @@ jobs:
   packages:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
       - name: JavaScript
         run: pnpm audit
       - name: Python
@@ -53,15 +54,26 @@ jobs:
     env:
       APP: ${{ matrix.app }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - run: docker build -f "infra/docker/$APP.Dockerfile" -t "scan-$APP" .
       # Only what has a fix: the rest is up to Debian, and nobody here can do anything about it.
       - run: docker save "scan-$APP" -o image.tar && docker run --rm -v "$PWD:/scan" "$TRIVY" image --input /scan/image.tar --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1
 
+  # PostgreSQL and Caddy as their makers publish them. A finding is theirs to fix, so it is only
+  # shown; Dependabot brings the new version when there is one.
+  services:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: |
+          sed -nE 's/^ *image: ((postgres|caddy):.*)/\1/p' deploy/compose.yml | sort -u | while read -r image; do
+            docker run --rm "$TRIVY" image "$image" --quiet --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL </dev/null
+          done
+
   secrets:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
       - run: docker run --rm -v "$PWD:/repo" "$GITLEAKS" git /repo --redact --no-banner
