@@ -90,7 +90,7 @@ export function AddServer() {
         return setError((err as Error).message);
       }
     }
-    open({ key: found.key, url: found.url, name: found.card.name, ...(t ? { token: t } : {}) });
+    open({ key: found.key, url: found.url, name: found.card.name, ...(found.card.id ? { id: found.card.id } : {}), ...(t ? { token: t } : {}) });
   };
 
   return (

@@ -25,6 +25,7 @@ export function setupApp(opts: { env?: 'dev' | 'prod'; publicDir?: string; confi
     description: null,
     access: 'public',
     origins: ['https://graph.test'],
+    movedTo: null,
     ...opts.config,
   };
   const db = createDb(appUrl, { max: 4 });

@@ -2263,3 +2263,11 @@ a.elink:hover .elink-name {
   font-size: 14px;
   color: var(--ink-3);
 }
+
+.moved-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 14px 0 0;
+}

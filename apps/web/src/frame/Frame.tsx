@@ -3,6 +3,7 @@ import { Dialog as Base } from '@base-ui/react/dialog';
 import { Menu as MenuIcon, Search } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
+import { MovedNotice } from '../components/Notices';
 import { ServerGate } from '../components/Servers';
 import { graphColors } from '../lib/graphColor';
 import { kindLooks, kindStyles } from '../lib/kinds';
@@ -63,7 +64,12 @@ export function Layout() {
   }, [openSearch]);
 
   const rail = servers.length > 1;
-  const page = <main id="main" ref={sheet} className={`sheet${pathname === '/' && !problem ? ' on-frame' : ''}`}>{problem ? <ServerGate /> : <Outlet />}</main>;
+  const page = (
+    <main id="main" ref={sheet} className={`sheet${pathname === '/' && !problem ? ' on-frame' : ''}`}>
+      <MovedNotice />
+      {problem ? <ServerGate /> : <Outlet />}
+    </main>
+  );
 
   return (
     <TooltipProvider delay={400}>

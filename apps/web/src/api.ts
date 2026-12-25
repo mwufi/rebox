@@ -300,6 +300,8 @@ export interface ServerCard {
   name: string;
   description: string | null;
   access: 'public' | 'private';
+  /** Set by a server at an address it has left: the address it lives at now. */
+  moved_to?: string;
   kinds: string[];
   you: {
     role: 'anonymous' | 'ingest' | 'admin' | 'worker' | 'user';
