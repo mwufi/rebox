@@ -1,3 +1,5 @@
+import { providersFromEnv, type ProviderConfig } from './signin/providers.js';
+
 export interface Config {
   databaseUrl: string;
   port: number;
@@ -13,6 +15,10 @@ export interface Config {
   version?: string;
   /** Set at an address this server has left: where it lives now, shown on the card (CONTRACTS §15). */
   movedTo: string | null;
+  providers: ProviderConfig[];
+  /** Lets the first person in as the owner, while the graph has none (CONTRACTS §18). */
+  setupToken: string | null;
+  sessionDays: number;
 }
 
 function token(value: string | undefined): string | null {
@@ -58,6 +64,18 @@ function movedTo(value: string | undefined): string | null {
   return origin;
 }
 
+function setupToken(value: string | undefined): string | null {
+  const v = token(value);
+  if (v && v.length < 32) throw new Error('REBOX_SETUP_TOKEN must be at least 32 characters');
+  return v;
+}
+
+function sessionDays(value: string | undefined): number {
+  const days = Number(value?.trim() || 30);
+  if (!Number.isInteger(days) || days < 1 || days > 365) throw new Error(`invalid REBOX_SESSION_DAYS: ${value} (1 to 365)`);
+  return days;
+}
+
 /** Reads CONTRACTS §9 env vars. Unset tokens disable that principal; REBOX_ENV defaults to prod. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const databaseUrl = env.DATABASE_URL;
@@ -76,6 +94,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     origins: origins(env.REBOX_ORIGINS, port),
     version: env.REBOX_VERSION?.trim() || 'dev',
     movedTo: movedTo(env.REBOX_MOVED_TO),
+    providers: providersFromEnv(env),
+    setupToken: setupToken(env.REBOX_SETUP_TOKEN),
+    sessionDays: sessionDays(env.REBOX_SESSION_DAYS),
   };
   if (config.env === 'prod') refuseDevSecrets(config);
   return config;

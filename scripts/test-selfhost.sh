@@ -51,7 +51,7 @@ fact() { # id name
 install() {
   echo "── install"
   place "$home" e2e-one
-  local start up admin user
+  local start up admin owner user
   start=$(date +%s)
   up="$("$home/rebox" up --name "Reading room" --port "$port")"
   echo "$up"
@@ -66,14 +66,15 @@ install() {
 
   echo "── first owner"
   admin="$(secret ADMIN_TOKEN)"
-  if [ "$(card setup)" = true ]; then
-    has "up prints the setup link" "$up" "/setup#$(secret REBOX_SETUP_TOKEN)"
-    local setup=(-X POST "http://localhost:$port/v0/setup" -H 'content-type: application/json' -d)
-    has "a wrong setup token is refused" " 401 403 " " $(status "${setup[@]}" '{"token":"00000000000000000000000000000000","name":"Mallory"}') "
-    has "the setup link makes the owner" " 200 201 " " $(status "${setup[@]}" "{\"token\":\"$(secret REBOX_SETUP_TOKEN)\",\"name\":\"Ada\"}") "
-    same "the link works once" 409 "$(status "${setup[@]}" "{\"token\":\"$(secret REBOX_SETUP_TOKEN)\",\"name\":\"Mallory\"}")"
-    has "setup-link has nothing more to give" "$("$home/rebox" setup-link)" "already has an owner"
-  fi
+  same "a new server waits for its owner" true "$(card setup)"
+  has "up prints the setup link" "$up" "/setup#$(secret REBOX_SETUP_TOKEN)"
+  local setup=(-X POST "http://localhost:$port/v0/setup" -H 'content-type: application/json' -d)
+  has "a wrong setup token is refused" " 401 403 " " $(status "${setup[@]}" '{"token":"00000000000000000000000000000000","name":"Mallory"}') "
+  has "the setup link makes the owner" " 200 201 " " $(status "${setup[@]}" "{\"token\":\"$(secret REBOX_SETUP_TOKEN)\",\"name\":\"Ada\"}") "
+  same "the link works once" 409 "$(status "${setup[@]}" "{\"token\":\"$(secret REBOX_SETUP_TOKEN)\",\"name\":\"Mallory\"}")"
+  owner="$(call GET /v0/admin/users "$admin" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=JSON.parse(s);console.log((v.users??v).find(u=>u.role==="owner").id)})')"
+  has "sign-in-link lets a locked-out owner back in" "$("$home/rebox" sign-in-link "$owner")" "  http://localhost:$port/"
+  has "setup-link has nothing more to give" "$("$home/rebox" setup-link)" "already has an owner"
   user="$(call POST /v0/admin/users "$admin" '{"id":"grace","name":"Grace"}')"
   token="$(printf '%s' "$user" | json token)"
   list="local:list:$(call GET /v0/server "$token" | json you.local_ids)shelf"
