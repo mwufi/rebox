@@ -17,9 +17,9 @@ import type { Vocab } from '../vocab.js';
 import type { Writer } from '../writer.js';
 import type { Space } from './access.js';
 import { addRecords, findByKeys, findByName, localId, makeEntries, normalizeKey, removeEntries, type Fact, type Key } from './entries.js';
-import { createField, getPipeline, loadFields, peopleIndex, spacePeople, type Pipeline } from './settings.js';
+import { createField, getPipeline, loadFields, loadSettings, peopleIndex, spacePeople, type Pipeline } from './settings.js';
 import { ensureSpace, entityIdParam, idParam, label, logEvents, newId, oneLine, parse } from './util.js';
-import { FIELD_TYPES, parseDate, parseNumber, parseValue, saveValues, type Field, type ValueChange } from './values.js';
+import { FIELD_TYPES, inOtherCurrency, parseDate, parseNumber, parseValue, saveValues, type Field, type ValueChange } from './values.js';
 
 export const MAX_ROWS = 500;
 
@@ -99,6 +99,7 @@ interface Context {
   spec: Spec;
   pipeline: Pipeline | null;
   fields: Field[];
+  currency: string;
   people: Map<string, string>;
 }
 
@@ -187,8 +188,9 @@ function readRow(cx: Context, row: readonly string[]): ParsedRow {
       }
       case 'value': {
         const n = parseNumber(raw);
-        if (n !== null) out.value = n;
-        else out.problems.push(`Value: ${JSON.stringify(raw.slice(0, 60))} is not a number`);
+        if (n === null) out.problems.push(`Value: ${JSON.stringify(raw.slice(0, 60))} is not a number`);
+        else if (inOtherCurrency(raw, cx.currency)) out.problems.push(`Value: ${JSON.stringify(raw)} is not in ${cx.currency}`);
+        else out.value = n;
         break;
       }
       case 'link': {
@@ -271,9 +273,9 @@ function rowKey(cx: Context, r: ParsedRow, importId: string, row: number): strin
 
 async function context(tx: Tx, s: Space, vocab: Vocab, sp: Spec): Promise<Context> {
   const pipeline = sp.pipeline_id ? await getPipeline(tx, s, sp.pipeline_id) : null;
-  const fields = await loadFields(tx, s);
+  const { fields, currency } = await loadSettings(tx, s);
   checkSpec(vocab, sp, pipeline, fields);
-  return { s, vocab, spec: sp, pipeline, fields, people: peopleIndex(await spacePeople(tx, s)) };
+  return { s, vocab, spec: sp, pipeline, fields, currency, people: peopleIndex(await spacePeople(tx, s)) };
 }
 
 export interface PreviewRow {
@@ -294,7 +296,7 @@ export async function preview(tx: Tx, s: Space, vocab: Vocab, body: unknown): Pr
     for (const v of r.values) {
       const m = sp.mapping[v.target]!;
       const f = m.to === 'field' ? cx.fields.find((x) => x.id === m.field)! : m.to === 'new_field' ? { id: '', kind: sp.kind, pipeline_id: null, options: [], position: 0, name: m.name, type: m.type } : null;
-      const read = parseValue(f!, v.raw, { people: cx.people, dateOrder: sp.options.date_order, addOption: () => 'new' });
+      const read = parseValue(f!, v.raw, { people: cx.people, dateOrder: sp.options.date_order, currency: cx.currency, addOption: () => 'new' });
       if (!read.ok) r.problems.push(read.error);
     }
   });
@@ -587,7 +589,7 @@ async function importValues(
         problems.push({ row, message: `${field.name}: has too many different options` });
         continue;
       }
-      const read = parseValue(field, v.raw, { people: cx.people, dateOrder: sp.options.date_order, addOption });
+      const read = parseValue(field, v.raw, { people: cx.people, dateOrder: sp.options.date_order, currency: cx.currency, addOption });
       if (!read.ok) problems.push({ row, message: read.error });
       else if (read.value !== null) {
         const subject = field.pipeline_id ? card! : entity;
