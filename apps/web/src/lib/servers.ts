@@ -84,6 +84,29 @@ export function pinServer(key: string, pin: string) {
   writeServers(list);
 }
 
+/**
+ * Re-points a saved server at its new address, keeping its name, token and pin. An entry already
+ * saved at the new address keeps its own sign-in.
+ */
+export function moveServer(from: string, to: { key: string; url: string }, pin?: string): ServerEntry {
+  const list = readServers();
+  const old = list.find((e) => e.key === from);
+  const there = list.find((e) => e.key === to.key);
+  const moved: ServerEntry = { ...old, key: to.key, url: to.url };
+  if (there?.token) {
+    moved.token = there.token;
+    moved.pin = there.pin;
+  } else if (moved.token && pin) {
+    moved.pin = pin;
+  }
+  const rest = list.filter((e) => e.key !== to.key);
+  const at = rest.findIndex((e) => e.key === from);
+  if (at >= 0) rest[at] = moved;
+  else rest.push(moved);
+  writeServers(rest);
+  return moved;
+}
+
 export function removeServer(key: string): ServerEntry[] {
   const list = readServers().filter((e) => e.key === HOME || e.key !== key);
   writeServers(list);
