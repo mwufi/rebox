@@ -52,6 +52,7 @@ export function Select({
   size,
   disabled,
   id,
+  next,
 }: {
   value: string | null;
   onChange: (value: string) => void;
@@ -61,6 +62,8 @@ export function Select({
   size?: 'sm';
   disabled?: boolean;
   id?: string;
+  /** Where the keyboard goes once the menu closes; the select itself when left out or null. */
+  next?: () => HTMLElement | null | undefined;
 }) {
   return (
     <BaseSelect.Root value={value} onValueChange={(v) => v !== null && onChange(v)} items={options} disabled={disabled}>
@@ -72,7 +75,7 @@ export function Select({
       </BaseSelect.Trigger>
       <BaseSelect.Portal>
         <BaseSelect.Positioner className="layer" sideOffset={4} alignItemWithTrigger={false}>
-          <BaseSelect.Popup className="menu select-menu">
+          <BaseSelect.Popup className="menu select-menu" finalFocus={next && (() => next() ?? true)}>
             {options.map((o) => (
               <BaseSelect.Item key={o.value} value={o.value} className="menu-item">
                 <BaseSelect.ItemText className="menu-label">{o.label}</BaseSelect.ItemText>

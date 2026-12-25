@@ -101,6 +101,17 @@ describe('EditFact', () => {
     expect(screen.getByLabelText('From')).toBeTruthy();
   });
 
+  it('goes on to the value once the field is picked, and keeps the name typed when it is not here yet', async () => {
+    show(PUBLISHER, <EditFact entity={ref(ODILE.id, ODILE.name)} />, { 'GET /v0/search*': () => [] });
+    await userEvent.click(await screen.findByRole('combobox', { name: 'What to add' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Worked at' }));
+    const find = await screen.findByRole('combobox', { name: 'Worked at' });
+    await waitFor(() => expect(document.activeElement).toBe(find));
+    await userEvent.type(find, 'Halyard Two');
+    await userEvent.click(screen.getByRole('button', { name: 'Not here yet? Add it' }));
+    expect((screen.getByLabelText('Name of the new company') as HTMLInputElement).value).toBe('Halyard Two');
+  });
+
   it('removes after asking', async () => {
     const { posts } = show(PUBLISHER, <EditFact entity={quill} fact={batch} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Remove' }));
