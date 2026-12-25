@@ -49,6 +49,7 @@ export function serverRoutes(deps: RouteDeps) {
       contact: s.contact,
       access: s.access,
       writes: s.writes,
+      version: config.version ?? 'dev',
       joining: s.joining,
       sign_in: config.providers.map(({ id, name }) => ({ id, name })),
       ...(config.setupToken && !(await db.withView(NO_VIEW, hasOwner)) ? { setup: true } : {}),

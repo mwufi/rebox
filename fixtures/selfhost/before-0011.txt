@@ -1,0 +1,5 @@
+A backup of a throwaway server at commit 7d980f0, the last version before migration 0011: one
+person, one account and its personal list. scripts/test-selfhost.sh restores it to check that
+older data survives an upgrade. The account exists nowhere else.
+ACCOUNT_TOKEN=rbxu_mary_ac406cff0332474171d772224a4888d6
+LIST=local:list:u6915771be1-gothic

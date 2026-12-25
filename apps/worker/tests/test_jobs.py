@@ -194,3 +194,12 @@ def test_registry_schedule_is_hn_and_wikidata_without_tokens(db):
     conns = {name: cls() for name, cls in REGISTRY.items()}
     no_tokens = Ctx(env={"GITHUB_TOKEN": "", "X_BEARER_TOKEN": ""})
     assert jobs.schedule_due(db, conns, no_tokens) == ["hn", "wikidata"]
+
+
+def test_schedule_due_runs_only_the_sources_a_graph_chose(db):
+    from rebox_worker.connectors import REGISTRY
+    from rebox_worker.connectors.base import Ctx
+
+    conns = {name: cls() for name, cls in REGISTRY.items()}
+    assert jobs.schedule_due(db, conns, Ctx(env={"REBOX_SOURCES": ""})) == []
+    assert jobs.schedule_due(db, conns, Ctx(env={"REBOX_SOURCES": "wikidata, x"})) == ["wikidata"]
