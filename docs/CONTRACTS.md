@@ -38,6 +38,9 @@ Schema: `db/migrations/0001_core.sql` (+ `0004_rls_indexes.sql`, see §2a). Oper
 
 Under RLS, Postgres uses an index only when the operator is leakproof. `value #>> '{}'` and pg_trgm `%` are not. Therefore:
 - **Compare attribute values with `claim.value_text`** (a stored generated column = `value #>> '{}'`), never with `value #>> '{}'` or `value->>...`. Index: `(predicate, value_text) where object_id is null`. Use it for hard-key lookups and `attr eq` filters.
+- **Never read all of an entity's edges.** An account can have millions of followers. `claim_out_idx (subject, predicate, object_id)` and `claim_in_idx (object_id, predicate, subject)` deliver edges in order, so page through them (`foldEdgePage`, `foldEdgeGroups`) and name the predicates you want (`foldFacts` with `predicates` or `except`), so the others are not read.
+- To find every edge of a predicate, whoever has it, write `predicate collate "C" = $1`: only that form uses `claim_edge_predicate_idx`.
+- In a policy, write `(select rebox_visible())`, which Postgres evaluates once, not `rebox_visible()`, which it evaluates per row.
 - **Name search uses `search_name`** (entity_id, layer_id, name; trigram-indexed; no RLS because it only holds names from `public/*` layers, maintained by trigger). Search = trigram match on `search_name` for public names, unioned with an RLS-filtered scan of `claim where predicate = 'name' and layer_id not like 'public/%'` for the viewer's private names. Exclude merged entities via `entity.merged_into is null`.
 
 ## 3. Entity ids (deterministic minting)
@@ -111,9 +114,10 @@ Entity view:
   "facts":    [Fact],   // outgoing: this entity is the subject (after the fold)
   "incoming": [Fact],   // edges where this entity is the object
   "facts_counts":    {"worked_at": 3},      // total folded edges per edge predicate (outgoing)
-  "incoming_counts": {"based_in": 2277} }   // same, incoming
+  "incoming_counts": {"based_in": 2277},   // same, incoming
+  "counts_capped": [] }                     // predicates whose total stopped at 10,000: there are more
 ```
-`facts`/`incoming` hold every attribute plus at most 12 edges per edge predicate, ordered by (predicate, other id); `GET /v0/entities/:id/edges` uses the same order, so a client continues where the view stops.
+`facts`/`incoming` hold every attribute plus at most 12 edges per edge predicate, ordered by predicate and then the other entity's id; `GET /v0/entities/:id/edges` uses the same order, so a client continues where the view stops. An edge whose other side was merged is listed at the first of the ids it was written with, and shows the un-merged entity.
 Fact:
 ```json
 { "predicate": "worked_at", "value": {"title": "CTO"}, "object": EntityRef | null,

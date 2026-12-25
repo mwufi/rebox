@@ -120,7 +120,6 @@ export function readRoutes(deps: Deps) {
       await preferGenericPlans(tx);
       const canon = (await canonicalIds(tx, [id])).get(id);
       if (!canon) throw notFound(`entity ${id} not found`);
-      // S13: picks the page's keys before folding, so hubs cost O(limit) folds.
       const rows = await foldEdgePage(tx, {
         root: canon,
         dir,
@@ -132,7 +131,7 @@ export function readRoutes(deps: Deps) {
       const last = page[page.length - 1];
       return {
         edges: await toFacts(tx, page, dir),
-        next: rows.length > limit && last ? encodeCursor({ predicate: last.predicate, other: last.other }) : null,
+        next: rows.length > limit && last ? encodeCursor({ predicate: last.predicate, other: last.pos }) : null,
       };
     });
     return c.json(body);

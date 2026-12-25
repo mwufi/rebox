@@ -75,7 +75,7 @@ export function sortCte(tx: Tx, s: Sort): Frag {
       from claim c
       left join entity_merge a on a.member = ${anchor}
       left join entity_merge o on o.member = ${other}
-      where c.predicate = ${s.p.id} and not c.retract
+      where c.predicate collate "C" = ${s.p.id} and c.object_id is not null and not c.retract
         and exists (select 1 from entity oe where oe.id = coalesce(o.root, ${other}))
       group by 1)`;
   }
