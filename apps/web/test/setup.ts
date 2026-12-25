@@ -10,3 +10,7 @@ afterEach(() => {
     // ignore
   }
 });
+
+// jsdom has no layout: scrolling does nothing.
+Element.prototype.scrollIntoView = () => {};
+window.scrollTo = () => {};

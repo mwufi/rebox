@@ -1,8 +1,10 @@
-import '@fontsource-variable/newsreader/opsz.css';
-import '@fontsource-variable/newsreader/opsz-italic.css';
 import '@fontsource-variable/instrument-sans/index.css';
 import '@fontsource-variable/spline-sans-mono/index.css';
-import './styles.css';
+import './styles/base.css';
+import './styles/pages.css';
+import './styles/ui.css';
+import './styles/frame.css';
+import './styles/home.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
