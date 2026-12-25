@@ -96,7 +96,7 @@ All responses are JSON. Entity references in responses are `{"id","kind","name"}
 | Method + path | Returns |
 | --- | --- |
 | `GET /health` | `{"ok": true, "db": true}` |
-| `GET /v0/stats` | `{"entities": {kind: n}, "claims": n, "layers": [{id, claims}], "last_seq": n}` |
+| `GET /v0/stats` | `{"entities": {kind: n}, "claims": n, "layers": [{id, claims}], "last_seq": n}`. Every number counts only what the caller can see; `last_seq` is the newest change they can see, so it does not move when someone else writes privately |
 | `GET /v0/predicates` | `[{id, subject_kinds, object_kind, cardinality, meta}]` |
 | `GET /v0/search?q=&kind=&limit=20` | `[{"id","kind","name","score"}]` (pg_trgm on `name`, merged entities excluded) |
 | `GET /v0/entities/:id` | Entity view (below). If merged, `301`-style JSON: `{"redirect": "<into id>"}` with status 200 and the target's view under `"entity"` |
