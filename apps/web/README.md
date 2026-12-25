@@ -14,7 +14,7 @@ React and Vite, served by `apps/api` in production. `pnpm --filter @rebox/web de
 
 ## Words
 
-People read graph, entry, kind, field, link, fact, suggestion and bot. They never read entity, predicate, claim, layer or worker. Who can see a thing is always Everyone, Team or Only me.
+People read graph, entry, kind, field, link, fact, suggestion and bot. They never read entity, predicate, claim, layer or worker. Who can see a thing is always Everyone, Team or Only me; on a graph for members only, Everyone reads All members.
 
 A graph can be about anything, so nothing may assume people or companies. `kindLabel`, `oneKind` and `labelOf` say what this graph calls a kind or a field. `useKinds` gives the kinds to offer.
 

@@ -132,15 +132,17 @@ function renderWith(card: ServerCard | Response, ui: React.ReactNode, serverKey 
 
 describe('ServerSwitcher', () => {
   it('names the current server and lists the others, each a link to its own address', async () => {
-    saveServer({ key: 'books.example.com', url: 'https://books.example.com', name: 'Reading Room', token: 'rbxu_ada_x' });
+    saveServer({ key: 'books.example.com', url: 'https://books.example.com', name: 'Reading Room', access: 'private', token: 'rbxu_ada_x' });
     renderWith(SF, <ServerSwitcher />);
-    const button = await screen.findByRole('button', { name: 'SF Startups' });
+    const button = await screen.findByRole('button', { name: 'SF Startups, Public' });
     await userEvent.click(button);
     const dialog = screen.getByRole('dialog', { name: 'Graphs' });
     const rows = within(dialog).getAllByRole('listitem');
     expect(rows.map((r) => within(r).getByRole('link').getAttribute('href'))).toEqual(['/', '/s/books.example.com/']);
     expect(rows[0]!.getAttribute('aria-current')).toBe('true');
-    expect(within(rows[1]!).getByText('signed in')).toBeTruthy();
+    // Signed out is what is worth saying; who can read each graph is always said.
+    expect(rows.map((r) => within(r).queryByText(/not signed in/) !== null)).toEqual([true, false]);
+    expect(rows.map((r) => r.querySelector('.server-tag')?.textContent)).toEqual(['Public', 'Members only']);
     await userEvent.click(within(rows[1]!).getByRole('button', { name: 'Remove Reading Room' }));
     expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
     expect(readServers().map((e) => e.key)).toEqual([HOME]);
@@ -154,7 +156,7 @@ describe('ServerSwitcher', () => {
     const remote = mockFetch({ 'GET /v0/server': (_b, init) => ((init.headers as Record<string, string>).authorization === 'Bearer wrong' ? new Response('{"error":"unauthorized"}', { status: 401 }) : BOOKS) });
     vi.stubGlobal('fetch', remote.fetch);
     renderWith(SF, <ServerSwitcher />);
-    await userEvent.click(await screen.findByRole('button', { name: 'SF Startups' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'SF Startups, Public' }));
     await userEvent.type(screen.getByLabelText('Graph address'), 'books.example.com');
     await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
     expect(await screen.findByText('Reading Room')).toBeTruthy();
@@ -177,7 +179,7 @@ describe('ServerSwitcher', () => {
     vi.stubGlobal('location', { ...window.location, origin: 'http://localhost:3000', host: 'localhost:3000' });
     vi.stubGlobal('fetch', mockFetch({}).fetch);
     renderWith(SF, <ServerSwitcher />);
-    await userEvent.click(await screen.findByRole('button', { name: 'SF Startups' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'SF Startups, Public' }));
     await userEvent.type(screen.getByLabelText('Graph address'), 'nothing.example.com');
     await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
     expect((await screen.findByRole('alert')).textContent).toContain('No graph answered at that address.');
@@ -290,7 +292,7 @@ describe('search', () => {
         { id: 'rbx:person:ada', kind: 'person', name: 'Ada', score: 0.9 },
       ],
     });
-    await screen.findByRole('button', { name: 'SF Startups' });
+    await screen.findByRole('button', { name: 'SF Startups, Public' });
     await userEvent.keyboard('/');
     await userEvent.type(await screen.findByRole('combobox', { name: 'Search' }), 'ada');
     const here = within(await screen.findByRole('group', { name: 'SF Startups' })).getAllByRole('option');

@@ -1,5 +1,6 @@
 import { House, Inbox, List, Plus, Search, Users } from 'lucide-react';
 import { Link, NavLink, useSearchParams } from 'react-router-dom';
+import { AccessIcon, accessName } from '../components/Audience';
 import { AccountMenu } from '../components/AccountMenu';
 import { KindGlyph } from '../components/bits';
 import { useAddEntry } from '../components/AddEntry';
@@ -21,9 +22,14 @@ export function GraphRail() {
         const current = s.key === server.key;
         const name = (current ? card?.name : undefined) ?? s.name ?? hostLabel(s, window.location.host);
         return (
-          <Tooltip key={s.key} label={name} side="right">
-            <a href={serverHref(s.key)} aria-label={name} aria-current={current ? 'page' : undefined}>
+          <Tooltip key={s.key} label={[name, accessName(s.access)].filter(Boolean).join(', ')} side="right">
+            <a href={serverHref(s.key)} aria-label={[name, accessName(s.access)].filter(Boolean).join(', ')} aria-current={current ? 'page' : undefined}>
               <GraphTile server={s} name={name} size={36} />
+              {s.access === 'private' && (
+                <span className="rail-lock">
+                  <AccessIcon access="private" size={10} />
+                </span>
+              )}
             </a>
           </Tooltip>
         );

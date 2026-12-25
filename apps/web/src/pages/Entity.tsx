@@ -11,6 +11,7 @@ import { MiniGraph } from '../components/MiniGraph';
 import { TimelineView } from '../components/Timeline';
 import { WikiSection } from '../components/Wiki';
 import { CrmEntryPanel } from '../crm';
+import { spaceOfId, spaceOfLayer } from '../lib/audience';
 import { groupFacts, linkSections, sourcesOf, type PredicateIndex } from '../lib/facts';
 import { displayName, plural, sourceName } from '../lib/format';
 import { primeCache, useApi, useAsync, usePredicates, useTitle } from '../lib/hooks';
@@ -23,7 +24,7 @@ export function EntityBody({ view, preds }: { view: EntityView; preds: Predicate
   const g = groupFacts(view, preds);
   const about = view.facts.some((f) => f.predicate === 'description') ? 'description' : 'headline';
   const fields = [...g.key, ...g.attributes].filter((x) => !ELSEWHERE.has(x.predicate) && x.predicate !== about);
-  const sources = [...new Set(sourcesOf(view).map((s) => sourceName(s.source)))];
+  const sources = [...new Set(sourcesOf(view).map((s) => ({ team: 'your team', me: 'you', shared: sourceName(s.source) })[spaceOfLayer(s.layer) ?? 'shared']))];
 
   return (
     <>
@@ -143,7 +144,7 @@ export function EntityPage() {
   if (r.error instanceof ApiError && r.error.status === 404) return <NotFound what={`No entry with id ${id}.`} />;
 
   return (
-    <div className="entry-page">
+    <div className="entry-page" data-space={(view && spaceOfId(view.id)) ?? undefined}>
       {mergedFrom && mergedFrom !== view?.id && (
         <p className="entry-merged">
           <span className="mono">{mergedFrom}</span> was merged into this entry.

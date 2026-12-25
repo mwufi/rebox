@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router-dom';
 import type { KindName, Predicate } from '../../api';
 import { KindGlyph } from '../../components/bits';
 import { CURRENCIES } from '../../crm/format';
-import { labelOf } from '../../lib/facts';
+import { incomingLabel, labelOf } from '../../lib/facts';
 import { kindLabel, pluralOf, titled } from '../../lib/format';
 import { clearCache, useApi, usePredicates } from '../../lib/hooks';
 import { OWN_KINDS } from '../../lib/kinds';
@@ -78,6 +78,7 @@ function FieldDialog({ field, kind, kinds, preds, onClose }: { field?: Predicate
   const [label, setLabel] = useState(field ? labelOf(field.id, byId) : '');
   const [type, setType] = useState<FieldType>(field ? fieldType(field) : 'text');
   const [options, setOptions] = useState(field?.meta.options?.join('\n') ?? '');
+  const [inverse, setInverse] = useState(field?.meta.inverse ?? '');
   const [currency, setCurrency] = useState('USD');
   const { card } = useSession();
   const [to, setTo] = useState(kinds.find((k) => k !== kind) ?? '*');
@@ -87,8 +88,8 @@ function FieldDialog({ field, kind, kinds, preds, onClose }: { field?: Predicate
     e.preventDefault();
     if (preds.some((p) => p.id !== field?.id && p.subject_kinds.includes(kind) && same(labelOf(p.id, byId), label))) return setError(`${titled(kindLabel(kind))} already have a field called ${label.trim()}.`);
     const next = field
-      ? { ...field, meta: { ...field.meta, label: label.trim(), ...(hasOptions(type) ? { options: list } : {}) } }
-      : newField({ kind, label: label.trim(), type, options: list, to, currency }, preds);
+      ? { ...field, meta: { ...field.meta, label: label.trim(), ...(hasOptions(type) ? { options: list } : {}), ...(type === 'link' && card?.field_formats ? { inverse: inverse.trim() || undefined } : {}) } }
+      : newField({ kind, label: label.trim(), type, options: list, to, currency, inverse: inverse.trim() }, preds);
     void save(() => client.savePredicates([next]));
   };
   return (
@@ -99,6 +100,9 @@ function FieldDialog({ field, kind, kinds, preds, onClose }: { field?: Predicate
         {!field && type === 'currency' && <Labeled label="Currency">{(x) => <Select id={x} label="Currency" value={currency} onChange={setCurrency} options={CURRENCIES.map((c) => ({ value: c, label: c }))} />}</Labeled>}
         {!field && type === 'link' && (
           <Labeled label="Links to">{(x) => <Select id={x} label="Links to" value={to} onChange={setTo} options={[...kinds.map((k) => ({ value: k, label: titled(kindLabel(k)) })), ANY]} />}</Labeled>
+        )}
+        {type === 'link' && card?.field_formats && (
+          <Labeled label="Name on the other entry’s page">{(x) => <Input id={x} maxLength={60} placeholder={field ? incomingLabel(field.id, byId) : label.trim() ? `${label.trim()} by` : 'Wrote is Written by'} value={inverse} onChange={(e) => setInverse(e.target.value)} />}</Labeled>
         )}
         {hasOptions(type) && <Labeled label="Options, one on each line">{(x) => <TextArea id={x} rows={5} value={options} onChange={(e) => setOptions(e.target.value)} />}</Labeled>}
         {error && (

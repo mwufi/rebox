@@ -1,9 +1,9 @@
 /** What a space keeps about one entry: owner, fields, pipelines, tasks, notes and who knows them. */
-import { Lock, Plus, Users } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { EntityRef } from '../api';
-import { Button, EntityChip, Menu, OptionTag, Tabs, type MenuItem } from '../ui';
+import { Button, EntityChip, Menu, OptionTag, SpaceIcon, Tabs, type MenuItem } from '../ui';
 import { AddCard } from './AddCard';
 import type { Card, EntryPanel, Field, Settings, SpaceId, Tie } from './client';
 import { ageText, dayOf, dayText } from './format';
@@ -230,10 +230,10 @@ function Panels({ entity, spaces }: { entity: EntityRef; spaces: SpaceId[] }) {
   const at = picked ?? (hasAnything(inTeam) ? 'team' : 'me');
   const who = at === 'team' ? 'Only your team sees this' : 'Only you see this';
   return (
-    <section className="crm-panel" aria-label="Private notes and fields">
+    <section className="crm-panel" data-space={at} aria-label="Private notes and fields">
       <Tabs label="Space" value={at} onChange={(v) => setPicked(v as SpaceId)} tabs={spaces.map((id) => ({ id, label: SPACE_NAME[id] }))}>
         <span className="crm-who">
-          {at === 'team' ? <Users size={14} aria-hidden /> : <Lock size={14} aria-hidden />}
+          <SpaceIcon space={at} />
           {who}
         </span>
       </Tabs>

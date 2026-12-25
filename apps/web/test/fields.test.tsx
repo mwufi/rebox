@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { AppRoutes } from '../src/App';
 import { createClient, type Predicate, type ServerCard } from '../src/api';
 import { editable } from '../src/components/EditFact';
+import { incomingLabel, roleOf } from '../src/lib/facts';
 import { formatText, nameKinds, oneKind, pluralOf } from '../src/lib/format';
 import { clearCache } from '../src/lib/hooks';
 import { fieldsFor } from '../src/lib/kindTable';
@@ -78,6 +79,16 @@ describe('a field that says how its value reads', () => {
   it('is offered only by a server that knows it', () => {
     expect(fieldTypes().map((t) => t.value)).toEqual(['text', 'options', 'many', 'number', 'date', 'bool', 'url', 'link']);
     expect(fieldTypes(['email']).map((t) => t.value)).toContain('email');
+  });
+});
+
+describe('the other side of a link', () => {
+  const cites: Predicate = { id: 'cites', subject_kinds: ['paper'], object_kind: 'paper', cardinality: 'many', meta: { label: 'Cites' } };
+  const names = (p: Predicate) => [incomingLabel, roleOf].map((f) => f(p.id, new Map([[p.id, p]])));
+  it('is never named like this one', () => {
+    expect(names(cites)).toEqual(['Cites by', 'Cites by']);
+    expect(names({ ...cites, meta: { ...cites.meta, inverse: 'Cited by' } })).toEqual(['Cited by', 'Cited by']);
+    expect(newField({ kind: 'paper', label: 'Cites', type: 'link', options: [], to: 'paper', inverse: 'Cited by' }, []).meta).toEqual({ label: 'Cites', filterable: true, inverse: 'Cited by' });
   });
 });
 
