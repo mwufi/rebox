@@ -469,7 +469,7 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 
 | Method + path | Effect |
 | --- | --- |
-| `GET /` | `{space, can_manage, currency, fields, pipelines, people, former_people, templates}` |
+| `GET /` | `{space, can_manage, currency, fields, pipelines, has_tasks, people, former_people, templates}` |
 | `PATCH / {"currency"}` | three-letter code, for display |
 | `POST /templates {"template"}` | adds a template's fields and pipelines; ones already there by name are left alone |
 | `POST /fields {"kind" or "pipeline_id", "name", "type", "options?"}`, `PATCH /fields/:id {"name?", "options?", "position?"}`, `DELETE /fields/:id` | a field on every entry of a kind, or on every card of a pipeline. Types: `text`, `number`, `currency`, `date`, `checkbox`, `select`, `multi_select`, `member`, `entry`, `url`. The type cannot change |

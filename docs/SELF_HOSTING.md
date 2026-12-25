@@ -67,7 +67,7 @@ For a team that keeps its people, companies and deal flow to itself.
    Okta, Microsoft Entra and others work through the `OIDC_` settings on the same page. Until somebody has connected a sign-in, an owner can get into their account by making them a sign-in link. That signs the person out and is listed on their account page.
 4. **Let the team in.** Under **Settings → People**, add the firm's email domain with the role **Editor** for people who add and correct entries, or **Member** for people who only read. Colleagues then sign in without an invite. When somebody leaves, **Remove access** signs them out at once and keeps what they added.
 5. **Fill it.** `./rebox bots on hn wikidata` collects public companies and founders. What the team adds itself stays on this server.
-6. **Set up the deal flow.** **Start a pipeline** under **Team** in the sidebar offers one for deals, for fundraising and for hiring. **Bring a spreadsheet instead** imports the one the firm already has, and shows what it will do before it does it. Editors see the team's pipelines, notes and tasks; members and visitors do not.
+6. **Set up the deal flow.** **Start a pipeline** in the sidebar offers one for deals, for fundraising and for hiring. **Bring a spreadsheet instead** imports the one the firm already has, and shows what it will do before it does it. Editors see the team's pipelines, notes and tasks; members and visitors do not.
 7. **Before the firm relies on it,** send [alerts](#alerts) to a channel somebody reads, copy the [backups](#backups) to another machine every night, and try a [restore](#restore) once on a spare one. Backups hold the firm's data and the server's secrets, so keep them where you would keep a password export.
 
 ## Everyday commands

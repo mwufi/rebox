@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -33,6 +33,7 @@ const settings = (space: 'team' | 'me', more: Partial<Settings> = {}): Settings 
     id: 'deals', name: 'Deals', kind: 'company', position: 1, cards: 2,
     stages: [{ id: 's1', name: 'Sourced', color: 'slate', type: 'open' }, { id: 's2', name: 'Met', color: 'blue', type: 'open' }],
   }],
+  has_tasks: false,
   templates: [{ id: 'deal-flow', name: 'Deal flow', description: 'Companies you may invest in.' }],
   ...more,
 });
@@ -109,14 +110,31 @@ describe('who sees which space', () => {
     open('/');
     const nav = screen.getByRole('navigation');
     expect(await within(nav).findByRole('link', { name: /Deals/ })).toBeTruthy();
-    expect(within(nav).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['Team', 'Only me']);
-    expect(within(nav).getByRole('link', { name: 'Start a pipeline' }).getAttribute('href')).toBe('/crm/me');
+    expect(within(nav).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['Team']);
+    expect(within(nav).queryByRole('link', { name: /Start/ })).toBeNull();
+  });
+
+  it('the sidebar shows a space once it is used, and until then one way to start', async () => {
+    const none = { fields: [], pipelines: [] };
+    const links = async (team: Partial<Settings>, me: Partial<Settings> = {}) => {
+      open('/', { 'GET /v0/crm/team': () => settings('team', { ...none, ...team }), 'GET /v0/crm/me': () => ({ ...EMPTY, ...me }) });
+      await settle();
+      const found = screen.queryAllByRole('link').map((l) => `${l.textContent} ${l.getAttribute('href')}`);
+      cleanup();
+      clearCache();
+      return found;
+    };
+    expect(await links({})).toEqual(['Start a pipeline /crm/team']);
+    // Only a steward starts one for the team.
+    expect(await links({ can_manage: false })).toEqual(['Start a pipeline /crm/me']);
+    expect(await links({ can_manage: false }, { has_tasks: true })).toEqual(['Start a pipeline /crm/me', 'Tasks /crm/me/tasks', 'Fields and data /crm/me/settings']);
+    expect(await links({}, { has_tasks: true })).toContain('Start a team pipeline /crm/team');
   });
 
   it('a member has only their own, and nothing is asked about the team', async () => {
     const t = open('/crm/team/p/deals', {}, 'member');
     expect(await screen.findByText('This is for the team')).toBeTruthy();
-    await screen.findByRole('group', { name: 'Only me' });
+    expect((await screen.findByRole('link', { name: 'Start a pipeline' })).getAttribute('href')).toBe('/crm/me');
     expect(screen.queryByRole('group', { name: 'Team' })).toBeNull();
     expect(t.calls.filter((c) => c.url.includes('/crm/team'))).toEqual([]);
   });

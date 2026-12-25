@@ -52,6 +52,8 @@ export interface Settings {
   currency: string;
   fields: Field[];
   pipelines: Pipeline[];
+  /** Whether anyone has ever made a task here. */
+  has_tasks: boolean;
   people: Person[];
   former_people: Person[];
   templates: { id: string; name: string; description: string }[];
