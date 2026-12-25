@@ -1,3 +1,7 @@
 packages:
   - "apps/api"
   - "apps/web"
+
+# Until @babel/core asks for a fixed one (GHSA-rfgr-cjwv-66j6).
+overrides:
+  "semver@6": "6.3.2"

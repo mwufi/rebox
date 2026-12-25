@@ -25,7 +25,7 @@ function open(you: ServerCard['you'], { path = '/', kinds = ['graph', 'list', 'a
   });
   render(
     <ServerProvider serverKey={HOME} client={createClient({ fetch: m.fetch })}>
-      <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter initialEntries={[path]}>
         <AppRoutes />
       </MemoryRouter>
     </ServerProvider>,

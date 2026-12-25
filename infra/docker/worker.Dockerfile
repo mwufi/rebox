@@ -38,8 +38,11 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 FROM ${PYTHON_IMAGE} AS runtime
 # libpq5 in case psycopg is installed without the binary extra.
+# pip is not needed to run, and the packages inside it often have known vulnerabilities.
 # hadolint ignore=DL3008
-RUN apt-get update \
+RUN python -m pip uninstall -y pip \
+ && apt-get update \
+ && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends libpq5 ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system --gid 10001 rebox \

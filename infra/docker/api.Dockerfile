@@ -47,10 +47,13 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 
 FROM ${NODE_IMAGE} AS runtime
 # psql for db/migrate.sh (Debian's client talks to Postgres 16 fine).
+# npm, yarn and corepack are not needed to run, and their own packages often have known vulnerabilities.
 # hadolint ignore=DL3008
 RUN apt-get update \
+ && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends postgresql-client ca-certificates \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* /usr/local/lib/node_modules /opt/yarn-* \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 ARG REBOX_VERSION=dev
 ENV NODE_ENV=production \
     REBOX_VERSION=${REBOX_VERSION} \
