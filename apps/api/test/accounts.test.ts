@@ -1,0 +1,231 @@
+import { describe, expect, it } from 'vitest';
+import { localIdPrefix } from '../src/auth.js';
+import { ADMIN, INGEST, nameClaim, setupApp, uid } from './helpers.js';
+
+const t = setupApp({ env: 'prod' });
+const closed = setupApp({ env: 'prod', config: { access: 'private' } });
+const admin = { authorization: `Bearer ${ADMIN}` };
+const tag = `${process.pid}`;
+
+async function account(id: string, name?: string) {
+  const r = await t.post('/v0/admin/users', name ? { id, name } : { id }, admin);
+  expect(r.status).toBe(201);
+  return { id, token: r.body.token as string, auth: { authorization: `Bearer ${r.body.token}` }, prefix: localIdPrefix(id) };
+}
+
+const listId = (who: { prefix: string }, slug: string) => `local:list:${who.prefix}${slug}`;
+const newList = (id: string, name: string) => ({ subject: { mint: { id, kind: 'list' } }, predicate: 'name', value: name, source_ref: id });
+const includes = (list: string, target: string, note?: string) => ({
+  subject: { id: list },
+  predicate: 'includes',
+  object: { id: target },
+  value: note ? { note } : null,
+  source_ref: list,
+});
+
+describe('accounts (admin)', () => {
+  it('needs the admin token', async () => {
+    expect((await t.post('/v0/admin/users', { id: 'nobody' })).status).toBe(401);
+    expect((await t.post('/v0/admin/users', { id: 'nobody' }, { authorization: `Bearer ${INGEST}` })).status).toBe(403);
+    expect((await t.get('/v0/admin/users')).status).toBe(401);
+  });
+
+  it('creates an account once and shows its token once', async () => {
+    const id = `ada_${tag}`;
+    const r = await t.post('/v0/admin/users', { id, name: 'Ada' }, admin);
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ id, name: 'Ada', status: 'active', last_seen_at: null });
+    expect(r.body.token).toMatch(new RegExp(`^rbxu_${id}_[0-9a-f]{32}$`));
+    expect((await t.post('/v0/admin/users', { id }, admin)).status).toBe(409);
+    expect((await t.post('/v0/admin/users', { id: 'Not Valid' }, admin)).status).toBe(400);
+    const listed = (await t.get('/v0/admin/users', admin)).body.find((a: any) => a.id === id);
+    expect(listed).toMatchObject({ id, name: 'Ada', status: 'active' });
+    expect(listed.token).toBeUndefined();
+    const [row] = await t.owner<{ token_hash: string }[]>`select token_hash from account where id = ${id}`;
+    expect(row!.token_hash).not.toContain(r.body.token);
+  });
+
+  it('a new token replaces the old one, and a revoked account cannot sign in', async () => {
+    const a = await account(`rot_${tag}`);
+    expect((await t.get('/v0/server', a.auth)).status).toBe(200);
+    const next = (await t.post(`/v0/admin/users/${a.id}/token`, {}, admin)).body.token as string;
+    expect((await t.get('/v0/server', a.auth)).status).toBe(401);
+    expect((await t.get('/v0/server', { authorization: `Bearer ${next}` })).status).toBe(200);
+    expect((await t.patch(`/v0/admin/users/${a.id}`, { status: 'revoked' }, admin)).body.status).toBe('revoked');
+    expect((await t.get('/v0/server', { authorization: `Bearer ${next}` })).status).toBe(401);
+    expect((await t.patch(`/v0/admin/users/${a.id}`, { status: 'active', name: 'Rot' }, admin)).body).toMatchObject({ status: 'active', name: 'Rot' });
+    expect((await t.get('/v0/server', { authorization: `Bearer ${next}` })).status).toBe(200);
+    expect((await t.patch(`/v0/admin/users/missing_${tag}`, { name: 'x' }, admin)).status).toBe(404);
+    expect((await t.post(`/v0/admin/users/missing_${tag}/token`, {}, admin)).status).toBe(404);
+  });
+});
+
+describe('signing in', () => {
+  it('the server card says who you are and which layers are yours', async () => {
+    const a = await account(`card_${tag}`, 'Card');
+    const before = (await t.get('/v0/server', a.auth)).body.you;
+    expect(before).toEqual({ role: 'user', can_read: true, id: a.id, name: 'Card', layers: [], local_ids: a.prefix });
+    await t.post('/v0/me/claims', { layer: `user/${a.id}/lists`, claims: [newList(listId(a, 'one'), 'One')] }, a.auth);
+    expect((await t.get('/v0/server', a.auth)).body.you.layers).toEqual([`user/${a.id}/lists`]);
+  });
+
+  it('a token for an unknown account, or a wrong secret, is a 401', async () => {
+    const a = await account(`bad_${tag}`);
+    expect((await t.get('/v0/stats', { authorization: `Bearer rbxu_ghost_${'0'.repeat(32)}` })).status).toBe(401);
+    expect((await t.get('/v0/stats', { authorization: `Bearer ${a.token.slice(0, -1)}${a.token.endsWith('0') ? '1' : '0'}` })).status).toBe(401);
+  });
+
+  it('an account reads a private server', async () => {
+    const r = await closed.post('/v0/admin/users', { id: `in_${tag}` }, admin);
+    const auth = { authorization: `Bearer ${r.body.token}` };
+    expect((await closed.get('/v0/stats')).status).toBe(401);
+    expect((await closed.get('/v0/stats', auth)).status).toBe(200);
+  });
+
+  it('an account is not an admin, an ingester or a worker', async () => {
+    const a = await account(`plain_${tag}`);
+    expect((await t.get('/v0/review', a.auth)).status).toBe(403);
+    expect((await t.post('/v0/admin/users', { id: `x_${tag}` }, a.auth)).status).toBe(403);
+    expect((await t.post('/internal/claims', { layer: 'public/test', worker: 'test-connector-000001', claims: [] }, a.auth)).status).toBe(403);
+    expect((await t.post('/v0/me/claims', { layer: `user/${a.id}/lists`, claims: [] })).status).toBe(401);
+    expect((await t.post('/v0/me/claims', { layer: `user/${a.id}/lists`, claims: [] }, admin)).status).toBe(403);
+  });
+});
+
+describe('personal layers', () => {
+  it('a list is private to its owner and shows on the things it includes', async () => {
+    const zen = await account(`zen_${tag}`, 'Zen');
+    const kit = await account(`kit_${tag}`, 'Kit');
+    const person = uid('person');
+    await t.write('public/test', [nameClaim(person, 'Maya Chen')]);
+    const list = listId(zen, 'favourites');
+    const since = (await t.get('/v0/stats')).body.last_seq as number;
+    const w = await t.post(
+      '/v0/me/claims',
+      { layer: `user/${zen.id}/lists`, claims: [newList(list, 'Favourite people'), includes(list, person, 'met at a dinner')] },
+      zen.auth,
+    );
+    expect(w.status).toBe(200);
+    expect(w.body).toEqual({ written: 2, minted: 1 });
+
+    const mine = (await t.get(`/v0/entities/${list}`, zen.auth)).body;
+    expect(mine).toMatchObject({ kind: 'list', name: 'Favourite people' });
+    const edge = mine.facts.find((f: any) => f.predicate === 'includes');
+    expect(edge).toMatchObject({ object: { id: person, name: 'Maya Chen' }, value: { note: 'met at a dinner' }, layer: `user/${zen.id}/lists`, worker: null });
+
+    const onPerson = (await t.get(`/v0/entities/${person}`, zen.auth)).body;
+    expect(onPerson.incoming.map((f: any) => [f.predicate, f.subject.name])).toEqual([['includes', 'Favourite people']]);
+    const found = (await t.post('/v0/query', { find: 'list', where: [] }, zen.auth)).body.results;
+    expect(found.map((r: any) => r.id)).toEqual([list]);
+    expect((await t.get('/v0/search?q=favourite%20people', zen.auth)).body.map((h: any) => h.id)).toContain(list);
+    const changes = (await t.get(`/v0/changes?after=${since}&limit=1000`, zen.auth)).body.changes;
+    expect(changes.some((ch: any) => ch.layer_id === `user/${zen.id}/lists`)).toBe(true);
+
+    for (const headers of [undefined, kit.auth, admin]) {
+      expect((await t.get(`/v0/entities/${list}`, headers)).status).toBe(404);
+      expect((await t.get(`/v0/entities/${person}`, headers)).body.incoming).toEqual([]);
+      expect((await t.post('/v0/query', { find: 'list', where: [] }, headers)).body.results).toEqual([]);
+      expect((await t.get('/v0/search?q=favourite%20people', headers)).body).toEqual([]);
+      const seen = (await t.get(`/v0/changes?after=${since}&limit=1000`, headers)).body.changes;
+      expect(seen.some((ch: any) => ch.layer_id === `user/${zen.id}/lists`)).toBe(false);
+      expect((await t.get('/v0/stats', headers)).body.layers.some((l: any) => l.id.startsWith('user/'))).toBe(false);
+    }
+  });
+
+  it('holds things that live on another server', async () => {
+    const a = await account(`far_${tag}`);
+    const list = listId(a, 'books');
+    const remote = { server: 'https://books.example', id: 'rbx:book:abc', kind: 'book', name: 'The Long Orbit' };
+    const w = await t.post(
+      '/v0/me/claims',
+      { layer: `user/${a.id}/lists`, claims: [newList(list, 'Books'), { subject: { id: list }, predicate: 'includes_remote', value: remote, source_ref: `${remote.server}|${remote.id}` }] },
+      a.auth,
+    );
+    expect(w.status).toBe(200);
+    const view = (await t.get(`/v0/entities/${list}`, a.auth)).body;
+    expect(view.facts.find((f: any) => f.predicate === 'includes_remote').value).toEqual(remote);
+  });
+
+  it('writes only its own layers', async () => {
+    const a = await account(`own_${tag}`);
+    const b = await account(`other_${tag}`);
+    const claim = newList(listId(a, 'l'), 'L');
+    for (const layer of [`user/${b.id}/lists`, 'public/test', 'firm/crm', `team/${a.id}/lists`]) {
+      const r = await t.post('/v0/me/claims', { layer, claims: [claim] }, a.auth);
+      expect([layer, r.status]).toEqual([layer, 403]);
+    }
+    const withWorker = await t.post('/v0/me/claims', { layer: `user/${a.id}/lists`, worker: 'test-connector-000001', claims: [claim] }, a.auth);
+    expect(withWorker.status).toBe(400);
+  });
+
+  it('mints only local ids under its own prefix, so it can never take a public id or another account\'s', async () => {
+    const a = await account(`mint_${tag}`);
+    const b = await account(`mint2_${tag}`);
+    const layer = `user/${a.id}/lists`;
+    const publicId = uid('company');
+    for (const id of [publicId.replace('rbx:company:', 'rbx:list:'), 'local:list:favourites', listId(b, 'theirs')]) {
+      const r = await t.post('/v0/me/claims', { layer, claims: [newList(id, 'X')] }, a.auth);
+      expect([id, r.status]).toEqual([id, 400]);
+      expect(r.body.details[0].message).toBe(`ids you mint must look like local:list:${a.prefix}<id>`);
+    }
+    expect((await t.write('public/test', [nameClaim(publicId, 'Public Co')])).status).toBe(200);
+    expect((await t.get(`/v0/entities/${publicId}`)).body.name).toBe('Public Co');
+  });
+
+  it('a private fact about a public entity wins for its owner only', async () => {
+    const a = await account(`note_${tag}`);
+    const company = uid('company');
+    await t.write('public/test', [nameClaim(company, 'Quillwork'), { subject: { id: company }, predicate: 'description', value: 'Makes pens.', source_ref: 'd' }]);
+    const w = await t.post(
+      '/v0/me/claims',
+      { layer: `user/${a.id}/notes`, claims: [{ subject: { id: company }, predicate: 'description', value: 'Ask about the seed round.', source_ref: 'note' }] },
+      a.auth,
+    );
+    expect(w.status).toBe(200);
+    const describe = async (headers?: Record<string, string>) =>
+      (await t.get(`/v0/entities/${company}`, headers)).body.facts.find((f: any) => f.predicate === 'description').value;
+    expect(await describe(a.auth)).toBe('Ask about the seed round.');
+    expect(await describe()).toBe('Makes pens.');
+  });
+
+  it('sending the same claims again changes nothing', async () => {
+    const a = await account(`same_${tag}`);
+    const body = { layer: `user/${a.id}/lists`, claims: [newList(listId(a, 'again'), 'Again')] };
+    expect((await t.post('/v0/me/claims', body, a.auth)).body).toEqual({ written: 1, minted: 1 });
+    expect((await t.post('/v0/me/claims', body, a.auth)).body).toEqual({ written: 0, minted: 0 });
+  });
+
+  it('forgets one item, then a whole list and its entity', async () => {
+    const a = await account(`forget_${tag}`);
+    const b = await account(`forget2_${tag}`);
+    const layer = `user/${a.id}/lists`;
+    const [p1, p2] = [uid('person'), uid('person')];
+    await t.write('public/test', [nameClaim(p1, 'One'), nameClaim(p2, 'Two')]);
+    const list = listId(a, 'gone');
+    await t.post('/v0/me/claims', { layer, claims: [newList(list, 'Gone'), includes(list, p1), includes(list, p2)] }, a.auth);
+
+    expect((await t.post('/v0/me/forget', { layer, claims: [{ subject: list, predicate: 'includes', object: p1 }] }, b.auth)).status).toBe(403);
+    expect((await t.post('/v0/me/forget', { layer, claims: [{ subject: list, predicate: 'includes', object: p1 }] })).status).toBe(401);
+    const one = await t.post('/v0/me/forget', { layer, claims: [{ subject: list, predicate: 'includes', object: p1 }] }, a.auth);
+    expect(one.body).toEqual({ deleted: 1, entities: 0 });
+    const left = (await t.get(`/v0/entities/${list}`, a.auth)).body.facts.filter((f: any) => f.predicate === 'includes');
+    expect(left.map((f: any) => f.object.id)).toEqual([p2]);
+
+    const all = await t.post('/v0/me/forget', { layer, claims: [{ subject: list }] }, a.auth);
+    expect(all.body).toEqual({ deleted: 2, entities: 1 });
+    expect((await t.get(`/v0/entities/${list}`, a.auth)).status).toBe(404);
+    expect((await t.post('/v0/query', { find: 'list', where: [] }, a.auth)).body.results).toEqual([]);
+    expect((await t.get(`/v0/entities/${p2}`)).body.name).toBe('Two');
+  });
+
+  it('forget never removes a public entity or another layer\'s claims', async () => {
+    const a = await account(`keep_${tag}`);
+    const company = uid('company');
+    await t.write('public/test', [nameClaim(company, 'Stays Co')]);
+    const layer = `user/${a.id}/notes`;
+    await t.post('/v0/me/claims', { layer, claims: [{ subject: { id: company }, predicate: 'description', value: 'mine', source_ref: 'n' }] }, a.auth);
+    expect((await t.post('/v0/me/forget', { layer, claims: [{ subject: company }] }, a.auth)).body).toEqual({ deleted: 1, entities: 0 });
+    expect((await t.get(`/v0/entities/${company}`)).body.name).toBe('Stays Co');
+    expect((await t.post('/v0/me/forget', { layer: 'public/test', claims: [{ subject: company }] }, a.auth)).status).toBe(403);
+  });
+});

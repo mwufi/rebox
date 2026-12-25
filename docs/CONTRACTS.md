@@ -28,6 +28,7 @@ Schema: `db/migrations/0001_core.sql` (+ `0004_rls_indexes.sql`, see §2a). Oper
   - anonymous: visible = all `public/*` layers; writable = none.
   - ingest token (worker): visible = all `public/*`; writable = the one layer named in the request.
   - admin token: visible = all `public/*`; writable = all `public/*` (merge/split only).
+  - account token (`rbxu_...`, §16): visible = all `public/*` plus the account's `user/<id>/*` layers and its teams' layers; writable = the one `user/<id>/<source>` layer named in the request.
   - `REBOX_ACCESS=private`: an anonymous caller reads nothing except `/health` and `/v0/server` (401). Any valid token reads as above.
   - `REBOX_ENV=dev` only: header `X-Rebox-Viewer: <user id>` adds `user/<id>/*` and their teams' layers (for testing private layers).
 - Compute "all public layers" as `select id from layer where scope = 'public'`.
@@ -271,5 +272,23 @@ A Rebox server holds one graph with its own vocabulary. An explorer served from 
 | `GET /v0/server` | `{"rebox": "v0", "name", "description", "access": "public"\|"private", "kinds": [kind], "you": {"role", "can_read"}}` |
 
 - `GET /v0/server` and `/health` answer without a token on every server, so an explorer can tell a private server from a missing one. A token that is not valid is still a 401.
-- `kinds` is every entity kind the vocabulary mentions, and empty for a caller who cannot read. `you.role` is `anonymous`, `ingest`, `admin` or `worker`.
+- `kinds` is every entity kind the vocabulary mentions, and empty for a caller who cannot read. `you.role` is `anonymous`, `ingest`, `admin`, `worker` or `user`. For `user`, `you` also carries `id`, `name`, `layers` (the layers only this account sees) and `local_ids` (§16).
 - CORS: `/v0/*` answers any origin for every method. Callers authenticate with a `Bearer` token and never a cookie, so a page on another origin can do nothing a script outside a browser cannot. `/internal/*` sends no CORS headers.
+
+## 16. Accounts and personal layers (migration 0009)
+
+An account is a person who signs in to one server with a token. It reads the public graph plus its own `user/<id>/*` layers, and writes those layers: lists, bookmarks, private notes. Nobody else, the admin token included, reads them through the API.
+
+| Method + path | Effect |
+| --- | --- |
+| `POST /v0/admin/users {"id", "name?"}` | admin: creates the account → `201 {id, name, status, created_at, last_seen_at, token}`. The token (`rbxu_<id>_<32 hex>`) is shown once; only its sha256 is stored. 409 if the id is taken |
+| `GET /v0/admin/users` | admin: `[{id, name, status, created_at, last_seen_at}]` |
+| `PATCH /v0/admin/users/:id {"name?", "status?"}` | admin: `status` is `active` or `revoked`; a revoked account's token is a 401 |
+| `POST /v0/admin/users/:id/token` | admin: replaces the token → `{id, token}` |
+| `POST /v0/me/claims {"layer", "claims"}` | account: the §5 body without `worker` and `run_id` → `{written, minted}`. `layer` must be `user/<its id>/<source>` (403 otherwise) and is created on first write |
+| `POST /v0/me/forget {"layer", "claims": [{"subject", "predicate?", "object?", "source_ref?"}]}` | account: deletes every claim in that layer matching each item (a bare `subject` matches all of them) → `{deleted, entities}`. A `local:` entity of that layer left with no claims is deleted too |
+
+- An account mints only `local:<kind>:<local_ids><id>` ids, where `local_ids` is `u` + the first 10 hex of sha256(account id) + `-`. A private id can therefore never be the id a public source would mint, nor another account's.
+- An account may also write claims about entities it can see. In the fold its claim wins for it alone (§2 precedence), e.g. its own `description` of a public company.
+- Claims in a personal layer have no worker and no run (`worker` is null on their facts).
+- Lists: kind `list`, in a layer such as `user/<id>/lists`. `name` and `description` accept a `list` on every server, whatever its vocabulary. `includes` (list → any entity on this server, props `{note}`) and `includes_remote` (attribute, value `{"server", "id", "kind", "name"}` for an entity on another server) hold its items; both are private predicates. `POST /v0/query {"find": "list", "where": []}` returns the caller's lists.
