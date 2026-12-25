@@ -7,6 +7,7 @@ import './styles/frame.css';
 import './styles/table.css';
 import './styles/entry.css';
 import './styles/graph.css';
+import './styles/lists.css';
 import './styles/home.css';
 import './styles/settings.css';
 import { StrictMode } from 'react';
