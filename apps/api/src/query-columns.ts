@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { Frag, Tx } from './db.js';
 import { entityRefs, type EntityRef } from './entities.js';
 import { foldEdgeGroups, foldFacts, UNATTRIBUTED_TRUST, type Dir, type FoldedRow } from './fold.js';
+import { edgeCountsOver, foldedOver, isNumeric, sortValue } from './query-set.js';
 import { isEdge, type Predicate, type Vocab } from './vocab.js';
 
 export const MAX_COLUMNS = 20;
@@ -61,7 +62,6 @@ export function planColumn(vocab: Vocab, find: string, spec: { predicate: string
   return fits ? { p, dir: spec.dir } : `${p.id} (dir ${spec.dir}) does not apply to kind ${find}`;
 }
 
-const isNumeric = (p: Predicate) => p.meta.value_type === 'int' || p.meta.value_type === 'number';
 
 /**
  * CTE body `sorted(id, v)`: each entity's value to sort by. An attribute sorts by its folded value
@@ -79,9 +79,7 @@ export function sortCte(tx: Tx, s: Sort): Frag {
         and exists (select 1 from entity oe where oe.id = coalesce(o.root, ${other}))
       group by 1)`;
   }
-  const v = isNumeric(s.p)
-    ? tx`(case when c.value_text ~ '^-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$' then c.value_text::numeric end)`
-    : tx`lower(c.value_text)`;
+  const v = sortValue(tx, s.p);
   return tx`sorted(id, v) as materialized (
     select id, v from (
       select distinct on (id) id, v, retract from (
@@ -96,6 +94,12 @@ export function sortCte(tx: Tx, s: Sort): Frag {
     ) w where not retract)`;
 }
 
+/** The same, for the entities in the CTE `set` alone. */
+export function sortOverCte(tx: Tx, s: Sort, set: string): Frag {
+  if (isEdge(s.p)) return tx`sorted(id, v) as materialized ${edgeCountsOver(tx, set, s.p, s.dir)}`;
+  return tx`sorted(id, v) as materialized (select c.id, ${sortValue(tx, s.p)} from ${foldedOver(tx, set, s.p, 'out', { single: true })} c)`;
+}
+
 export const sortsByNumber = (s: Sort) => isEdge(s.p) || isNumeric(s.p);
 
 export interface SortBy {
@@ -104,15 +108,15 @@ export interface SortBy {
 }
 
 /** Entities without a value come last in either order. */
-export const sortOrder = (tx: Tx, s: SortBy) => (s.order === 'asc' ? tx`(s.v is null), s.v asc, e.id` : tx`(s.v is null), s.v desc, e.id`);
+export const sortOrder = (tx: Tx, s: SortBy) => (s.order === 'asc' ? tx`(s.v is null), s.v asc, s.id` : tx`(s.v is null), s.v desc, s.id`);
 
 export function sortAfter(tx: Tx, s: SortBy, after: SortKey | null): Frag {
   if (!after) return tx``;
-  if (after.v === null) return tx`and s.v is null and e.id > ${after.id}`;
+  if (after.v === null) return tx`and s.v is null and s.id > ${after.id}`;
   const v = s.numeric ? tx`${after.v}::text::numeric` : tx`${after.v}::text`;
   return s.order === 'asc'
-    ? tx`and (s.v is null or s.v > ${v} or (s.v = ${v} and e.id > ${after.id}))`
-    : tx`and (s.v is null or s.v < ${v} or (s.v = ${v} and e.id > ${after.id}))`;
+    ? tx`and (s.v is null or s.v > ${v} or (s.v = ${v} and s.id > ${after.id}))`
+    : tx`and (s.v is null or s.v < ${v} or (s.v = ${v} and s.id > ${after.id}))`;
 }
 
 const day = (d: Date | null) => (d ? d.toISOString() : undefined);
