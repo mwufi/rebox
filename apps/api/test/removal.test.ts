@@ -65,6 +65,17 @@ describe('taking an entry down', () => {
     expect(done).toMatchObject({ entity: { id: k.person, kind: 'person', name: null }, reason: 'asked by email', decided_by: { id: `rm_owner_${tag}` } });
   });
 
+  it('takes it out of the fields of other entries, and leaves the rest of the field', async () => {
+    const [k, other] = [await known(), await known()];
+    const field = async (type: string) => (await t.post('/v0/crm/team/fields', { kind: 'company', name: `${type} ${k.secret}`, type }, auth.steward)).body.id as string;
+    const [one, many] = [await field('entry'), await field('entries')];
+    const set = (values: object) => t.patch(`/v0/crm/team/entries/${k.company}`, { values }, auth.editor);
+    expect((await set({ [one]: k.person, [many]: [k.person, other.person] })).status).toBe(200);
+    await t.post(`/v0/entities/${k.person}/remove`, { reason: 'asked by email' }, auth.owner);
+    expect((await t.get(`/v0/crm/team/entries/${k.company}`, auth.editor)).body.values).toEqual({ [many]: [other.person] });
+    expect((await traces(k.person)).filter((table) => table.startsWith('crm_'))).toEqual([]);
+  });
+
   it('a bot that finds the person again writes nothing, under any id', async () => {
     const k = await known();
     await t.post(`/v0/entities/${k.person}/remove`, { reason: 'x' }, auth.owner);

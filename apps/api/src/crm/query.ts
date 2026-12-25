@@ -12,7 +12,7 @@ import { validation, type ErrorDetail } from '../errors.js';
 import { likeEscape } from '../sqlfrag.js';
 import { TEAM_LAYER } from './access.js';
 import { idParam } from './util.js';
-import type { Field } from './values.js';
+import { entriesIn, holdsEntries, isNumeric, type Field } from './values.js';
 
 const space = z.enum(['team', 'me']).default('team');
 const date = z.string().refine(isIsoDate, 'must be an ISO date');
@@ -72,7 +72,7 @@ export async function crmNames(tx: Tx, q: CrmParts): Promise<CrmNames> {
   if (q.filters.length === 0 && q.columns.length === 0 && !q.sort) return none;
   const [fields, stages] = await Promise.all([
     tx<(Field & { space: string })[]>`
-      select id, case when layer_id = ${TEAM_LAYER} then 'team' else 'me' end as space, kind, pipeline_id, name, type, options, position from crm_field`,
+      select id, case when layer_id = ${TEAM_LAYER} then 'team' else 'me' end as space, kind, pipeline_id, name, type, options, target_kind, inverse_name, position from crm_field`,
     tx<{ id: string; name: string; pipeline_id: string; pipeline: string; space: string }[]>`
       select st.id, st.name, p.id as pipeline_id, p.name as pipeline, case when p.layer_id = ${TEAM_LAYER} then 'team' else 'me' end as space
       from crm_stage st join crm_pipeline p on p.id = st.pipeline_id`,
@@ -99,7 +99,7 @@ export async function crmNames(tx: Tx, q: CrmParts): Promise<CrmNames> {
 }
 
 const builtIn = (c: string): c is (typeof BUILT_IN)[number] => (BUILT_IN as readonly string[]).includes(c);
-const numeric = (f: Field) => f.type === 'number' || f.type === 'currency';
+const numeric = (f: Field) => isNumeric(f.type);
 const and = (tx: Tx, parts: Frag[]) => parts.reduce((acc, p) => tx`${acc} and ${p}`);
 
 /** Rows that say yes to `f`, as `<table> where …`; `id` is the column that holds the entity. */
@@ -123,7 +123,7 @@ function valueCondition(tx: Tx, f: Extract<CrmFilter, { field: string }>, field:
   const parts: Frag[] = [tx`true`];
   if (f.in) {
     const keys = f.in.map((v) => String(v).toLowerCase());
-    parts.push(field.type === 'multi_select' ? tx`x.value ?| ${f.in.map(String)}::text[]` : tx`x.value_key = any(${keys}::text[])`);
+    parts.push(field.type === 'multi_select' || field.type === 'entries' ? tx`x.value ?| ${f.in.map(String)}::text[]` : tx`x.value_key = any(${keys}::text[])`);
   }
   for (const [op, bound] of [[tx`>=`, f.gte], [tx`<=`, f.lte]] as const) {
     if (bound === undefined) continue;
@@ -171,7 +171,7 @@ export interface CrmCell {
   items: { value: unknown; entity?: EntityRef; source: string }[];
 }
 
-/** Cells per row id, keyed `crm:<column>`; `pipelines` lists `{pipeline, stage, card}`, and a field that holds an entry carries it as `entity`. */
+/** Cells per row id, keyed `crm:<column>`; `pipelines` lists `{pipeline, stage, card}`, and a field that holds entries has an item for each, with its `entity`. */
 export async function crmCells(tx: Tx, ids: readonly string[], columns: readonly CrmColumn[], names: CrmNames): Promise<Map<string, Record<string, CrmCell>>> {
   const out = new Map<string, Record<string, CrmCell>>(ids.map((id) => [id, {}]));
   for (const which of ['team', 'me'] as const) {
@@ -192,8 +192,8 @@ export async function crmCells(tx: Tx, ids: readonly string[], columns: readonly
             where c.layer_id = ${layer} and c.entity_id = any(${[...ids]}::text[]) order by p.position, c.created_at`
         : [],
     ]);
-    const holdsEntry = (field: string) => names.fields.get(field)!.type === 'entry';
-    const refs = await entityRefs(tx, values.filter((v) => holdsEntry(v.field_id)).map((v) => String(v.value)));
+    const entries = (v: { field_id: string; value: unknown }) => (holdsEntries(names.fields.get(v.field_id)!.type) ? entriesIn(v.value) : null);
+    const refs = await entityRefs(tx, values.flatMap((v) => entries(v) ?? []));
     const put = (id: string, c: string, value: unknown, entity?: EntityRef) => {
       if (value !== null) (out.get(id)![`crm:${c}`] ??= { items: [] }).items.push({ value, ...(entity ? { entity } : {}), source: 'crm' });
     };
@@ -201,7 +201,11 @@ export async function crmCells(tx: Tx, ids: readonly string[], columns: readonly
       if (wanted.has('owner')) put(r.id, 'owner', r.owner);
       if (wanted.has('last_touch')) put(r.id, 'last_touch', r.last_touch?.toISOString() ?? null);
     }
-    for (const v of values) put(v.id, v.field_id, v.value, holdsEntry(v.field_id) ? refs.get(String(v.value)) : undefined);
+    for (const v of values) {
+      const held = entries(v);
+      if (held) for (const id of held) put(v.id, v.field_id, id, refs.get(id));
+      else put(v.id, v.field_id, v.value);
+    }
     for (const { id, ...card } of cards) put(id, 'pipelines', card);
   }
   return out;

@@ -1,7 +1,7 @@
 export { Button, ButtonLink, IconButton, type ButtonProps, type IconButtonProps } from './Button';
 export { Dialog, SidePanel, type DialogProps, type SidePanelProps } from './Dialog';
 export { Avatar, EntityChip, isBlank, OPTION_COLORS, OptionTag, PrivateMark, SpaceIcon, type Option, type OptionColor } from './Entity';
-export { Checkbox, Input, Labeled, Select, TextArea, type InputProps, type SelectOption } from './Field';
+export { Checkbox, Input, Labeled, Rating, Select, TextArea, type InputProps, type SelectOption } from './Field';
 export { Menu, type MenuItem, type MenuProps } from './Menu';
 export { EmptyState, PageHeader } from './Page';
 export { Popover, type PopoverProps } from './Popover';
@@ -9,5 +9,5 @@ export { Tabs, type Tab } from './Tabs';
 export { Toaster, toast, type ToastOptions } from './Toast';
 export { Tooltip, TooltipProvider } from './Tooltip';
 export { DataTable, type DataTableProps } from './table/DataTable';
-export { MemberChip, cellPhrase, cellText } from './table/cells';
+export { ListEditor, MemberChip, cellPhrase, cellText, contactHref } from './table/cells';
 export type { CellType, DataColumn, DataRow, Member, Records, TableSort } from './table/types';

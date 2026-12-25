@@ -9,6 +9,8 @@ interface TemplateField {
   name: string;
   type: string;
   options?: { label: string; color: string }[];
+  target_kind?: string;
+  inverse_name?: string;
 }
 
 export interface Template {
@@ -50,7 +52,7 @@ export const TEMPLATES: readonly Template[] = [
           { name: 'Round', type: 'select', options: ROUNDS },
           { name: 'Raising', type: 'currency' },
           { name: 'Valuation', type: 'currency' },
-          { name: 'Referred by', type: 'entry' },
+          { name: 'Referred by', type: 'entry', target_kind: 'person', inverse_name: 'Deals referred' },
           { name: 'Deck', type: 'url' },
           { name: 'Reason passed', type: 'text' },
         ],
@@ -76,7 +78,7 @@ export const TEMPLATES: readonly Template[] = [
           stage('Declined', 'red', 'lost'),
         ],
         fields: [
-          { name: 'Intro by', type: 'entry' },
+          { name: 'Intro by', type: 'entry', target_kind: 'person', inverse_name: 'Intros made' },
           { name: 'Next step', type: 'text' },
         ],
       },
@@ -102,7 +104,7 @@ export const TEMPLATES: readonly Template[] = [
         ],
         fields: [
           { name: 'Role', type: 'text' },
-          { name: 'Referred by', type: 'entry' },
+          { name: 'Referred by', type: 'entry', target_kind: 'person', inverse_name: 'Candidates referred' },
         ],
       },
     ],

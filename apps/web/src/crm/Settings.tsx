@@ -2,12 +2,12 @@
 import { ArrowDown, ArrowUp, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { kindLabel, plural } from '../lib/format';
+import { kindLabel, plural, titled } from '../lib/format';
 import { useTitle } from '../lib/hooks';
 import { useKinds } from '../lib/session';
 import { Button, ButtonLink, Dialog, IconButton, Input, Labeled, Menu, OPTION_COLORS, PageHeader, Select, toast, type OptionColor } from '../ui';
 import { saveFile } from './Board';
-import type { Field, FieldType, ImportInfo, Pipeline, StageInput } from './client';
+import { FIRST_FIELD_TYPES, type Field, type FieldType, type ImportInfo, type Pipeline, type StageInput } from './client';
 import { dayOf, dayText } from './format';
 import { attempt, fieldsOf, spacePath, useCrm, useLoaded, useMe, usePeople } from './space';
 
@@ -17,14 +17,21 @@ export const FIELD_TYPES: { value: FieldType; label: string }[] = [
   { value: 'multi_select', label: 'Several of a list' },
   { value: 'number', label: 'Number' },
   { value: 'currency', label: 'Money' },
+  { value: 'percent', label: 'Percentage' },
+  { value: 'rating', label: 'Rating, one to five stars' },
   { value: 'date', label: 'Date' },
   { value: 'checkbox', label: 'Yes or no' },
   { value: 'member', label: 'Person on the team' },
-  { value: 'entry', label: 'Entry in the graph' },
+  { value: 'entry', label: 'One entry' },
+  { value: 'entries', label: 'Several entries' },
   { value: 'url', label: 'Web address' },
+  { value: 'email', label: 'Email address' },
+  { value: 'phone', label: 'Phone number' },
 ];
 const typeLabel = (t: FieldType) => FIELD_TYPES.find((x) => x.value === t)!.label;
 const hasOptions = (t: FieldType) => t === 'select' || t === 'multi_select';
+const holdsEntries = (t: FieldType) => t === 'entry' || t === 'entries';
+const ANY = '*';
 
 function ColorPicker({ color, onChange }: { color: OptionColor; onChange: (c: OptionColor) => void }) {
   return (
@@ -78,16 +85,21 @@ function ItemList<T extends Item>({ items, onChange, make, what, extra }: { item
 type FieldPlace = { kind: string } | { pipeline_id: string };
 
 function FieldDialog({ field, place, onClose }: { field?: Field; place: FieldPlace; onClose: () => void }) {
-  const { crm } = useCrm();
+  const { crm, field_types = FIRST_FIELD_TYPES } = useCrm();
+  const kinds = useKinds(['company', 'person']);
   const [name, setName] = useState(field?.name ?? '');
   const [type, setType] = useState<FieldType>(field?.type ?? 'text');
   const [options, setOptions] = useState<Item[]>(field?.options ?? []);
+  const [target, setTarget] = useState(field?.target_kind ?? ANY);
+  const [inverse, setInverse] = useState(field?.inverse_name ?? '');
+  // An older server does not know that a field has another side.
+  const twoSided = holdsEntries(type) && field_types.includes('entries');
   const list = options.map((o) => ({ ...o, label: o.label.trim() })).filter((o) => o.label);
   const removed = field?.options.filter((o) => !list.some((x) => x.id === o.id)) ?? [];
   const save = async () => {
     const saved = field
-      ? await attempt(() => crm.updateField(field.id, { name, ...(hasOptions(type) ? { options: list } : {}) }))
-      : await attempt(() => crm.addField({ ...place, name, type, ...(hasOptions(type) ? { options: list } : {}) }));
+      ? await attempt(() => crm.updateField(field.id, { name, ...(hasOptions(type) ? { options: list } : {}), ...(twoSided ? { inverse_name: inverse.trim() || null } : {}) }))
+      : await attempt(() => crm.addField({ ...place, name, type, ...(hasOptions(type) ? { options: list } : {}), ...(twoSided ? { target_kind: target === ANY ? null : target, inverse_name: inverse.trim() || null } : {}) }));
     if (saved) onClose();
   };
   return (
@@ -107,7 +119,13 @@ function FieldDialog({ field, place, onClose }: { field?: Field; place: FieldPla
       }
     >
       <Labeled label="Name">{(id) => <Input id={id} autoFocus={!field} value={name} onChange={(e) => setName(e.target.value)} />}</Labeled>
-      {!field && <Labeled label="Holds">{(id) => <Select id={id} label="Holds" value={type} onChange={(v) => setType(v as FieldType)} options={FIELD_TYPES} />}</Labeled>}
+      {!field && <Labeled label="Holds">{(id) => <Select id={id} label="Holds" value={type} onChange={(v) => setType(v as FieldType)} options={FIELD_TYPES.filter((t) => field_types.includes(t.value))} />}</Labeled>}
+      {twoSided && !field && (
+        <Labeled label="Of kind">{(id) => <Select id={id} label="Of kind" value={target} onChange={setTarget} options={[{ value: ANY, label: 'Any kind' }, ...kinds.map((k) => ({ value: k, label: titled(kindLabel(k)) }))]} />}</Labeled>
+      )}
+      {twoSided && (
+        <Labeled label="Name on the other entry’s page">{(id) => <Input id={id} value={inverse} placeholder="Not shown there" onChange={(e) => setInverse(e.target.value)} />}</Labeled>
+      )}
       {hasOptions(type) && <ItemList what="Option" items={options} onChange={setOptions} make={(color) => ({ label: '', color })} />}
       {removed.length > 0 && <p className="field-error">Removing {removed.map((o) => o.label).join(', ')} also clears it wherever it is chosen.</p>}
     </Dialog>
@@ -134,6 +152,8 @@ function Fields({ title, fields, place }: { title: string; fields: Field[]; plac
             <span className="muted">
               {typeLabel(f.type)}
               {hasOptions(f.type) && ` · ${plural(f.options.length, 'option')}`}
+              {f.target_kind && ` · ${kindLabel(f.target_kind)}`}
+              {f.inverse_name && ` · “${f.inverse_name}” on their page`}
             </span>
             {can_manage && <IconButton className="crm-reveal" size="sm" label={`Delete ${f.name}`} icon={<Trash2 size={14} />} onClick={() => setRemoving(f)} />}
           </li>

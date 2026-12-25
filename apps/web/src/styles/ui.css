@@ -844,3 +844,31 @@ select.field {
   font-weight: 500;
   color: var(--ink-3);
 }
+
+.rating {
+  display: inline-flex;
+  color: var(--ink-4);
+}
+
+.rating button {
+  display: grid;
+  place-items: center;
+  height: 22px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+.rating > svg {
+  margin-right: 2px;
+}
+
+.rating [data-on] {
+  color: var(--accent);
+  fill: currentColor;
+}
+
+.rating button:hover {
+  color: var(--ink-2);
+}

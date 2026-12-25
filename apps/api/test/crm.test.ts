@@ -426,3 +426,95 @@ describe('team filters in a query', () => {
     expect((await ok(q([], { columns: [{ crm: 'owner' }] }, mia))).results.every((r: any) => Object.keys(r.cells).length === 0)).toBe(true);
   });
 });
+
+describe('more kinds of fields', () => {
+  const field = (body: object) => ok(t.post(`${T}/fields`, body, ana.auth), 201);
+  const entry = async (kind: string, name: string) => (await ok(t.post(`${T}/entries`, { kind, name: `${name} ${tag}` }, ana.auth), 201)).id as string;
+  const patch = (id: string, body: object) => t.patch(`${T}/entries/${id}`, body, ben.auth);
+
+  it('reads an email, a phone number, a percentage and a rating', async () => {
+    const id = await entry('company', 'Typed');
+    const cases: [string, unknown, unknown, unknown][] = [
+      ['email', ' Mailto:Ann@Acme.COM', 'ann@acme.com', 'ann at acme'],
+      ['phone', 'tel:+1 (415) 555-0100 ext 12', '+1 (415) 555-0100 ext 12', '12'],
+      ['percent', '12.5%', 12.5, 'most'],
+      ['rating', '4/5', 4, 6],
+      ['rating', '★★★☆☆', 3, '0'],
+    ];
+    for (const [i, [type, typed, kept, wrong]] of cases.entries()) {
+      const f = await field({ kind: 'company', name: `${type} ${i} ${tag}`, type });
+      expect((await ok(patch(id, { values: { [f.id]: typed } }))).values[f.id]).toBe(kept);
+      expect((await patch(id, { values: { [f.id]: wrong } })).status).toBe(400);
+      await ok(t.del(`${T}/fields/${f.id}`, ana.auth));
+    }
+  });
+
+  it('a field of several entries shows on the other side, and can be changed from there', async () => {
+    const f = await field({ kind: 'company', name: `Advisers ${tag}`, type: 'entries', target_kind: 'person', inverse_name: 'Advises' });
+    const [acme, bolt, ann, bob] = [await entry('company', 'Acme'), await entry('company', 'Bolt'), await entry('person', 'Ann'), await entry('person', 'Bob')];
+    expect((await ok(patch(acme, { values: { [f.id]: [ann, bob, ann] } }))).values[f.id]).toEqual([ann, bob]);
+    expect((await patch(acme, { values: { [f.id]: [bolt] } })).body.details[0].message).toMatch(/takes a person/);
+    expect((await patch(acme, { values: { [f.id]: ['rbx:person:nobody-here'] } })).status).toBe(400);
+    const side = async (id: string) => ((await ok(t.get(`${T}/entries/${id}`, ben.auth))).linked[f.id] ?? []).map((l: any) => [l.entity.id, l.card]);
+    expect(await side(ann)).toEqual([[acme, null]]);
+
+    await ok(patch(ann, { linked: { [f.id]: { add: [bolt], remove: [acme] } } }));
+    expect(await side(ann)).toEqual([[bolt, null]]);
+    expect((await ok(t.get(`${T}/entries/${acme}`, ben.auth))).values[f.id]).toEqual([bob]);
+    expect((await patch(ann, { linked: { [f.id]: { add: [bob] } } })).body.details[0].message).toMatch(/is a field of company/);
+
+    const q = await ok(t.post('/v0/query', { find: 'company', where: [{ crm: { field: f.id, in: [bob] } }], columns: [{ crm: f.id }] }, ben.auth));
+    expect(q.results.map((r: any) => [r.id, r.cells[`crm:${f.id}`].items.map((i: any) => i.entity.id)])).toEqual([[acme, [bob]]]);
+    const csv = (await t.get(`${T}/export.csv?kind=company`, ben.auth)).body as string;
+    expect(csv.split('\n').find((l) => l.startsWith(`Bolt ${tag}`))).toContain(`Ann ${tag}`);
+
+    // An entry that is gone is in nobody's field.
+    await ok(t.post(`${T}/entries/remove`, { ids: [bob] }, ben.auth));
+    expect((await ok(t.get(`${T}/entries/${acme}`, ben.auth))).values[f.id]).toBeUndefined();
+    await ok(t.patch(`${T}/fields/${f.id}`, { inverse_name: null }, ana.auth));
+    expect(await side(ann)).toEqual([]);
+  });
+
+  it("a card's field points at its card, and follows a merge", async () => {
+    const f = await field({ pipeline_id: deals.id, name: `Source ${tag}`, type: 'entry', target_kind: 'person', inverse_name: 'Sourced' });
+    const acme = await entry('company', 'Carded');
+    const made = await ok(t.post(`${T}/entries`, { kind: 'person', keys: { linkedin: `https://www.linkedin.com/in/src${tag}` } }, ana.auth), 201);
+    const card = await ok(t.post(`${T}/pipelines/${deals.id}/cards`, { entity: acme, values: { [f.id]: made.id } }, ana.auth), 201);
+    const id = uid('person');
+    await t.write('public/test', [nameClaim(id, 'Sourcer'), { subject: ref(id), predicate: 'linkedin', value: `https://linkedin.com/in/src${tag}`, source_ref: 'd' }]);
+    await t.owner`update crm_space set reconciled_at = null`;
+    const panel = await ok(t.get(`${T}/entries/${id}`, ben.auth));
+    expect(panel.linked[f.id]).toMatchObject([{ card: card.id, entity: { id: acme } }]);
+    await ok(t.post(`${T}/cards/remove`, { ids: [card.id] }, ana.auth));
+    expect((await ok(t.get(`${T}/entries/${id}`, ben.auth))).linked).toEqual({});
+  });
+
+  it("nobody outside the team learns of a link, and a personal entry does not fit in the team's", async () => {
+    const f = await field({ kind: 'company', name: `Scout ${tag}`, type: 'entry', inverse_name: 'Scouted' });
+    const [acme, ann] = [await entry('company', 'Hidden'), uid('person')];
+    await t.write('public/test', [nameClaim(ann, 'Ann Public')]);
+    await ok(patch(acme, { values: { [f.id]: ann } }));
+    expect((await ok(t.get(`/v0/crm/me/entries/${ann}`, mia.auth))).linked).toEqual({});
+    const mine = await ok(t.post('/v0/crm/me/entries', { kind: 'person', name: `Mine ${tag}` }, ben.auth), 201);
+    expect((await patch(acme, { values: { [f.id]: mine.id } })).status).toBe(400);
+  });
+
+  it('only entries have another side', async () => {
+    expect((await t.post(`${T}/fields`, { kind: 'company', name: 'x', type: 'text', inverse_name: 'y' }, ana.auth)).status).toBe(400);
+    expect((await t.post(`${T}/fields`, { kind: 'company', name: 'x', type: 'entry', target_kind: 'nothing' }, ana.auth)).status).toBe(400);
+  });
+
+  it('a CSV names the entries of a field', async () => {
+    const f = await field({ kind: 'company', name: `Board ${tag}`, type: 'entries', target_kind: 'person', inverse_name: 'On the board of' });
+    const [cy, di] = [await entry('person', 'Cy'), await entry('person', 'Di')];
+    const spec = { kind: 'company', mapping: [{ to: 'name' }, { to: 'field', field: f.id }] };
+    const rows = [[`Boarded ${tag}`, `cy ${tag}; Di ${tag}`], [`Unknown ${tag}`, 'Nobody Known']];
+    const seen = await ok(t.post(`${T}/imports/preview`, { ...spec, rows }, ben.auth));
+    expect(seen.rows.map((r: any) => r.problems.length)).toEqual([0, 1]);
+    const { id } = await ok(t.post(`${T}/imports`, spec, ben.auth), 201);
+    expect((await ok(t.post(`${T}/imports/${id}/rows`, { offset: 0, rows }, ben.auth))).problems).toHaveLength(1);
+    const linked = (await ok(t.get(`${T}/entries/${cy}`, ben.auth))).linked[f.id];
+    expect(linked).toMatchObject([{ entity: { name: `Boarded ${tag}` } }]);
+    expect((await ok(t.get(`${T}/entries/${linked[0].entity.id}`, ben.auth))).values[f.id]).toEqual([cy, di]);
+  });
+});

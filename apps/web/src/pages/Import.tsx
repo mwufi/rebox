@@ -30,7 +30,7 @@ export function GraphImportPage() {
       to={{
         pipelines: [],
         fields: [],
-        canAddFields: false,
+        newFields: [],
         publishes: true,
         preview: ({ pipeline_id: _, ...spec }, rows) => client.request<{ rows: PreviewRow[] }>('POST', '/v0/imports/preview', { body: { ...spec, rows } }),
         start: async () => ({ id: newId() }),

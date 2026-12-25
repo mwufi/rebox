@@ -21,7 +21,7 @@ import { loadCards } from './cards.js';
 import { loadNotes, loadTasks } from './notes.js';
 import { loadFields, peopleIndex, spacePeople } from './settings.js';
 import { accountId, ensureSpace, entityIdParam, label, logEvents, newId, parse, type EventInput } from './util.js';
-import { loadValues, parseValues, saveValues } from './values.js';
+import { entriesIn, loadValues, parseValues, saveValues, type ValueChange } from './values.js';
 
 export interface Key {
   predicate: string;
@@ -300,9 +300,10 @@ interface RecordRow {
 /** Everything the space keeps about one entry. */
 export async function entryPanel(tx: Tx, s: Space, rawId: string) {
   const { id } = await visibleEntity(tx, rawId);
-  const [[record], values, cards, notes, tasks, ties, contacts] = await Promise.all([
+  const [[record], values, linked, cards, notes, tasks, ties, contacts] = await Promise.all([
     tx<RecordRow[]>`select entity_id, owner, last_touch_at, last_touch_by, added_by, added_at from crm_record where layer_id = ${s.layer} and entity_id = ${id}`,
     loadValues(tx, s, [id]),
+    loadLinked(tx, s, id),
     loadCards(tx, s, { entity: id }),
     loadNotes(tx, s, { entity: id, limit: 20 }),
     loadTasks(tx, s, { entity: id, limit: 50 }),
@@ -329,6 +330,7 @@ export async function entryPanel(tx: Tx, s: Space, rawId: string) {
     added_at: record?.added_at.toISOString() ?? null,
     last_touch: record?.last_touch_at ? { at: record.last_touch_at.toISOString(), by: record.last_touch_by } : null,
     values: values.get(id)!,
+    linked,
     cards,
     notes,
     tasks,
@@ -336,10 +338,33 @@ export async function entryPanel(tx: Tx, s: Space, rawId: string) {
   };
 }
 
-export const entryPatch = z.object({ owner: accountId.nullable().optional(), values: z.record(z.string(), z.unknown()).default({}) }).strict();
+const MAX_LINKED = 200;
+
+/** What points at the entry through fields that have a name for this side, by field. A deal's field gives the deal's entry and its card. */
+async function loadLinked(tx: Tx, s: Space, id: string): Promise<Record<string, { entity: EntityRef; card: string | null }[]>> {
+  const rows = await tx<{ field_id: string; card: string | null; entity: string }[]>`
+    select l.field_id, c.id as card, coalesce(c.entity_id, l.subject) as entity
+    from crm_link l join crm_field f on f.id = l.field_id and f.inverse_name is not null
+    left join crm_card c on f.pipeline_id is not null and c.id = l.subject
+    where l.layer_id = ${s.layer} and l.entity_id = ${id} order by l.field_id, l.subject limit ${MAX_LINKED}`;
+  const refs = await refsWithLabels(tx, s, rows.map((r) => r.entity));
+  const out: Record<string, { entity: EntityRef; card: string | null }[]> = {};
+  for (const r of rows) (out[r.field_id] ??= []).push({ entity: refs.get(r.entity)!, card: r.card });
+  return out;
+}
+
+const entryIds = z.array(entityIdParam).max(200).default([]);
+export const entryPatch = z
+  .object({
+    owner: accountId.nullable().optional(),
+    values: z.record(z.string(), z.unknown()).default({}),
+    /** The other side of fields that hold entries: whose value starts or stops holding this one. */
+    linked: z.record(z.string(), z.object({ add: entryIds, remove: entryIds }).strict()).default({}),
+  })
+  .strict();
 
 /** Sets the owner and custom fields; something not in the space yet is added first. */
-export async function patchEntry(tx: Tx, s: Space, rawId: string, patch: { owner?: string | null | undefined; values: Record<string, unknown> }): Promise<void> {
+export async function patchEntry(tx: Tx, s: Space, rawId: string, patch: { owner?: string | null | undefined; values: Record<string, unknown>; linked?: z.infer<typeof entryPatch>['linked'] }): Promise<void> {
   const [id] = await track(tx, s, [rawId]);
   const kind = id!.split(':')[1];
   const people = peopleIndex(await spacePeople(tx, s));
@@ -357,7 +382,33 @@ export async function patchEntry(tx: Tx, s: Space, rawId: string, patch: { owner
     const changed = await saveValues(tx, s, parseValues(fields, patch.values, id!, { people }));
     events.push(...changed.map((c) => ({ entity: id!, verb: 'field', data: { field: c.field.id, from: c.before, to: c.value } })));
   }
+  const relinked = await saveValues(tx, s, await linkChanges(tx, s, id!, patch.linked ?? {}));
+  events.push(...relinked.map((c) => ({ entity: c.subject, verb: 'field', data: { field: c.field.id, from: c.before, to: c.value } })));
   await logEvents(tx, s, events);
+}
+
+/** The values of other entries that change when `id` is linked or unlinked from its own side. */
+async function linkChanges(tx: Tx, s: Space, id: string, linked: z.infer<typeof entryPatch>['linked']): Promise<ValueChange[]> {
+  if (Object.keys(linked).length === 0) return [];
+  const fields = await loadFields(tx, s);
+  const changes: ValueChange[] = [];
+  for (const [fieldId, { add, remove }] of Object.entries(linked)) {
+    const field = fields.find((f) => f.id === fieldId && f.kind !== null && f.inverse_name !== null);
+    if (!field) throw badRequest(`linked: no such field ${fieldId}`);
+    if (field.target_kind && field.target_kind !== id.split(':')[1]) throw badRequest(`linked: ${field.name} takes a ${field.target_kind}`);
+    if (add.some((e) => e.split(':')[1] !== field.kind)) throw badRequest(`linked: ${field.name} is a field of ${field.kind} entries`);
+    const added = await track(tx, s, add);
+    const subjects = [...added, ...remove.filter((e) => !added.includes(e))];
+    const had = await tx<{ subject: string; value: unknown }[]>`
+      select subject, value from crm_value where layer_id = ${s.layer} and field_id = ${field.id} and subject = any(${subjects}::text[]) order by subject for update`;
+    const held = new Map(had.map((v) => [v.subject, entriesIn(v.value)]));
+    for (const subject of subjects) {
+      const others = (held.get(subject) ?? []).filter((e) => e !== id);
+      const next = !added.includes(subject) ? others : field.type === 'entry' ? [id] : [...others, id];
+      changes.push({ field, subject, value: next.length === 0 ? null : field.type === 'entry' ? next[0] : next });
+    }
+  }
+  return changes;
 }
 
 /**
@@ -384,19 +435,38 @@ export async function removeEntries(tx: Tx, s: Pick<Space, 'layer'>, ids: readon
   await tx`
     delete from claim c using entity e where c.layer_id = ${s.layer} and e.id = c.subject and e.home_layer = ${s.layer} and e.id = any(${list}::text[])
       and not exists (select 1 from claim o where o.object_id = e.id and not (o.subject = any(${list}::text[])))`;
-  await tx`
+  const deleted = await tx<{ id: string }[]>`
     delete from entity e where e.home_layer = ${s.layer} and e.id = any(${list}::text[])
       and not exists (select 1 from claim c where c.subject = e.id or c.object_id = e.id)
-      and not exists (select 1 from entity m where m.merged_into = e.id)`;
+      and not exists (select 1 from entity m where m.merged_into = e.id) returning e.id`;
+  await swapInValues(tx, s, deleted.map((e) => e.id), null);
   return gone.count;
+}
+
+/** In fields that hold entries, puts `into` in the place of `ids`, or takes them out. */
+async function swapInValues(tx: Tx, s: Pick<Space, 'layer'>, ids: readonly string[], into: string | null): Promise<void> {
+  if (ids.length === 0) return;
+  await tx`
+    with at as (select distinct field_id, subject from crm_link where layer_id = ${s.layer} and entity_id = any(${[...ids]}::text[])),
+    held as (
+      select v.field_id, v.subject, jsonb_typeof(v.value) = 'array' as many, case when e.id = any(${[...ids]}::text[]) then ${into}::text else e.id end as id, e.at
+      from at join crm_value v using (field_id, subject),
+        jsonb_array_elements_text(case jsonb_typeof(v.value) when 'array' then v.value else jsonb_build_array(v.value) end) with ordinality as e(id, at)),
+    kept as (select field_id, subject, many, id, min(at) as at from held where id is not null group by 1, 2, 3, 4),
+    next as (select field_id, subject, case when many then jsonb_agg(id order by at) else to_jsonb(min(id)) end as value from kept group by field_id, subject, many),
+    gone as (delete from crm_value v using at where v.field_id = at.field_id and v.subject = at.subject and not exists (select 1 from next n where n.field_id = at.field_id and n.subject = at.subject))
+    update crm_value v set value = n.value from next n where v.field_id = n.field_id and v.subject = n.subject`;
 }
 
 /** For a takedown: every space forgets these entities. The caller can write to every layer. */
 export async function forgetEverywhere(tx: Tx, ids: readonly string[]): Promise<void> {
-  for (const { layer_id } of await tx<{ layer_id: string }[]>`select layer_id from crm_space`) await removeEntries(tx, { layer: layer_id }, ids);
-  await tx`
-    delete from crm_value v using crm_field f
-    where f.id = v.field_id and f.type = 'entry' and v.value #>> '{}' = any(${[...ids]}::text[])`;
+  for (const { layer_id: layer } of await tx<{ layer_id: string }[]>`select layer_id from crm_space`) {
+    await removeEntries(tx, { layer }, ids);
+    await swapInValues(tx, { layer }, ids, null);
+  }
+  const quoted = ids.map((id) => `%"${id}"%`);
+  await tx`update crm_value set prev = null where prev::text like any(${quoted}::text[])`;
+  await tx`delete from crm_event where verb in ('field', 'card_field') and data::text like any(${quoted}::text[])`;
 }
 
 const RECONCILE_EVERY_S = 60;
@@ -436,7 +506,8 @@ async function followMerges(tx: Tx, s: Space): Promise<number> {
       select entity_id from crm_record where layer_id = ${s.layer}
       union select entity_id from crm_card where layer_id = ${s.layer}
       union select entity_id from crm_note_entry where layer_id = ${s.layer}
-      union select entity_id from crm_task_entry where layer_id = ${s.layer})`;
+      union select entity_id from crm_task_entry where layer_id = ${s.layer}
+      union select entity_id from crm_link where layer_id = ${s.layer})`;
   if (merged.length === 0) return 0;
   const canon = await canonicalIds(tx, merged.map((m) => m.id));
   for (const [from, into] of canon) {
@@ -469,9 +540,7 @@ async function followMerges(tx: Tx, s: Space): Promise<number> {
           and not exists (select 1 from ${tx(table)} o where o.${tx(owner)} = x.${tx(owner)} and o.entity_id = ${into})`;
       await tx`delete from ${tx(table)} where layer_id = ${s.layer} and entity_id = ${from}`;
     }
-    await tx`
-      update crm_value set value = to_jsonb(${into}::text) where layer_id = ${s.layer} and value = to_jsonb(${from}::text)
-        and field_id in (select id from crm_field where layer_id = ${s.layer} and type = 'entry')`;
+    await swapInValues(tx, s, [from], into);
   }
   return merged.length;
 }

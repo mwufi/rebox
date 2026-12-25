@@ -10,7 +10,7 @@ import { displayName, kindLabel, plural } from '../lib/format';
 import { usePredicates, useTitle } from '../lib/hooks';
 import { useKinds } from '../lib/session';
 import { Button, ButtonLink, Checkbox, EntityChip, Menu, PageHeader, Select, toast, type MenuItem } from '../ui';
-import type { BatchResult, Field, ImportSpec, ImportTarget, Pipeline, PreviewRow } from './client';
+import { FIRST_FIELD_TYPES, type BatchResult, type Field, type FieldType, type ImportSpec, type ImportTarget, type Pipeline, type PreviewRow } from './client';
 import { batches, parseCsv } from './csv';
 import { choicesFor, dateOrder, fittingKind, fittingPipeline, guessMapping, guessType, hasKey, hasName, targetKey, type Choice, type Column } from './mapping';
 import { attempt, spacePath, useCrm } from './space';
@@ -21,8 +21,8 @@ import { FIELD_TYPES } from './Settings';
 export interface ImportInto {
   pipelines: Pipeline[];
   fields: Field[];
-  /** May make a field for a column that has none. */
-  canAddFields: boolean;
+  /** The types of field that a column without one can become; none when this person may not add fields. */
+  newFields: readonly FieldType[];
   /** Everyone who reads the graph will see it. */
   publishes: boolean;
   preview: (spec: ImportSpec, rows: string[][]) => Promise<{ rows: PreviewRow[] }>;
@@ -99,13 +99,13 @@ function PickFile({ onSheet, children }: { onSheet: (sheet: Sheet) => void; chil
   );
 }
 
-function TargetPicker({ column, target, choices, canAdd, onChange }: { column: Column; target: ImportTarget | null; choices: Choice[]; canAdd: boolean; onChange: (t: ImportTarget | null) => void }) {
-  const type = useMemo(() => guessType(column), [column]);
+function TargetPicker({ column, target, choices, newFields, onChange }: { column: Column; target: ImportTarget | null; choices: Choice[]; newFields: readonly FieldType[]; onChange: (t: ImportTarget | null) => void }) {
+  const type = useMemo(() => guessType(column, newFields), [column, newFields]);
   const chosen = choices.find((c) => targetKey(c.target) === targetKey(target));
   const text = target?.to === 'new_field' ? `New field: ${target.name}` : (chosen?.label ?? 'Leave out');
   const items: MenuItem[] = [
     { label: 'Leave out', checked: target === null, onSelect: () => onChange(null) },
-    ...(canAdd
+    ...(newFields.length
       ? [{ label: `New field “${column.name}”`, hint: FIELD_TYPES.find((t) => t.value === type)!.label, checked: target?.to === 'new_field', onSelect: () => onChange({ to: 'new_field', name: column.name.slice(0, 100), type }) }]
       : []),
     ...choices.flatMap((c, i): MenuItem[] => [
@@ -273,13 +273,13 @@ const ORDERS = [
 ];
 
 export function ImportPage() {
-  const { crm, space, pipelines, fields, can_manage } = useCrm();
+  const { crm, space, pipelines, fields, can_manage, field_types = FIRST_FIELD_TYPES } = useCrm();
   return (
     <Import
       to={{
         pipelines,
         fields,
-        canAddFields: can_manage,
+        newFields: can_manage ? field_types : [],
         publishes: false,
         preview: crm.previewImport,
         start: crm.startImport,
@@ -541,7 +541,7 @@ export function Import({ to }: { to: ImportInto }) {
                     column={c}
                     target={mapping[i] ?? null}
                     choices={choices}
-                    canAdd={to.canAddFields}
+                    newFields={to.newFields}
                     onChange={(t) => setMapping((m) => assign(m, i, t, choices.find((x) => targetKey(x.target) === targetKey(t))?.many ?? false))}
                   />
                 </td>
@@ -549,8 +549,8 @@ export function Import({ to }: { to: ImportInto }) {
             ))}
           </tbody>
         </table>
-        {to.canAddFields && left.length > 0 && (
-          <Button size="sm" variant="ghost" onClick={() => setMapping((m) => m.map((t, i) => (left.includes(i) ? { to: 'new_field', name: columns[i]!.name.slice(0, 100), type: guessType(columns[i]!) } : t)))}>
+        {to.newFields.length > 0 && left.length > 0 && (
+          <Button size="sm" variant="ghost" onClick={() => setMapping((m) => m.map((t, i) => (left.includes(i) ? { to: 'new_field', name: columns[i]!.name.slice(0, 100), type: guessType(columns[i]!, to.newFields) } : t)))}>
             Keep the other {plural(left.length, 'column')} as new fields
           </Button>
         )}

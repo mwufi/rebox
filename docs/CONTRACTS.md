@@ -464,7 +464,7 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 - The reason an owner gives is kept with the opaque id. Do not write the person's name in it.
 - What it does not reach: files in the raw store (`RAW_STORE`), backups, copies on other servers, and the text of other entries' facts, such as a milestone that names the person. Takedowns made before migration 0025 do not hold names.
 
-## 21. The CRM (migrations 0030 to 0032)
+## 21. The CRM (migrations 0030 to 0033)
 
 Private working notes on top of the graph: owners, custom fields, pipelines, notes, tasks and who knows whom, about any entity, public or private. Code: `apps/api/src/crm/`.
 
@@ -482,10 +482,10 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 
 | Method + path | Effect |
 | --- | --- |
-| `GET /` | `{space, can_manage, currency, fields, pipelines, has_tasks, people, former_people, templates}` |
+| `GET /` | `{space, can_manage, field_types, currency, fields, pipelines, has_tasks, people, former_people, templates}` |
 | `PATCH / {"currency"}` | three-letter code, for display |
 | `POST /templates {"template"}` | adds a template's fields and pipelines; ones already there by name are left alone |
-| `POST /fields {"kind" or "pipeline_id", "name", "type", "options?"}`, `PATCH /fields/:id {"name?", "options?", "position?"}`, `DELETE /fields/:id` | a field on every entry of a kind, or on every card of a pipeline. Types: `text`, `number`, `currency`, `date`, `checkbox`, `select`, `multi_select`, `member`, `entry`, `url`. The type cannot change |
+| `POST /fields {"kind" or "pipeline_id", "name", "type", "options?", "target_kind?", "inverse_name?"}`, `PATCH /fields/:id {"name?", "options?", "inverse_name?", "position?"}`, `DELETE /fields/:id` | a field on every entry of a kind, or on every card of a pipeline; its types are below. The type and `target_kind` cannot change |
 | `POST /pipelines {"name", "kind", "stages?"}`, `PATCH /pipelines/:id {"name?", "stages?", "position?"}`, `DELETE /pipelines/:id` | `stages` is the whole list in order: `[{id?, name, color, type: open\|won\|lost}]`. Leaving out a stage that has cards is a 409 |
 | `GET /pipelines/:id/cards?owner&stage&after&limit` | `{pipeline, stages: [{id, count, total}], cards}`. `limit` is per stage (200); `stage` + `after` page through one |
 | `POST /pipelines/:id/cards {"entity", "stage?", "title?", "value?", "owner?", "values?"}` | one entity can have several cards on a pipeline: one per round |
@@ -493,14 +493,33 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 | `PATCH /cards {"ids", "patch": {"stage?", "before?", "title?", "value?", "owner?", "values?"}}` | up to 500 cards of one pipeline. `before` is a card id, or null for last |
 | `POST /cards/remove {"ids"}` | |
 | `POST /entries {"entity"}` or `{"kind", "name?", "keys?": {"domain": "acme.com"}}`, plus `"owner?"`, `"values?"` | adds to the space → `{id, created, added}` (`created`: a new private entity) |
-| `GET /entries/:id` | `{id, in_space, owner, added_by, added_at, last_touch, values, cards, notes, tasks, known_by}`; works for any visible entity |
-| `PATCH /entries/:id {"owner?", "values?"}` | adds the entity to the space if needed. A value may be an option's label, `"$1.2M"` or `"3/14/2026"`; null clears it |
+| `GET /entries/:id` | `{id, in_space, owner, added_by, added_at, last_touch, values, linked, cards, notes, tasks, known_by}`; works for any visible entity |
+| `PATCH /entries/:id {"owner?", "values?", "linked?"}` | adds the entity to the space if needed. A value may be an option's label, `"$1.2M"` or `"3/14/2026"`; null clears it. `linked` is `{<field id>: {"add?": [ids], "remove?": [ids]}}` |
 | `POST /entries/remove {"ids"}` | takes entries out with everything kept about them, and deletes an entity that only the space knew |
 | `PUT /entries/:id/tie {"strength": 0-3, "context?"}` | how well the caller knows this person |
 | `GET /notes?entity&cursor&limit`, `POST /notes {"type?", "body", "happened_at?", "entries"}`, `PATCH`, `DELETE /notes/:id` | `type`: `note`, `call`, `meeting` or `email`. The newest one that has happened sets the entry's last touch |
 | `GET /tasks?entity&assignee&status`, `POST /tasks {"title", "due_on?", "assignee?", "entries?"}`, `PATCH /tasks/:id {"done?", ...}`, `DELETE /tasks/:id` | assigned to the caller unless `assignee` says otherwise (null = nobody) |
 | `GET /activity?entity&cursor&limit` | who changed what, newest first |
 | `GET /export.csv?kind` or `?pipeline`, `GET /export.json` | one table, or everything in the space |
+
+**Field types.** `GET /` lists the ones a server has as `field_types`; without that list they are the first ten here.
+
+| Type | Stored as | Also read from |
+| --- | --- | --- |
+| `text`, `url`, `date` | string (`date`: `YYYY-MM-DD`) | `"3/14/2026"`, `"acme.com"` |
+| `number`, `currency` | number | `"1.2M"`, `"$1,500"` |
+| `checkbox` | boolean | `"yes"` |
+| `select`, `multi_select` | option id, or a list of them | labels, separated by `;` |
+| `member` | account id | a name nobody else has |
+| `entry` | entity id | in a CSV, a name that exactly one entry of `target_kind` has |
+| `entries` | a list of entity ids, at most 500 | the same, separated by `;` |
+| `percent` | number, 12.5 for 12.5% | `"12.5%"` |
+| `rating` | 1 to 5 | `"4/5"`, `"★★★★"` |
+| `email`, `phone` | string | `"mailto:…"`, `"tel:…"` |
+
+- `target_kind` limits a field that holds entries to one kind. `inverse_name` is what the field is called on their pages: a deal's "Referred by" is "Deals referred" on the person. Without it nothing shows there.
+- `linked` on `GET /entries/:id` is that other side: `{<field id>: [{entity, card}]}`, at most 200 in all, `card` being null unless the field is on cards. It can be changed from there too, for a field on entries. Table `crm_link` has one row per entry held; a trigger on `crm_value` keeps it.
+- A value takes only entries the space can see. It follows a merge, and an entry that is deleted or taken down leaves every value it was in.
 
 **Imports.** The client reads the file and sends rows, at most 500 per request.
 
@@ -519,7 +538,7 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 **In `POST /v0/query`** (§6), so team knowledge and facts combine in one question. `space` is `team` unless given.
 
 - Filters: `{"crm": {"tracked": bool}}`, `{"crm": {"pipeline", "stages?", "not?"}}`, `{"crm": {"owner": id or null}}`, `{"crm": {"touched_since": date, "not?"}}`, `{"crm": {"field", one or more of "in": [..], "gte", "lte", "contains", "empty": bool}}`. "On the pipeline" is true if any card is.
-- Columns: `{"crm": "owner" | "last_touch" | "pipelines" | <field id>}`; the cell's key is `crm:<name>`. A field that holds an entry has it as `entity`. `sort` takes the same, with `order`.
+- Columns: `{"crm": "owner" | "last_touch" | "pipelines" | <field id>}`; the cell's key is `crm:<name>`. A field that holds entries has one item for each, with its `entity`. `sort` takes the same, with `order`.
 - A field or pipeline that the caller cannot see, or that belongs to another space than `space` names, is a 400, "no such field".
 
 ## 22. Importing a CSV into the public graph
