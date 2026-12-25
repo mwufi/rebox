@@ -1,8 +1,13 @@
-# Pushing a tag such as v1.2.0 publishes that version (docs/RELEASING.md). On a pull request that
-# changes how images are made, this only builds them, for both kinds of processor.
+# "Run workflow" on main, or pushing a tag such as v1.2.0, publishes that version (docs/RELEASING.md).
+# On a pull request that changes how images are made, this only builds them, for both kinds of processor.
 name: release
 
 on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish, such as v1.2.0 (or v1.2.0-rc.1 for a trial)
+        required: true
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-*']
   pull_request:
@@ -13,13 +18,29 @@ permissions:
 
 env:
   IMAGE: ghcr.io/${{ github.repository }}
+  TAG: ${{ github.event_name == 'pull_request' && 'pr' || inputs.version || github.ref_name }}
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - name: The version is a new one
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Releases are made from main"; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::Not a version: $TAG"; exit 1; }
+          tags="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')"
+          if grep -qxF "refs/tags/$TAG" <<<"$tags"; then echo "::error::$TAG is already published"; exit 1; fi
+
   checks:
-    if: github.event_name == 'push'
+    needs: version
+    if: github.event_name != 'pull_request'
     uses: ./.github/workflows/ci.yml
 
   images:
+    needs: version
     strategy:
       matrix:
         app: [api, worker]
@@ -29,7 +50,6 @@ jobs:
       contents: read
       packages: write
     env:
-      TAG: ${{ github.event_name == 'push' && github.ref_name || 'pr' }}
       APP: ${{ matrix.app }}
       ARCH: ${{ matrix.arch }}
     steps:
@@ -41,7 +61,7 @@ jobs:
             --label "org.opencontainers.image.licenses=Apache-2.0" \
             -t "$IMAGE-$APP:$TAG-$ARCH" .
       - name: Push
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -50,14 +70,13 @@ jobs:
 
   # Last, so that ./rebox upgrade never sees a version whose images are missing.
   publish:
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request'
     needs: [checks, images]
     runs-on: ubuntu-latest
     permissions:
       contents: write
       packages: write
     env:
-      TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: One image name for both processors
@@ -70,4 +89,4 @@ jobs:
         run: |
           flags=()
           case "$TAG" in *-*) flags+=(--prerelease) ;; esac
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${flags[@]}"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes "${flags[@]}"
