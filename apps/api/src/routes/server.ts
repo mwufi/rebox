@@ -4,7 +4,7 @@ import type { AppEnv, RouteDeps } from '../app.js';
 import { can, localIdPrefix, privateLayers, TEAM_ID_PREFIX } from '../auth.js';
 import { NO_VIEW } from '../db.js';
 import { badRequest, conflict } from '../errors.js';
-import { loadIdentity, proofText, type Identity } from '../identity.js';
+import { identityOf, proofText } from '../identity.js';
 import { waiting } from './edits.js';
 import { hasOwner } from '../signin/accounts.js';
 import { needsTemplate } from '../templates/index.js';
@@ -15,12 +15,7 @@ export const PROOF_PATH = '/v0/server/proof';
 export function serverRoutes(deps: RouteDeps) {
   const { config, db, vocab, settings } = deps;
   const app = new Hono<AppEnv>();
-  let loading: Promise<Identity> | null = null;
-  const identity = () =>
-    (loading ??= loadIdentity(db).catch((err: unknown) => {
-      loading = null;
-      throw err;
-    }));
+  const identity = identityOf(db);
 
   app.get(SERVER_PATH, async (c) => {
     const p = c.get('principal');
