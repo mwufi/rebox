@@ -21,6 +21,8 @@ export interface Session {
   loading: boolean;
   signIn(token: string): void;
   signOut(): void;
+  /** Reads the server card again, after a change to what it says. */
+  refresh(): void;
   /** Saves a server and opens it. One already saved under another address (same id) is re-pointed, sign-in included when it proves the pinned key. */
   open(entry: ServerEntry): void;
   forget(key: string): void;
@@ -36,6 +38,7 @@ const DEFAULT: Session = {
   loading: false,
   signIn: noop,
   signOut: noop,
+  refresh: noop,
   open: noop,
   forget: noop,
 };
@@ -148,7 +151,14 @@ export function ServerProvider({
       },
       signOut() {
         saveServer({ ...server, token: undefined });
-        window.location.reload();
+        const told = state.card?.you.role === 'user' ? client.signOut().catch(() => {}) : Promise.resolve();
+        void Promise.race([told, new Promise((done) => setTimeout(done, 2000))]).then(() => window.location.reload());
+      },
+      refresh() {
+        client.server().then(
+          (card) => setState((s) => ({ ...s, card })),
+          () => {},
+        );
       },
       open(entry) {
         void (async () => {
@@ -170,7 +180,7 @@ export function ServerProvider({
         if (key === serverKey) go('/');
       },
     }),
-    [server, servers, state, serverKey, refused],
+    [client, server, servers, state, serverKey, refused],
   );
 
   return (

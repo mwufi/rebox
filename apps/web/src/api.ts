@@ -310,16 +310,78 @@ export interface ServerCard {
   /** Set by a server at an address it has left: the address it lives at now. */
   moved_to?: string;
   kinds: string[];
+  /** §17 and §18; absent on a server from before roles. */
+  licence?: string | null;
+  contact?: string | null;
+  writes?: 'open' | 'reviewed' | 'closed';
+  joining?: 'invited' | 'anyone';
+  sign_in?: { id: string; name: string }[];
+  /** The graph has no owner yet. */
+  setup?: true;
   you: {
     role: 'anonymous' | 'ingest' | 'admin' | 'worker' | 'user';
     can_read: boolean;
     id?: string;
     name?: string | null;
+    avatar?: string | null;
+    graph_role?: GraphRole;
+    /** Things that wait for a steward. */
+    waiting?: number;
     layers?: string[];
     local_ids?: string;
     /** What this caller may do; absent on a server from before roles. */
-    can?: { suggest?: boolean; publish?: boolean; review?: boolean; vocabulary?: boolean; manage?: boolean };
+    can?: { suggest?: boolean; publish?: boolean; review?: boolean; vocabulary?: boolean; manage?: boolean; team?: boolean; remove?: boolean };
   };
+}
+
+export type GraphRole = 'member' | 'editor' | 'steward' | 'owner';
+
+/** A sign-in that worked. */
+export interface SignedIn {
+  id: string;
+  name: string | null;
+  token: string;
+}
+
+/** What a link to /join offers (§18). */
+export interface InviteOffer {
+  role: GraphRole;
+  invited_by: string | null;
+  for_email: boolean;
+  account: { id: string; name: string | null } | null;
+  expires_at: string;
+}
+
+export interface Account {
+  id: string;
+  name: string | null;
+  avatar: string | null;
+  role: GraphRole;
+  status: 'active' | 'revoked';
+  created_at: string;
+  last_seen_at: string | null;
+  sign_ins: { provider: string; email: string | null }[];
+}
+
+export interface GraphSettings {
+  name: string;
+  description: string | null;
+  licence: string | null;
+  contact: string | null;
+  access: 'public' | 'private';
+  access_locked: boolean;
+  writes: 'open' | 'reviewed' | 'closed';
+  joining: 'invited' | 'anyone';
+  join_domains: { domain: string; role: 'member' | 'editor' }[];
+}
+
+export interface Invite {
+  id: string;
+  role: GraphRole;
+  email: string | null;
+  uses_left: number;
+  used: number;
+  expires_at: string;
 }
 
 /** One claim in a POST /v0/me/claims body (§16). */
@@ -344,7 +406,7 @@ export function createClient(opts: ClientOptions = {}) {
   const base = (opts.base ?? '').replace(/\/$/, '');
   const f = opts.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
 
-  async function call<T>(method: 'GET' | 'POST', path: string, init: { body?: unknown; token?: string; signal?: AbortSignal } = {}): Promise<T> {
+  async function call<T>(method: 'GET' | 'POST' | 'PATCH', path: string, init: { body?: unknown; token?: string; signal?: AbortSignal } = {}): Promise<T> {
     const headers: Record<string, string> = { accept: 'application/json' };
     if (init.body !== undefined) headers['content-type'] = 'application/json';
     const token = init.token || opts.token;
@@ -408,6 +470,26 @@ export function createClient(opts: ClientOptions = {}) {
     writeMine: (layer: string, claims: MyClaim[]) => call<{ written: number; minted: number }>('POST', '/v0/me/claims', { body: { layer, claims } }),
     forgetMine: (layer: string, claims: { subject: string; predicate?: string; object?: string; source_ref?: string }[]) =>
       call<{ deleted: number; entities: number }>('POST', '/v0/me/forget', { body: { layer, claims } }),
+
+    // ── Signing in and accounts (§16 to §18) ──
+    startSignIn: (body: { provider: string; return_to: string; challenge: string; invite?: string; connect?: boolean }) =>
+      call<{ url: string }>('POST', '/v0/auth/start', { body }),
+    finishSignIn: (body: { code: string; verifier: string }) => call<SignedIn | { connected: string }>('POST', '/v0/auth/token', { body }),
+    invite: (code: string, o: Sig = {}) => call<InviteOffer>('POST', '/v0/auth/invite', { body: { code }, ...o }),
+    join: (body: { code: string; name?: string }) => call<SignedIn>('POST', '/v0/auth/join', { body }),
+    setup: (body: { token: string; name: string }) => call<SignedIn>('POST', '/v0/setup', { body }),
+    signOut: (everywhere = false) => call<{ ok: true }>('POST', `/v0/auth/sign-out${everywhere ? '?everywhere=true' : ''}`),
+    me: (o: Sig = {}) => call<Account & { sessions: number }>('GET', '/v0/me', o),
+    renameMe: (name: string) => call<Account & { sessions: number }>('PATCH', '/v0/me', { body: { name } }),
+    settings: (o: Sig = {}) => call<GraphSettings>('GET', '/v0/settings', o),
+    saveSettings: (body: Partial<Omit<GraphSettings, 'access_locked'>>) => call<GraphSettings>('PATCH', '/v0/settings', { body }),
+    accounts: (o: Sig = {}) => call<Account[]>('GET', '/v0/admin/users', o),
+    changeAccount: (id: string, body: { role?: GraphRole; status?: Account['status'] }) =>
+      call<Omit<Account, 'sign_ins'>>('PATCH', `/v0/admin/users/${enc(id)}`, { body }),
+    signInLink: (id: string) => call<{ link: string; expires_at: string }>('POST', `/v0/admin/users/${enc(id)}/sign-in-link`, { body: {} }),
+    invites: (o: Sig = {}) => call<Invite[]>('GET', '/v0/admin/invites', o),
+    createInvite: (body: { role: GraphRole; email?: string; uses?: number }) => call<Invite & { link: string }>('POST', '/v0/admin/invites', { body }),
+    cancelInvite: (id: string) => call<{ ok: true }>('POST', `/v0/admin/invites/${enc(id)}/cancel`, { body: {} }),
 
     // ── Admin (§7) ──
     review: (token: string, status: ReviewItem['status'] = 'open', o: Sig = {}) =>
