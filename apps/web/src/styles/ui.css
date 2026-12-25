@@ -738,6 +738,10 @@ select.field {
   white-space: nowrap;
 }
 
+.page-header .kind-glyph {
+  --k: var(--accent);
+}
+
 .page-count {
   color: var(--ink-3);
 }

@@ -12,9 +12,8 @@ export const ADMIN = 'test-admin-token';
 export const TEST_WORKER = 'test-connector-000001';
 
 /** In-process app on the APP url (rebox_app; RLS applies), plus an owner connection for setup. */
-export function setupApp(opts: { env?: 'dev' | 'prod'; publicDir?: string; config?: Partial<Config> } = {}) {
-  const appUrl = inject('appUrl');
-  const ownerUrl = inject('ownerUrl');
+export function setupApp(opts: { env?: 'dev' | 'prod'; publicDir?: string; config?: Partial<Config>; urls?: { ownerUrl: string; appUrl: string } } = {}) {
+  const { appUrl, ownerUrl } = opts.urls ?? { appUrl: inject('appUrl'), ownerUrl: inject('ownerUrl') };
   const config: Config = {
     databaseUrl: appUrl,
     port: 0,
@@ -78,9 +77,16 @@ export function setupApp(opts: { env?: 'dev' | 'prod'; publicDir?: string; confi
     db,
     owner,
     logs,
+    /** Forget what is cached, after changing the database behind the service's back. */
+    reset: () => {
+      vocab.invalidate();
+      db.invalidatePublicLayers();
+      registered.clear();
+    },
     worker,
     get: (path: string, headers?: Record<string, string>) => req('GET', path, { headers }),
     post: (path: string, body: unknown, headers?: Record<string, string>) => req('POST', path, { body, headers }),
+    del: (path: string, headers?: Record<string, string>) => req('DELETE', path, { headers }),
     patch: (path: string, body: unknown, headers?: Record<string, string>) => req('PATCH', path, { body, headers }),
     /** POST /internal/claims with the ingest token, as TEST_WORKER (registered for the layer) or `opts.worker`. */
     write: async (layer: string, claims: unknown[], opts: { worker?: string; run_id?: number } = {}) => {

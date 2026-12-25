@@ -75,6 +75,16 @@ install() {
   owner="$(call GET /v0/admin/users "$admin" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=JSON.parse(s);console.log((v.users??v).find(u=>u.role==="owner").id)})')"
   has "sign-in-link lets a locked-out owner back in" "$("$home/rebox" sign-in-link "$owner")" "  http://localhost:$port/"
   has "setup-link has nothing more to give" "$("$home/rebox" setup-link)" "already has an owner"
+  same "a new graph asks for a template" true "$(card needs_template)"
+  if "$home/rebox" bots on hn >/dev/null 2>&1; then fail "bots started without a vocabulary"; else ok "bots wait for a template"; fi
+  "$home/rebox" template people --sample
+  has "the template is there" "$(call GET /v0/server "$admin" | json kinds)" '"company"'
+  same "a firm's graph starts closed to strangers" 401 "$(status "http://localhost:$port/v0/entities/rbx:company:sample-quillwork")"
+  same "the sample is there" Quillwork "$(name_of rbx:company:sample-quillwork "$admin")"
+  has "the sample can go" "$("$home/rebox" template --remove-sample)" "Kept because somebody added to them: 0"
+  same "and is gone" "" "$(name_of rbx:company:sample-quillwork "$admin")"
+  call PATCH /v0/settings "$admin" '{"access":"public"}' >/dev/null
+  same "its owner can open it" public "$(card access)"
   user="$(call POST /v0/admin/users "$admin" '{"id":"grace","name":"Grace"}')"
   token="$(printf '%s' "$user" | json token)"
   list="local:list:$(call GET /v0/server "$token" | json you.local_ids)shelf"
@@ -110,10 +120,12 @@ upgrade_and_rollback() {
   same "rollback brings the old version back" e2e-one "$(card version)"
   same "and its data" Shelf "$(name_of "$list" "$token")"
   rm "$home/versions/e2e-two/db/migrations/9999_broken.sql"
+  echo "insert into predicate (id, subject_kinds, cardinality, meta) values ('brand_new', '{person}', 'one', '{}') on conflict do nothing;" >>"$home/versions/e2e-two/db/seed/0001_vocabulary.sql"
   docker image rm -f ghcr.io/mwufi/rebox-api:e2e-two >/dev/null
   "$home/rebox" upgrade e2e-two
   same "a good upgrade switches version" e2e-two "$(card version)"
   same "and keeps the data" Shelf "$(name_of "$list" "$token")"
+  has "an upgrade adds what is new in the graph's template" "$(call GET /v0/predicates "" )" '"brand_new"'
 }
 
 empty_machine() {
@@ -125,10 +137,12 @@ empty_machine() {
   same "accounts and personal lists are there" Shelf "$(name_of "$list" "$token")"
   same "it is still the same server to everyone who connected" "$id" "$(card id)"
   "$home/rebox" set REBOX_HTTP_PORT=$http_port REBOX_HTTPS_PORT=$https_port >/dev/null
-  up="$("$home/rebox" up --domain rebox.test --private-tls)"
+  up="$("$home/rebox" up --domain rebox.test --private-tls --template books --sample)"
   has "up prints the HTTPS address" "$up" "https://rebox.test:$https_port"
   docker cp "$(container https):/data/caddy/pki/authorities/local/root.crt" "$work/ca.crt" >/dev/null
   https() { curl -sS --noproxy '*' --retry 5 --retry-all-errors --cacert "$work/ca.crt" --resolve "rebox.test:$https_port:127.0.0.1" --resolve "rebox.test:$http_port:127.0.0.1" "$@"; }
+  same "a second template leaves the switches alone" public "$(card access)"
+  same "and its sample is there" Frankenstein "$(name_of rbx:book:sample-frankenstein)"
   same "HTTPS serves the same server" "$id" "$(https "https://rebox.test:$https_port/v0/server" | json id)"
   nonce="$(printf 'ab%.0s' {1..16})"
   same "it proves its identity at the new address" "https://rebox.test:$https_port" \

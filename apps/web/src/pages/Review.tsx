@@ -1,5 +1,5 @@
 /** /review: what waits for a steward. For everyone else, the suggestions they made. */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { SignIn } from '../components/SignIn';
 import { useTitle } from '../lib/hooks';
 import { useSession } from '../lib/session';
@@ -39,6 +39,11 @@ function Queues() {
   const [picked, setPicked] = useState<string | null>(null);
   const [n, d, r] = [suggestions.data?.suggestions.length, duplicates.data?.length, removals.data?.length];
   const loaded = [suggestions, duplicates, removals].every((q) => q.data || q.error);
+  // Opens on the first queue that holds something, and stays there once it is cleared.
+  const first = n ? 'suggestions' : d ? 'duplicates' : r ? 'removals' : 'suggestions';
+  useEffect(() => {
+    if (loaded) setPicked((now) => now ?? first);
+  }, [loaded, first]);
   if (!loaded) return <PageHeader title="Review" />;
   const tabs = [
     {
@@ -60,18 +65,11 @@ function Queues() {
       content: <Removals error={removals.error} items={removals.data} canRemove={!!card?.you.can?.remove} onItems={removals.setData} onDecided={refresh} />,
     },
   ];
-  const first = n ? 'suggestions' : d ? 'duplicates' : r ? 'removals' : 'suggestions';
-  const value = picked ?? first;
   return (
     <>
       <PageHeader title="Review" />
       <div className="wrap review">
-        <Tabs
-          label="Review"
-          tabs={tabs}
-          value={value}
-          onChange={setPicked}
-        />
+        <Tabs label="Review" tabs={tabs} value={picked ?? first} onChange={setPicked} />
       </div>
     </>
   );

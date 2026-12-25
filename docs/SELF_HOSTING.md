@@ -10,6 +10,16 @@ curl -fsSL https://raw.githubusercontent.com/mwufi/rebox/main/install.sh | sh -s
 
 This makes a folder called `rebox`, starts the server and prints two things: its address, and a **setup link**. Open the link to become the owner. It works once.
 
+A new graph is empty. Pick what it starts as:
+
+```bash
+./rebox template people --sample   # people, companies, launches: a firm or a startup scene
+./rebox template books --sample    # authors, books, series: readers and fan communities
+./rebox template blank             # topics and links; add your own kinds
+```
+
+`--sample` adds a few entries to look at. `./rebox template --remove-sample` deletes them again, except the ones somebody has added to. You can also choose during the install, with `--template books --sample`.
+
 From a git clone, run `./rebox up --name "Reading room"` in the clone instead. That is also the quickest way to try a branch.
 
 Every password and token is made on your machine during the install and kept in `rebox.env`. Nothing uses a default password.
@@ -33,18 +43,18 @@ The certificate is issued and renewed by itself. For an address that only exists
 ## A graph for a community
 
 ```bash
-./rebox up --name "Gothic novels" --domain novels.example.org
+./rebox up --name "Gothic novels" --domain novels.example.org --template books
 ```
 
-Everyone can read it. Decide who may write in the explorer's settings.
+Everyone can read it, members can suggest changes, and stewards decide. The owner can change both in the explorer's settings.
 
 ## A graph for a firm
 
 ```bash
-./rebox up --name "Acme Ventures" --domain rebox.acme.example --members-only
+./rebox up --name "Acme Ventures" --domain rebox.acme.example --template people --members-only
 ```
 
-Only signed-in people can read it. A few things to settle before the firm relies on it:
+Only signed-in people can read it, and only editors can write. `--members-only` also stops the owner from opening it to everyone by mistake. A few things to settle before the firm relies on it:
 
 - **Where it runs.** Use a machine in the firm's own cloud account. The database is reachable only from inside the server; if the machine is on a private network, the explorer is too.
 - **Who can see the machine can see everything.** Rebox hides personal lists and notes from everyone else, the owner included. A person with access to the machine or to a backup file can still read them.
@@ -67,7 +77,7 @@ Settings live in `rebox.env`. `.env.example` describes each one, including the A
 
 ## Bots
 
-A new graph is empty and nothing writes to it by itself. To fill it from the outside world, name the sources you want:
+A new graph is empty and nothing writes to it by itself. To fill it from the outside world, name the sources you want (they need the `people` template):
 
 ```bash
 ./rebox bots on hn wikidata

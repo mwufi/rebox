@@ -4,6 +4,7 @@ import './styles/base.css';
 import './styles/pages.css';
 import './styles/ui.css';
 import './styles/frame.css';
+import './styles/table.css';
 import './styles/home.css';
 import './styles/settings.css';
 import './styles/edits.css';

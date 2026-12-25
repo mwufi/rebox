@@ -14,3 +14,6 @@ afterEach(() => {
 // jsdom has no layout: scrolling does nothing.
 Element.prototype.scrollIntoView = () => {};
 window.scrollTo = () => {};
+
+// jsdom 26 has no PointerEvent, which checkboxes dispatch.
+window.PointerEvent ??= class extends MouseEvent {} as unknown as typeof PointerEvent;

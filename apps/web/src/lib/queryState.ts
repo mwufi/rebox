@@ -1,7 +1,7 @@
 /**
- * Query builder state <-> URL <-> CONTRACTS §6 query body. Pure; tested in test/queryState.test.ts.
+ * A table's filters <-> URL <-> CONTRACTS §6 query body. Pure; tested in test/queryState.test.ts.
  *
- * URL form (shareable, readable):  /query?find=person&w=name~chen&w=edge~worked_at~out~rbx:company:x~2018-01-01~2021-12-31
+ * URL form (shareable, readable):  /t/person?w=name~chen&w=edge~worked_at~out~rbx:company:x~2018-01-01~2021-12-31
  *   name~<text>
  *   edge~<predicate>~<out|in>~<to id?>~<from date?>~<to date?>
  *   attr~<predicate>~<eq|gte|lte|contains>~<value>
@@ -101,28 +101,6 @@ export function stateToQuery(s: BuilderState, preds: ReadonlyMap<string, Predica
     return { attr: { predicate: r.predicate, [r.op]: numeric ? Number(raw) : raw } };
   });
   return { find: s.find, where, limit };
-}
-
-/** Human summary of a row, used for the page title and result header. */
-export function describeRow(r: Row, nameOf: (id: string) => string = (id) => id): string {
-  if (r.type === 'name') return `name contains “${r.text}”`;
-  if (r.type === 'edge') {
-    const target = r.to ? nameOf(r.to) : 'anything';
-    const span = r.from || r.until ? ` during ${r.from || '…'} – ${r.until || '…'}` : '';
-    return r.dir === 'out' ? `${r.predicate} → ${target}${span}` : `${target} → ${r.predicate} → it${span}`;
-  }
-  const sym = { eq: '=', gte: '≥', lte: '≤', contains: '∋' }[r.op];
-  return `${r.predicate} ${sym} ${r.value}`;
-}
-
-export function newRow(type: Row['type'], preds: Predicate[], find: string): Row {
-  if (type === 'name') return { type, text: '' };
-  if (type === 'edge') {
-    const p = edgePredicatesFor(preds, find)[0];
-    return { type, predicate: p?.p.id ?? '', dir: p?.dir ?? 'out', to: '', from: '', until: '' };
-  }
-  const p = attrPredicatesFor(preds, find)[0];
-  return { type, predicate: p?.id ?? '', op: 'eq', value: '' };
 }
 
 /** Edge predicates usable from `find`: outgoing when find is a subject kind, incoming when it is the object kind. */
