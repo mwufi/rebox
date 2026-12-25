@@ -91,7 +91,7 @@ export async function formerPeople(tx: Tx, s: Space, current: readonly Person[])
 }
 
 const color = z.enum(COLORS);
-const optionInput = z.object({ id: z.string().max(40).optional(), label: label(100), color: color.default('gray') }).strict();
+const optionInput = z.object({ id: z.string().max(40).optional(), label: label(100), color: color.default('slate') }).strict();
 const options = z.array(optionInput).max(500);
 
 function toOptions(input: z.infer<typeof options>): Option[] {
@@ -171,12 +171,12 @@ export async function deleteField(tx: Tx, s: Space, id: string): Promise<void> {
   if (r.count === 0) throw notFound('no such field');
 }
 
-const stageInput = z.object({ id: idParam.optional(), name: label(100), color: color.default('gray'), type: z.enum(['open', 'won', 'lost']).default('open') }).strict();
+const stageInput = z.object({ id: idParam.optional(), name: label(100), color: color.default('slate'), type: z.enum(['open', 'won', 'lost']).default('open') }).strict();
 const stages = z.array(stageInput).min(1).max(50);
 const pipelineInput = z.object({ name: label(100), kind: z.string(), stages: stages.optional() }).strict();
 
 const DEFAULT_STAGES: z.input<typeof stages> = [
-  { name: 'To do', color: 'gray' },
+  { name: 'To do', color: 'slate' },
   { name: 'In progress', color: 'blue' },
   { name: 'Done', color: 'green', type: 'won' },
 ];

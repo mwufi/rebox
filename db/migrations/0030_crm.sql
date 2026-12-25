@@ -1,4 +1,4 @@
--- The CRM layer (CONTRACTS §18): a private working space on top of the graph.
+-- The CRM layer (CONTRACTS §19): a private working space on top of the graph.
 --
 -- A space is one layer: `firm/crm` (Team) or `user/<id>/crm` (Only me). Real facts (names, domains,
 -- links between people and companies) are claims in that layer. Everything else lives in the crm_*
@@ -71,7 +71,7 @@ create table crm_stage (
   layer_id    text not null references layer on delete cascade,
   pipeline_id text not null references crm_pipeline on delete cascade,
   name        text not null,
-  color       text not null default 'gray',
+  color       text not null default 'slate',
   type        text not null default 'open' check (type in ('open', 'won', 'lost')),
   position    int not null
 );

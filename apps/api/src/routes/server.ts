@@ -5,6 +5,7 @@ import { can, localIdPrefix, privateLayers, TEAM_ID_PREFIX } from '../auth.js';
 import { NO_VIEW } from '../db.js';
 import { badRequest, conflict } from '../errors.js';
 import { loadIdentity, proofText, type Identity } from '../identity.js';
+import { hasOwner } from '../signin/accounts.js';
 
 export const SERVER_PATH = '/v0/server';
 export const PROOF_PATH = '/v0/server/proof';
@@ -46,6 +47,9 @@ export function serverRoutes(deps: RouteDeps) {
       contact: s.contact,
       access: s.access,
       writes: s.writes,
+      joining: s.joining,
+      sign_in: config.providers.map(({ id, name }) => ({ id, name })),
+      ...(config.setupToken && !(await db.withView(NO_VIEW, hasOwner)) ? { setup: true } : {}),
       ...(config.movedTo ? { moved_to: config.movedTo } : {}),
       kinds: canRead ? [...kinds].filter((k) => k !== '*').sort() : [],
       you,

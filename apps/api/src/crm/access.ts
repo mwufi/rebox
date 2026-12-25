@@ -1,4 +1,4 @@
-/** Who may use which CRM space (CONTRACTS §18). A space is one layer: Team, or the caller's own. */
+/** Who may use which CRM space (CONTRACTS §19). A space is one layer: Team, or the caller's own. */
 import { can, forbidden, localIdPrefix, readView, requireCan, requireRole, TEAM_ID_PREFIX, type Principal } from '../auth.js';
 import type { Db, View } from '../db.js';
 import { notFound } from '../errors.js';

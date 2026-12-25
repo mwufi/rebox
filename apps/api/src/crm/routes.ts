@@ -1,5 +1,5 @@
 /**
- * The CRM (CONTRACTS §18): `/v0/crm/team/…` for the Team space, `/v0/crm/me/…` for the caller's own.
+ * The CRM (CONTRACTS §19): `/v0/crm/team/…` for the Team space, `/v0/crm/me/…` for the caller's own.
  * Every route opens the space first, which is the access check; row-level security backs it up.
  */
 import { Hono, type Context } from 'hono';

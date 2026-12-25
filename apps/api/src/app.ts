@@ -15,9 +15,11 @@ import { ApiError, notFound } from './errors.js';
 import { accountRoutes } from './routes/accounts.js';
 import { adminRoutes } from './routes/admin.js';
 import { internalRoutes } from './routes/internal.js';
+import { inviteRoutes } from './routes/invites.js';
 import { readRoutes } from './routes/read.js';
 import { PROOF_PATH, SERVER_PATH, serverRoutes } from './routes/server.js';
 import { settingsRoutes } from './routes/settings.js';
+import { signInRoutes } from './routes/signin.js';
 import { timelineRoutes } from './routes/timeline.js';
 import { vocabularyRoutes } from './routes/vocabulary.js';
 import { wikiRoutes } from './routes/wiki.js';
@@ -47,6 +49,8 @@ export interface RouteDeps extends Deps {
 export type AppEnv = { Variables: RequestIdVariables & { principal: Principal } };
 
 const API_PREFIXES = ['/v0', '/internal', '/health'];
+/** What a private graph still answers without a token: its card, and the way in. */
+const isOpenPath = (path: string) => ['/health', SERVER_PATH, PROOF_PATH, '/v0/setup'].includes(path) || path.startsWith('/v0/auth/');
 const isApiPath = (path: string) => API_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
 
 export function createApp(given: Deps) {
@@ -70,6 +74,7 @@ export function createApp(given: Deps) {
   });
   // CORS * for /v0/* (CONTRACTS §15).
   app.use('/v0/*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], maxAge: 600 }));
+  app.use('/auth/*', bodyLimit({ maxSize: 16 * 1024 }));
   app.use('/internal/*', bodyLimit({ maxSize: 16 * 1024 * 1024 }));
   app.use('/v0/*', bodyLimit({ maxSize: 256 * 1024 }));
   app.use('*', async (c, next) => {
@@ -80,8 +85,7 @@ export function createApp(given: Deps) {
         deps.db,
       );
       c.set('principal', principal);
-      const open = c.req.path === '/health' || c.req.path === SERVER_PATH || c.req.path === PROOF_PATH;
-      if (principal.role === 'anonymous' && !open && (await deps.settings.get()).access === 'private') throw unauthorized();
+      if (principal.role === 'anonymous' && !isOpenPath(c.req.path) && (await deps.settings.get()).access === 'private') throw unauthorized();
     }
     await next();
   });
@@ -92,6 +96,8 @@ export function createApp(given: Deps) {
   });
   app.route('/', serverRoutes(deps));
   app.route('/', settingsRoutes(deps));
+  app.route('/', signInRoutes({ ...deps, log }));
+  app.route('/', inviteRoutes(deps));
   app.route('/', readRoutes(deps));
   app.route('/', timelineRoutes(deps));
   app.route('/', wikiRoutes({ ...deps, log }));

@@ -27,6 +27,8 @@ export interface ListItem {
   note?: string;
   /** For a thing on another server: the `source_ref` its claim was written with. */
   ref?: string;
+  /** Copied from a private server before that was refused: its name sits where that server's owner cannot see or remove it. */
+  leaked?: boolean;
 }
 
 export interface MyList {
@@ -94,7 +96,8 @@ export async function readLists(shelf: Shelf, homeOrigin: string, servers: Serve
         const at = typeof v?.server === 'string' ? parseServerUrl(v.server, homeOrigin) : null;
         const server = serverOfItem({ serverId: typeof v?.server_id === 'string' ? v.server_id : undefined, key: at?.key }, servers);
         if (!server || typeof v?.id !== 'string') return [];
-        return [{ server, id: v.id, kind: typeof v.kind === 'string' ? v.kind : 'other', name: typeof v.name === 'string' ? v.name : null, ref: f.source_ref }];
+        const leaked = servers.find((s) => s.key === server)?.access === 'private';
+        return [{ server, id: v.id, kind: typeof v.kind === 'string' ? v.kind : 'other', name: typeof v.name === 'string' ? v.name : null, ref: f.source_ref, ...(leaked ? { leaked } : {}) }];
       });
       return { shelf, id: r.id, name: r.name ?? 'Untitled list', items: [...local, ...remote] };
     }),
@@ -122,21 +125,51 @@ export function deleteList(list: MyList) {
 
 const remoteRef = (origin: string, id: string) => `${origin}|${id}`;
 
+/** What a visitor with no sign-in sees of a thing; null when they cannot read it. */
+export interface PublicView {
+  kind: string;
+  name: string | null;
+}
+
+const views = new Map<string, Promise<PublicView | null>>();
+export const clearPublicViews = () => views.clear();
+
+/**
+ * Only what anyone can read may be copied into a list kept on another server, so the copy is
+ * taken from an unsigned request. A private server, or a private entry on a public one, gives null.
+ */
+export function publicView(t: Pick<Target, 'server' | 'id'>, servers: ServerEntry[], homeOrigin: string): Promise<PublicView | null> {
+  if (servers.find((s) => s.key === t.server)?.access === 'private') return Promise.resolve(null);
+  const origin = originOf(t.server, servers, homeOrigin);
+  const key = remoteRef(origin, t.id);
+  let view = views.get(key);
+  if (!view) {
+    view = createClient({ base: origin })
+      .entity(t.id)
+      .then((v) => ('redirect' in v ? v.entity : v))
+      .then((e) => ({ kind: e.kind, name: e.name }))
+      .catch(() => null);
+    views.set(key, view);
+  }
+  return view;
+}
+
 /** A thing on another server is filed under that server's permanent id, so it is the same item after the server moves. */
 const refFor = (t: Pick<Target, 'server' | 'id'>, servers: ServerEntry[], homeOrigin: string) =>
   remoteRef(servers.find((s) => s.key === t.server)?.id ?? originOf(t.server, servers, homeOrigin), t.id);
 
-export function addItem(list: MyList, t: Target, servers: ServerEntry[], homeOrigin: string) {
+export async function addItem(list: MyList, t: Target, servers: ServerEntry[], homeOrigin: string) {
+  if (t.server === list.shelf.server.key)
+    return list.shelf.client.writeMine(list.shelf.layer, [{ subject: { id: list.id }, predicate: 'includes', object: { id: t.id }, value: null, source_ref: list.id }]);
+  const seen = await publicView(t, servers, homeOrigin);
+  if (!seen) throw new Error('This is private to the graph it is on, so it can only be saved to a list kept there.');
   const serverId = servers.find((s) => s.key === t.server)?.id;
-  const claim: MyClaim =
-    t.server === list.shelf.server.key
-      ? { subject: { id: list.id }, predicate: 'includes', object: { id: t.id }, value: null, source_ref: list.id }
-      : {
-          subject: { id: list.id },
-          predicate: 'includes_remote',
-          value: { server: originOf(t.server, servers, homeOrigin), ...(serverId ? { server_id: serverId } : {}), id: t.id, kind: t.kind, name: t.name },
-          source_ref: refFor(t, servers, homeOrigin),
-        };
+  const claim: MyClaim = {
+    subject: { id: list.id },
+    predicate: 'includes_remote',
+    value: { server: originOf(t.server, servers, homeOrigin), ...(serverId ? { server_id: serverId } : {}), id: t.id, kind: seen.kind, name: seen.name },
+    source_ref: refFor(t, servers, homeOrigin),
+  };
   return list.shelf.client.writeMine(list.shelf.layer, [claim]);
 }
 

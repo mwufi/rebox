@@ -15,7 +15,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 400,
   },
   server: {
-    proxy: { '/v0': api, '/internal': api, '/health': api },
+    proxy: { '/v0': api, '/internal': api, '/auth': api, '/health': api },
   },
   test: {
     environment: 'jsdom',

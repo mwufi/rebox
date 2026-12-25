@@ -1,5 +1,5 @@
 /**
- * CSV import (CONTRACTS §18). The browser reads the file and sends rows in batches, so a large file
+ * CSV import (CONTRACTS §19). The browser reads the file and sends rows in batches, so a large file
  * needs no large request, shows real progress and can stop half way.
  *
  *   preview          what each row would do; writes nothing
@@ -510,7 +510,7 @@ async function importValues(
   const fields = new Map((await loadFields(tx, s)).map((f) => [f.id, f]));
   const grown = new Set<Field>();
   const addOption = (f: Field, text: string) => {
-    const option = { id: newId(), label: text.slice(0, 100), color: 'gray' };
+    const option = { id: newId(), label: text.slice(0, 100), color: 'slate' };
     f.options.push(option);
     grown.add(f);
     return option.id;

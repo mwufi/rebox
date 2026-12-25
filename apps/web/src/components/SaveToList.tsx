@@ -1,7 +1,7 @@
 /** "Save" on an entity page: tick the lists it belongs in, or start a new one. */
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { addItem, createList, holds, removeItem, useLists, type MyList, type Shelf, type Target } from '../lib/lists';
+import { addItem, createList, holds, publicView, removeItem, useLists, type MyList, type Shelf, type Target } from '../lib/lists';
 import { useSession } from '../lib/session';
 import { Icon } from './bits';
 
@@ -58,6 +58,17 @@ export function SaveToList({ entity, saved: hint = false }: { entity: Omit<Targe
   const { shelves, lists, loading, error: loadError, setLists } = useLists(open);
   const target: Target = { ...entity, server: server.key };
   const saved = loading ? hint : lists.some((l) => holds(l, target));
+  const [shut, setShut] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    void publicView({ server: server.key, id: entity.id }, servers, window.location.origin).then((seen) => live && setShut(seen === null));
+    return () => {
+      live = false;
+    };
+  }, [open, server.key, entity.id, servers]);
+  const elsewhere = (shelf: Shelf) => shelf.server.key !== server.key;
+  const blocked = (l: MyList) => shut && elsewhere(l.shelf) && !holds(l, target);
 
   useEffect(() => {
     if (!open) return;
@@ -121,14 +132,17 @@ export function SaveToList({ entity, saved: hint = false }: { entity: Omit<Targe
                 {lists.map((l) => (
                   <li key={`${l.shelf.server.key}|${l.id}`}>
                     <label>
-                      <input type="checkbox" checked={holds(l, target)} onChange={() => toggle(l)} />
+                      <input type="checkbox" checked={holds(l, target)} disabled={blocked(l)} onChange={() => toggle(l)} />
                       <span className="save-name">{l.name}</span>
                       {shelves.length > 1 && <span className="server-host">{l.shelf.name}</span>}
                     </label>
                   </li>
                 ))}
               </ul>
-              <NewList shelves={shelves} onCreate={create} cta="Create and save" />
+              {shut && shelves.some(elsewhere) && (
+                <p className="save-note">This is private to {server.name ?? 'this graph'}, so it can only be saved to a list kept there. Nothing private is copied to another graph.</p>
+              )}
+              <NewList shelves={shut ? shelves.filter((s) => !elsewhere(s)) : shelves} onCreate={create} cta="Create and save" />
               {error && (
                 <p className="server-error" role="alert">
                   {error}

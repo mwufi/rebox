@@ -1,6 +1,6 @@
 /** Starting points for a space. Each is plain input for createField and createPipeline. */
 const opts = (...labels: string[]) => {
-  const colors = ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'purple', 'pink', 'gray'];
+  const colors = ['blue', 'teal', 'green', 'amber', 'orange', 'red', 'violet', 'pink', 'slate'];
   return labels.map((label, i) => ({ label, color: colors[i % colors.length]! }));
 };
 const stage = (name: string, color: string, type: 'open' | 'won' | 'lost' = 'open') => ({ name, color, type });
@@ -38,11 +38,11 @@ export const TEMPLATES: readonly Template[] = [
         name: 'Deals',
         kind: 'company',
         stages: [
-          stage('Sourced', 'gray'),
+          stage('Sourced', 'slate'),
           stage('First meeting', 'blue'),
-          stage('Diligence', 'purple'),
+          stage('Diligence', 'violet'),
           stage('Partner meeting', 'orange'),
-          stage('Term sheet', 'yellow'),
+          stage('Term sheet', 'amber'),
           stage('Invested', 'green', 'won'),
           stage('Passed', 'red', 'lost'),
         ],
@@ -68,9 +68,9 @@ export const TEMPLATES: readonly Template[] = [
         name: 'Raise',
         kind: 'person',
         stages: [
-          stage('To contact', 'gray'),
+          stage('To contact', 'slate'),
           stage('Intro asked', 'blue'),
-          stage('Meeting', 'purple'),
+          stage('Meeting', 'violet'),
           stage('Partner meeting', 'orange'),
           stage('Committed', 'green', 'won'),
           stage('Declined', 'red', 'lost'),
@@ -93,10 +93,10 @@ export const TEMPLATES: readonly Template[] = [
         name: 'Candidates',
         kind: 'person',
         stages: [
-          stage('Sourced', 'gray'),
+          stage('Sourced', 'slate'),
           stage('Contacted', 'blue'),
-          stage('Interview', 'purple'),
-          stage('Offer', 'yellow'),
+          stage('Interview', 'violet'),
+          stage('Offer', 'amber'),
           stage('Hired', 'green', 'won'),
           stage('Not now', 'red', 'lost'),
         ],

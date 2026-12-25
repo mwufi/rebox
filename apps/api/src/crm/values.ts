@@ -5,7 +5,7 @@ import type { Space } from './access.js';
 
 export const FIELD_TYPES = ['text', 'number', 'currency', 'date', 'checkbox', 'select', 'multi_select', 'member', 'entry', 'url'] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
-export const COLORS = ['gray', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'] as const;
+export const COLORS = ['slate', 'red', 'orange', 'amber', 'green', 'teal', 'blue', 'violet', 'pink'] as const;
 
 export interface Option {
   id: string;
