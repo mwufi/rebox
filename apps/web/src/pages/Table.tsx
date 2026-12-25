@@ -1,5 +1,5 @@
 /** Every entry of one kind, as a table or a gallery. All of its state is in the address, so a link reopens it. */
-import { Columns3, Download, Ellipsis, LayoutGrid, Link2, Pencil, Plus, Rows3, Save, Trash2 } from 'lucide-react';
+import { Columns3, Download, Ellipsis, LayoutGrid, Link2, Lock, Pencil, Plus, Rows3, Save, Trash2, Users } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Filters, canFilter } from '../components/Filters';
@@ -15,7 +15,7 @@ import { MAX_FIELDS, defaultKeys, defaultSort, fieldsFor, tableQuery, toColumn, 
 import { decodeRow, encodeRow, type Row } from '../lib/queryState';
 import { useSession } from '../lib/session';
 import { usePhone } from '../lib/useMedia';
-import { deleteView, newViewId, saveView, useViews, viewHref, type View } from '../lib/views';
+import { findView, useViews, viewHref } from '../lib/views';
 import { Button, DataTable, Dialog, EmptyState, IconButton, Input, Menu, PageHeader, Popover, cellPhrase, cellText, toast, type DataRow, type MenuItem, type TableSort } from '../ui';
 
 const COUNT_CAP = 10_000;
@@ -121,21 +121,29 @@ function KindTable({ kind }: { kind: string }) {
   const gallery = params.get('as') === 'gallery';
 
   // ── Views ──
-  const views = useViews(server.key);
+  const { views, loading: viewsLoading, save, remove, share } = useViews();
   const viewId = params.get('view');
-  const view = views.find((v) => v.id === viewId && v.kind === kind);
+  const found = findView(views, viewId);
+  const view = found?.kind === kind ? found : undefined;
   const current = useMemo(() => {
     const p = new URLSearchParams(params);
     p.delete('view');
     return p.toString();
   }, [params]);
-  const changed = view ? view.params !== current : current !== '';
-  const keep = (name: string, id: string) => {
-    const next: View = { id, server: server.key, kind, name, params: naming === 'rename' && view ? view.params : current };
-    saveView(next);
-    setNaming(null);
-    if (id !== viewId) navigate(viewHref(next), { replace: true });
+  const changed = view ? view.params !== current : current !== '' && !(viewId && viewsLoading);
+  const attempt = async (what: () => Promise<void>) => {
+    try {
+      await what();
+    } catch (err) {
+      toast(`That did not save. ${(err as Error).message}`, { tone: 'error' });
+    }
   };
+  const keep = (name: string) =>
+    attempt(async () => {
+      const next = await save(naming === 'new' || !view ? { kind, name, params: current } : { ...view, name, params: naming === 'rename' ? view.params : current });
+      setNaming(null);
+      if (next.id !== viewId) navigate(viewHref(next), { replace: true });
+    });
 
   const title = view?.name ?? titled(kindLabel(kind));
   useTitle(title);
@@ -172,16 +180,31 @@ function KindTable({ kind }: { kind: string }) {
     ...(view
       ? ([
           'separator',
+          ...(share
+            ? [
+                {
+                  label: view.shared ? 'Keep to myself' : 'Share with the team',
+                  icon: view.shared ? <Lock size={15} /> : <Users size={15} />,
+                  onSelect: () =>
+                    void attempt(async () => {
+                      const next = await share(view, !view.shared);
+                      navigate(viewHref(next), { replace: true });
+                      toast(next.shared ? `The team has ${view.name}` : `Only you have ${view.name}`);
+                    }),
+                },
+              ]
+            : []),
           { label: 'Rename view', icon: <Pencil size={15} />, onSelect: () => setNaming('rename') },
           {
             label: 'Delete view',
             icon: <Trash2 size={15} />,
             danger: true,
-            onSelect: () => {
-              deleteView(view.id);
-              navigate(`/t/${kind}`, { replace: true });
-              toast(`Deleted ${view.name}`, { action: { label: 'Undo', onClick: () => saveView(view) } });
-            },
+            onSelect: () =>
+              void attempt(async () => {
+                await remove(view);
+                navigate(`/t/${kind}`, { replace: true });
+                toast(`Deleted ${view.name}`, { action: { label: 'Undo', onClick: () => void attempt(async () => void (await save(view))) } });
+              }),
           },
         ] satisfies MenuItem[])
       : []),
@@ -201,7 +224,7 @@ function KindTable({ kind }: { kind: string }) {
         actions={
           <>
             {changed && (
-              <Button variant={view ? 'default' : 'ghost'} size="sm" icon={<Save size={15} />} onClick={() => (view ? keep(view.name, view.id) : setNaming('new'))}>
+              <Button variant={view ? 'default' : 'ghost'} size="sm" icon={<Save size={15} />} onClick={() => (view ? void keep(view.name) : setNaming('new'))}>
                 {phone ? 'Save' : view ? 'Save changes' : 'Save view'}
               </Button>
             )}
@@ -303,7 +326,7 @@ function KindTable({ kind }: { kind: string }) {
           }
         />
       )}
-      <NameDialog key={naming} mode={naming} initial={naming === 'rename' ? (view?.name ?? '') : ''} onClose={() => setNaming(null)} onSave={(name) => keep(name, naming === 'rename' && view ? view.id : newViewId())} />
+      <NameDialog key={naming} mode={naming} initial={naming === 'rename' ? (view?.name ?? '') : ''} onClose={() => setNaming(null)} onSave={(name) => void keep(name)} />
     </div>
   );
 }

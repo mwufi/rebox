@@ -23,6 +23,12 @@ export function primeCache(key: string, value: unknown) {
 
 const onScreen = new Set<() => void>();
 
+/** Gives what is on the page a new answer without asking for it. */
+export function updateCache(key: string, value: unknown) {
+  primeCache(key, value);
+  for (const again of [...onScreen]) again();
+}
+
 /** Forgets every answer, and asks again for what is on the page. */
 export function clearCache() {
   cache.clear();
@@ -59,7 +65,11 @@ export function useAsync<T>(key: string | null, fn: (signal: AbortSignal) => Pro
   useEffect(() => {
     if (key === null) return;
     const hit = useCache ? cache.get(key) : undefined;
-    if (hit && Date.now() - hit.at < TTL) return;
+    if (hit && Date.now() - hit.at < TTL) {
+      const data = hit.value as T;
+      setState((s) => (s.key === key && s.data === data ? s : { key, data, error: undefined, loading: false }));
+      return;
+    }
     const ctl = new AbortController();
     fnRef
       .current(ctl.signal)

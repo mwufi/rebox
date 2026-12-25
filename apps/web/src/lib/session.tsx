@@ -2,7 +2,7 @@ import { Fragment, createContext, useContext, useEffect, useMemo, useState, type
 import { ApiError, createClient, type Client, type ServerCard } from '../api';
 import { syncGraphs, unfollow } from './follow';
 import { ApiContext } from './hooks';
-import { kindLooks, lookOf, type Look } from './kinds';
+import { OWN_KINDS, kindLooks, lookOf, type Look } from './kinds';
 import { HOME, entryFor, moveServer, readServers, removeServer, saveServer, serverHref, successorOf, type ServerEntry } from './servers';
 import { checkServer, followMove, noteMove, proveServer, type Trust } from './trust';
 
@@ -46,13 +46,13 @@ const DEFAULT: Session = {
 const SessionContext = createContext<Session>(DEFAULT);
 export const useSession = () => useContext(SessionContext);
 
-/** Kinds worth offering in pickers: the server's own without the built-in `list` and `graph`, in the fallback's order first. */
+/** Kinds worth offering in pickers: the server's own without the built-in ones people keep for themselves, in the fallback's order first. */
 export function useKinds(fallback: readonly string[]): string[] {
   const { card } = useSession();
   return useMemo(() => {
     if (!card) return [...fallback];
     const rank = (k: string) => (fallback.indexOf(k) + 1 || fallback.length + 1);
-    return card.kinds.filter((k) => k !== 'list' && k !== 'graph').sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+    return card.kinds.filter((k) => !OWN_KINDS.has(k)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
   }, [card, fallback]);
 }
 

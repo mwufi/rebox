@@ -138,6 +138,13 @@ export interface Wiki {
   public?: boolean;
 }
 
+/** What GET answers for an entry without an article. */
+export interface NoWiki {
+  content_md: null;
+  can_generate: boolean;
+  public: boolean;
+}
+
 export interface EntityView {
   id: string;
   kind: Kind;
@@ -349,6 +356,8 @@ export interface ServerCard {
     waiting?: number;
     layers?: string[];
     local_ids?: string;
+    /** The same for ids this person mints in the Team space. */
+    team_ids?: string;
     /** What this caller may do; absent on a server from before roles. */
     can?: { suggest?: boolean; publish?: boolean; review?: boolean; vocabulary?: boolean; manage?: boolean; team?: boolean; remove?: boolean };
   };
@@ -574,7 +583,7 @@ export function createClient(opts: ClientOptions = {}) {
       ),
     timeline: (id: string, p: { limit?: number; cursor?: string | null } & Sig = {}) =>
       call<Timeline>('GET', `/v0/entities/${enc(id)}/timeline${qs({ limit: p.limit, cursor: p.cursor })}`, p),
-    wiki: (id: string, o: Sig = {}) => call<Wiki>('GET', `/v0/entities/${enc(id)}/wiki`, o),
+    wiki: (id: string, o: Sig = {}) => call<Wiki | NoWiki>('GET', `/v0/entities/${enc(id)}/wiki?missing=null`, o),
     generateWiki: (id: string, p: { force?: boolean } = {}) =>
       call<Wiki>('POST', `/v0/entities/${enc(id)}/wiki${qs({ force: p.force ? 'true' : undefined })}`, { body: {} }),
     query: (q: Query, o: Sig = {}) => call<QueryResult>('POST', '/v0/query', { body: q, ...o }),

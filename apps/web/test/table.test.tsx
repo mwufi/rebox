@@ -5,7 +5,7 @@ import { createClient, type Query } from '../src/api';
 import { toCsv } from '../src/lib/csv';
 import { ApiContext, clearCache } from '../src/lib/hooks';
 import { clearTableCache, defaultKeys, defaultSort, fieldsFor } from '../src/lib/kindTable';
-import { readViews } from '../src/lib/views';
+import { readKept } from '../src/lib/views';
 import { QueryRedirect, TablePage, forgetPicked } from '../src/pages/Table';
 import { DataTable, Toaster, type DataColumn, type DataRow } from '../src/ui';
 import { PREDICATES, mockFetch, ref } from './fixtures';
@@ -97,7 +97,7 @@ describe('a kind as a table', () => {
     fireEvent.change(name, { target: { value: 'Winter batch' } });
     fireEvent.submit(name);
     expect(await screen.findByRole('heading', { name: /Winter batch/ })).toBeTruthy();
-    const [view] = readViews();
+    const [view] = readKept();
     expect(view).toMatchObject({ kind: 'company', name: 'Winter batch' });
     expect(decodeURIComponent(view!.params)).toBe('w=attr~yc_batch~eq~W24');
     expect(url()).toContain(`view=${view!.id}`);
