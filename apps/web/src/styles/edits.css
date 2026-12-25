@@ -259,3 +259,31 @@ a.note {
     grid-template-columns: 88px minmax(0, 1fr);
   }
 }
+
+.edit-pop {
+  padding: 16px;
+}
+
+.source-edit {
+  justify-self: start;
+}
+
+.entry-history {
+  padding-top: 24px;
+}
+
+.row-edit {
+  margin: 0 -2px;
+  opacity: 0;
+}
+
+:is(.links > li, .fact-list dd, .entry-title p):is(:hover, :focus-within) .row-edit,
+.row-edit[aria-expanded='true'] {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .row-edit {
+    display: none;
+  }
+}

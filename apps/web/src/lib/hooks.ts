@@ -21,8 +21,12 @@ export function primeCache(key: string, value: unknown) {
   cache.set(key, { at: Date.now(), value });
 }
 
-export function clearCache(prefix = '') {
-  for (const k of [...cache.keys()]) if (k.startsWith(prefix)) cache.delete(k);
+const onScreen = new Set<() => void>();
+
+/** Forgets every answer, and asks again for what is on the page. */
+export function clearCache() {
+  cache.clear();
+  for (const again of [...onScreen]) again();
 }
 
 /** Runs `fn` when `key` changes (null = idle); aborts stale requests; serves cached data first. */
@@ -35,6 +39,7 @@ export function useAsync<T>(key: string | null, fn: (signal: AbortSignal) => Pro
     error: undefined,
     loading: key !== null && !cached,
   }));
+  const [turn, setTurn] = useState(0);
   const fnRef = useRef(fn);
   fnRef.current = fn;
 
@@ -43,6 +48,13 @@ export function useAsync<T>(key: string | null, fn: (signal: AbortSignal) => Pro
     const next = { key, data: cached?.value, error: undefined, loading: key !== null && !cached };
     setState(next);
   }
+
+  useEffect(() => {
+    if (!useCache) return;
+    const again = () => setTurn((n) => n + 1);
+    onScreen.add(again);
+    return () => void onScreen.delete(again);
+  }, [useCache]);
 
   useEffect(() => {
     if (key === null) return;
@@ -61,7 +73,7 @@ export function useAsync<T>(key: string | null, fn: (signal: AbortSignal) => Pro
         setState((s) => ({ key, data: s.key === key ? s.data : undefined, error: error as Error, loading: false }));
       });
     return () => ctl.abort();
-  }, [key, useCache]);
+  }, [key, useCache, turn]);
 
   return state.key === key ? state : { data: cached?.value, error: undefined, loading: key !== null && !cached };
 }

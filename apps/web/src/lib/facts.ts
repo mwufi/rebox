@@ -229,7 +229,9 @@ export function linkSections(g: Pick<GroupedFacts, 'incoming' | 'outgoing'>, pre
     const list = [...ties.values()].sort((a, b) => b.facts.length - a.facts.length);
     sections.push({ size: list.length, section: { tied: { kind, label: label.charAt(0).toUpperCase() + label.slice(1), ties: list } } });
   }
-  return sections.sort((a, b) => a.size - b.size).map((x) => x.section);
+  // Your own lists come after what the graph says.
+  const own = (s: Section) => Number('group' in s && s.group.predicate === 'includes');
+  return sections.sort((a, b) => own(a.section) - own(b.section) || a.size - b.size).map((x) => x.section);
 }
 
 /** How a tied entry relates, in a few words: titles as written, then roles they do not already say. */

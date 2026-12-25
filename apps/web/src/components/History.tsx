@@ -1,7 +1,7 @@
 /** Everything that happened to one entry, newest first (CONTRACTS §19), with a way to take a change back. */
 import { useCallback, useEffect, useState } from 'react';
 import type { EditEvent, HistoryEvent } from '../api';
-import { relativeTime } from '../lib/format';
+import { relativeTime, sourceName } from '../lib/format';
 import { clearCache, useApi } from '../lib/hooks';
 import { useSession } from '../lib/session';
 import { sentence } from '../lib/signin';
@@ -75,7 +75,7 @@ export function History({ id, onChange }: { id: string; onChange?: () => void })
               <span>
                 {e.type === 'bot' ? (
                   <>
-                    <b>{e.source}</b> found {e.facts === 1 ? 'a fact' : `${e.facts} facts`}
+                    <b>{sourceName(e.source)}</b> found {e.facts === 1 ? 'a fact' : `${e.facts} facts`}
                   </>
                 ) : e.type === 'edit' ? (
                   <>

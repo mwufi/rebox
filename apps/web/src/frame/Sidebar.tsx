@@ -74,7 +74,8 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
             {can?.review && (
               <NavLink to="/review" className="side-item">
                 <Inbox size={16} aria-hidden />
-                Review
+                <span className="side-label">Review</span>
+                <span className="side-hint">{count(card?.you.waiting || undefined)}</span>
               </NavLink>
             )}
           </div>

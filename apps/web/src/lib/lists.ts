@@ -3,7 +3,7 @@
  * to, and can hold things from that server (`includes` edges) and from any other (`includes_remote`).
  */
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, createClient, type Client, type MyClaim, type ServerCard } from '../api';
+import { ApiError, createClient, type Client, type Fact, type MyClaim, type ServerCard } from '../api';
 import { useApi } from './hooks';
 import { HOME, parseServerUrl, readServers, serverOfItem, type ServerEntry } from './servers';
 import { useSession } from './session';
@@ -93,14 +93,25 @@ export async function openAll(servers: ServerEntry[], current: { key: string; cl
 /** A server that no longer proves its key is not sent the token. */
 export const openShelves = async (servers: ServerEntry[], current: { key: string; client: Client; card?: ServerCard }) => (await openAll(servers, current)).shelves;
 
+async function allIncluded(client: Client, id: string): Promise<Fact[]> {
+  const all: Fact[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: { edges: Fact[]; next: string | null } = await client.edges(id, { predicate: 'includes', dir: 'out', limit: 200, cursor });
+    all.push(...page.edges);
+    cursor = page.next;
+  } while (cursor);
+  return all;
+}
+
 export async function readLists(shelf: Shelf, homeOrigin: string, servers: ServerEntry[] = readServers()): Promise<MyList[]> {
   const found = await shelf.client.query({ find: 'list', where: [], limit: 100 });
   const own = found.results.filter((r) => r.id.startsWith(shelf.idPrefix));
   return Promise.all(
     own.map(async (r) => {
-      const [view, edges] = await Promise.all([shelf.client.entity(r.id), shelf.client.edges(r.id, { predicate: 'includes', dir: 'out', limit: 200 })]);
+      const [view, edges] = await Promise.all([shelf.client.entity(r.id), allIncluded(shelf.client, r.id)]);
       const facts = 'redirect' in view ? view.entity.facts : view.facts;
-      const local: ListItem[] = edges.edges.flatMap((f) =>
+      const local: ListItem[] = edges.flatMap((f) =>
         f.object ? [{ server: shelf.server.key, id: f.object.id, kind: f.object.kind, name: f.object.name, note: noteOf(f.value) }] : [],
       );
       const remote: ListItem[] = facts.flatMap((f) => {
@@ -184,6 +195,15 @@ export async function addItem(list: MyList, t: Target, servers: ServerEntry[], h
     source_ref: refFor(t, servers, homeOrigin),
   };
   return list.shelf.client.writeMine(list.shelf.layer, [claim]);
+}
+
+/** Adds many entries of the graph the list is kept on. */
+export async function addMany(list: MyList, ids: string[]) {
+  for (let i = 0; i < ids.length; i += 200)
+    await list.shelf.client.writeMine(
+      list.shelf.layer,
+      ids.slice(i, i + 200).map((id) => ({ subject: { id: list.id }, predicate: 'includes', object: { id }, value: null, source_ref: list.id })),
+    );
 }
 
 export function removeItem(list: MyList, t: Pick<Target, 'server' | 'id'>, servers: ServerEntry[], homeOrigin: string) {

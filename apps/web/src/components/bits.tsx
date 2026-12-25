@@ -4,6 +4,7 @@ import { HANDLE_LABEL, kindLabel, type HandleKind } from '../lib/format';
 
 export const entityPath = (id: string) => `/e/${encodeURIComponent(id)}`;
 export const workerPath = (id: string) => `/workers/${encodeURIComponent(id)}`;
+export const historyPath = (id: string) => `/e/${encodeURIComponent(id)}/history`;
 export const graphPath = (id: string) => `/e/${encodeURIComponent(id)}/graph`;
 
 export function KindGlyph({ kind }: { kind: string }) {
