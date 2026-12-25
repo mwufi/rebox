@@ -69,6 +69,7 @@ For a team that keeps its people, companies and deal flow to itself.
 5. **Fill it.** `./rebox bots on hn wikidata` collects public companies and founders. What the team adds itself stays on this server.
 6. **Set up the deal flow.** **Deals** under **Team** in the sidebar is there from the start, with stages from first look to signed; rename or remove what does not fit. **Fields and data** below it has **New pipeline**, for fundraising or hiring, and **Import a CSV**, which brings in the list the firm already has and shows what it will do before it does it. Editors see the team's pipelines, notes and tasks; members and visitors do not.
 7. **Before the firm relies on it,** send [alerts](#alerts) to a channel somebody reads, copy the [backups](#backups) to another machine every night, and try a [restore](#restore) once on a spare one. Backups hold the firm's data and the server's secrets, so keep them where you would keep a password export.
+8. **If the firm is audited** (SOC 2), follow [SOC2.md](SOC2.md): five settings, `./rebox audit`, and what the firm has to do itself.
 
 ## Everyday commands
 
@@ -76,6 +77,7 @@ Run these in the `rebox` folder.
 
 | Command | What it does |
 | --- | --- |
+| `./rebox audit` | compares the server with what a [SOC 2](SOC2.md) audit asks for |
 | `./rebox status` | version, health, last backup, disk space and anything that is wrong |
 | `./rebox setup-link` | prints the setup link again, until someone has used it |
 | `./rebox sign-in-link <account id>` | a one-time sign-in link for someone who is locked out; without an id it lists the accounts |
