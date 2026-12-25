@@ -12,7 +12,8 @@ import { wikiSettingsFromEnv } from './wiki/model.js';
 import { createWriter } from './writer.js';
 
 const config = loadConfig();
-const db = createDb(config.databaseUrl);
+// The server has ten connections, so a few reads that go on for minutes would stop it for everyone.
+const db = createDb(config.databaseUrl, { statementTimeoutMs: 30_000 });
 const vocab = createVocabCache(db);
 const writer = createWriter(db, vocab);
 // public/ sits next to dist/ (and src/), independent of the working directory.

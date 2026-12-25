@@ -159,6 +159,8 @@ Columns and sorting (all optional), so one request fills a page of a table:
 - `sort`: by an attribute (numbers as numbers, text without case) or, for an edge predicate, by how many edges each entity has. Entities without a value come last in both orders. The default order is by id. A cursor belongs to the sort it came from.
 - `count`: how many entities match, counted up to 10,000.
 
+The server stops a database statement after 30 seconds, here and in every other route, and answers 503 `{"error": "timeout", "message"}`. Nothing of the request is saved.
+
 ## 7. Admin API v0
 
 `Authorization: Bearer $ADMIN_TOKEN`, or the token of an account with the role steward or owner (§17). Decisions are logged under the account's id, or `admin` for the shared token.
