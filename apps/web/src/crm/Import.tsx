@@ -163,7 +163,7 @@ function useImport(into: ImportInto, sheet: Sheet | null, spec: ImportSpec) {
   return {
     progress,
     stop: () => (stop.current = true),
-    preview: async (): Promise<Checked> => ({ rows: (await each(({ rows }) => into.preview(small, rows))).flatMap((r) => r.rows) }),
+    preview: async (takenDown: boolean): Promise<Checked> => ({ rows: (await each(({ rows }) => into.preview({ ...small, options: { ...small.options, ...(takenDown && { taken_down: true }) } }, rows))).flatMap((r) => r.rows) }),
     start: () => into.start(small, sheet!.name),
     send: (id: string, offset: number, rows: string[][], decisions: Record<string, string>) => into.rows(id, small, offset, rows, decisions),
     each,
@@ -244,6 +244,25 @@ function Doubts({ rows, decisions, onDecide }: { rows: { row: number; name: stri
   );
 }
 
+function TakenDown({ names, added, onChange }: { names: { kind: string; name: string }[]; added: boolean; onChange: (added: boolean) => void }) {
+  const distinct = [...new Set(names.map((n) => n.name))];
+  if (!distinct.length) return null;
+  const one = distinct.length === 1;
+  const add = one ? 'Add it anyway' : 'Add them anyway';
+  return (
+    <section className="crm-section" aria-label="Taken down before">
+      <h3>{one ? `${distinct[0]} was` : `${distinct.length.toLocaleString('en-US')} names were`} taken down before</h3>
+      <p className="muted">
+        {!one && `${distinct.slice(0, 20).join(', ')}${distinct.length > 20 ? ` and ${(distinct.length - 20).toLocaleString('en-US')} more` : ''}. `}
+        {one ? 'An entry with this name was removed for good. Leave it out unless you know this is not the same one.' : 'Entries with these names were removed for good. Leave them out unless you know these are not the same ones.'}
+      </p>
+      <label className="crm-check">
+        <Checkbox checked={added} onChange={onChange} label={add} /> {add}
+      </label>
+    </section>
+  );
+}
+
 const EXISTING = [
   { value: 'keep', label: 'Keep what is there' },
   { value: 'replace', label: 'Use the file' },
@@ -288,6 +307,7 @@ export function Import({ to }: { to: ImportInto }) {
   const [byName, setByName] = useState(false);
   const [order, setOrder] = useState<'mdy' | 'dmy'>('mdy');
   const [checked, setChecked] = useState<Checked | null>(null);
+  const [takenDown, setTakenDown] = useState(false);
   const [decisions, setDecisions] = useState<Record<string, string>>({});
   const [run, setRun] = useState<{ id: string; next: number; results: BatchResult[]; state: 'running' | 'failed' | 'done' | 'undone'; kept?: number } | null>(null);
   useTitle('Import');
@@ -312,7 +332,7 @@ export function Import({ to }: { to: ImportInto }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fields the import itself adds must not start it over
   }, [guessFor]);
 
-  const spec: ImportSpec = { kind, pipeline_id: pipeline?.id ?? null, mapping, options: { overwrite: replace, match_names: byName, date_order: order } };
+  const spec: ImportSpec = { kind, pipeline_id: pipeline?.id ?? null, mapping, options: { overwrite: replace, match_names: byName, date_order: order, ...(takenDown && { taken_down: true }) } };
   const job = useImport(to, sheet, spec);
   const busy = run?.state === 'running';
   useEffect(() => {
@@ -322,10 +342,11 @@ export function Import({ to }: { to: ImportInto }) {
     return () => window.removeEventListener('beforeunload', warn);
   }, [busy]);
 
-  const check = async () => {
-    const result = await attempt(job.preview);
-    setDecisions({});
-    if (result) setChecked(result);
+  const check = async (withTakenDown: boolean) => {
+    const result = await attempt(() => job.preview(withTakenDown));
+    if (!result) return;
+    setTakenDown(withTakenDown);
+    setChecked(result);
   };
 
   /** Sends batches from row `from` on; sending one twice is harmless, so a failed import goes on where it stopped. */
@@ -452,7 +473,7 @@ export function Import({ to }: { to: ImportInto }) {
             {skipped > 0 && (
               <div>
                 <dd>{skipped.toLocaleString('en-US')}</dd>
-                <dt>rows with no name</dt>
+                <dt>{skipped === 1 ? 'row' : 'rows'} left out</dt>
               </div>
             )}
           </dl>
@@ -465,6 +486,7 @@ export function Import({ to }: { to: ImportInto }) {
             </Button>
           </div>
           {to.publishes && <p className="muted">{SEEN}</p>}
+          <TakenDown names={checked.rows.flatMap((r) => r.taken_down ?? [])} added={takenDown} onChange={(on) => void check(on)} />
           <Doubts rows={doubts} decisions={decisions} onDecide={setDecisions} />
           <Problems problems={problems} />
         </div>
@@ -544,7 +566,7 @@ export function Import({ to }: { to: ImportInto }) {
           </Progress>
         ) : (
           <div className="crm-row">
-            <Button variant="primary" disabled={!usable} onClick={() => void check()}>
+            <Button variant="primary" disabled={!usable} onClick={() => (setDecisions({}), void check(false))}>
               Check it
             </Button>
             <Button variant="ghost" onClick={again}>

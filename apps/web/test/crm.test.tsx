@@ -360,6 +360,24 @@ describe('importing into the graph itself', () => {
     expect(t.sent('POST', `/v0/edits/${id}/undo`)).toHaveLength(1);
   });
 
+  it('leaves out names that were taken down before, until told that they are somebody else', async () => {
+    const user = userEvent.setup();
+    const t = open('/import?kind=company', {
+      'POST /v0/imports/preview': (body: unknown) => {
+        const on = (body as { options: { taken_down?: boolean } }).options.taken_down === true;
+        return { rows: [{ key: 'a', name: on ? 'Bolt' : null, action: on ? 'create' : 'skip', match: null, others: [], adds: [], taken_down: [{ kind: 'company', name: 'Bolt' }], problems: [] }] };
+      },
+      'POST /v0/imports/*': () => ({ created: 1, updated: 0, skipped: 0, problems: [] }),
+    });
+    await user.upload(await screen.findByLabelText('CSV file'), file);
+    await user.click(await screen.findByRole('button', { name: 'Check it' }));
+    expect(await screen.findByText('Bolt was taken down before')).toBeTruthy();
+    expect(screen.getByText('row left out')).toBeTruthy();
+    await user.click(screen.getByRole('checkbox', { name: 'Add it anyway' }));
+    await user.click(await screen.findByRole('button', { name: 'Import 1 row' }));
+    await waitFor(() => expect(t.sent('POST', '/rows')).toEqual([expect.objectContaining({ options: expect.objectContaining({ taken_down: true }) })]));
+  });
+
   it('is offered in a table only to editors, not to a member who may publish', async () => {
     const user = userEvent.setup();
     open('/t/company', { 'POST /v0/query': () => ({ results: [], next_cursor: null }) }, 'member');

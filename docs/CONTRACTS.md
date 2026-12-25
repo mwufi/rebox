@@ -499,13 +499,13 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 
 **Imports.** The client reads the file and sends rows, at most 500 per request.
 
-1. `POST /imports/preview {"kind", "pipeline_id?", "mapping", "options?", "rows"}` writes nothing → per row `{key, name, action: create|update|skip, match, others, adds, problems}`. Rows with the same `key` become one entry. `others` are entities that could be meant, such as one with the same name. `adds` are the linked entries that are not there yet, `{kind, name}`.
+1. `POST /imports/preview {"kind", "pipeline_id?", "mapping", "options?", "rows"}` writes nothing → per row `{key, name, action: create|update|skip, match, others, adds, problems}`. Rows with the same `key` become one entry. `others` are entities that could be meant, such as one with the same name. `adds` are the linked entries that are not there yet, `{kind, name}`. `taken_down` are new entries, the row's own or linked ones, with the name of something that was taken down (§20); they are left out unless `options.taken_down` is true.
 2. `POST /imports` with the same body, `filename?` instead of `rows` → `{id, ...}`; creates the new fields the mapping asks for (stewards only).
 3. `POST /imports/:id/rows {"offset", "rows", "decisions?"}` for each batch → `{created, updated, skipped, problems}`. `decisions` maps a row number to an entity id, `"new"` or `"skip"`. Sending a batch again changes nothing more.
 4. `POST /imports/:id/finish`. `POST /imports/:id/undo` takes back what it added and puts back values it replaced; an entry someone has worked on since stays, and `kept` counts those.
 
 - `mapping` has one item per column, or null to leave it out: `{to: name}`, `first_name`, `last_name`, `{to: fact, predicate}`, `{to: field, field}`, `{to: new_field, name, type}`, `owner`, `stage`, `value`, `note`, `{to: link, predicate, by: "name" or an identity predicate}`, `{to: link_prop, predicate, prop}`, and `{to: link_from, predicate, kind, by}` for a link that starts at the other entry (a book's author `wrote` it). `;` separates several names in one cell of a link.
-- `options`: `overwrite` (default false: only what is empty is filled, on an entry and on its card), `match_names` (default false: an exact, unique name is a suggestion, not a match), `date_order` (`mdy` or `dmy`).
+- `options`: `overwrite` (default false: only what is empty is filled, on an entry and on its card), `match_names` (default false: an exact, unique name is a suggestion, not a match), `date_order` (`mdy` or `dmy`), `taken_down` (default false: see `taken_down` above).
 - The names of entries, fields, options, pipelines and stages are one line: a line break or control character in one becomes a space.
 - An amount that names another currency than the space's (`€3M`, `3M EUR`) is left out and listed under `problems`: nothing converts it.
 - A value that is not in a field's list (`meta.options`) is left out and listed under `problems`; capital letters do not matter.

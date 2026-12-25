@@ -148,6 +148,26 @@ describe('importing a CSV into the public graph', () => {
     expect(fact(await entity(book!), 'name')).toEqual([names[0]]);
   });
 
+  it('leaves out new entries with the name of one that was taken down, until told to add them', async () => {
+    const jane = `Jane Gone ${tag}`;
+    const book = `Gone Book ${tag}`;
+    await ok(send(newImport(), spec, [[book, jane, '1980', '']]));
+    for (const [kind, name] of [[poet, jane], [novel, book]] as const) await ok(t.post(`/v0/entities/${(await find(kind, name))[0]}/remove`, { reason: 'asked' }, admin));
+    const file = [[book.toUpperCase(), '', '', ''], [`Other Book ${tag}`, `jane  gone ${tag}`, '1981', '']];
+    const preview = async (options: object) => (await ok(t.post('/v0/imports/preview', { ...spec, options, rows: file }, editor))).rows.map((r: any) => [r.action, r.taken_down.map((x: any) => x.kind), r.adds.length, r.problems]);
+    expect(await preview({})).toEqual([['skip', [novel], 0, []], ['create', [poet], 0, []]]);
+    expect(await preview({ taken_down: true })).toEqual([['create', [novel], 0, []], ['create', [poet], 1, []]]);
+
+    expect(await ok(send(newImport(), spec, file))).toMatchObject({ created: 1, skipped: 1 });
+    const other = (await find(novel, `Other Book ${tag}`))[0]!;
+    expect((await entity(other)).incoming).toEqual([]);
+    const all = { ...spec, options: { match_names: true, taken_down: true } };
+    expect(await ok(send(newImport(), all, file))).toMatchObject({ created: 1, updated: 1, skipped: 0 });
+    expect((await entity(other)).incoming).toHaveLength(1);
+    // Back on the graph, the name is like any other.
+    expect(await preview({ match_names: true })).toEqual([['update', [], 0, []], ['update', [], 0, []]]);
+  });
+
   it('keeps names apart when the person says so, and refuses what is not theirs to import', async () => {
     const id = newImport();
     const twice = [[`Twin ${tag}`, '', '', ''], [`Twin ${tag}`, '', '', '']];

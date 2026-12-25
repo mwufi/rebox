@@ -154,7 +154,7 @@ export interface ImportSpec {
   kind: string;
   pipeline_id?: string | null;
   mapping: (ImportTarget | null)[];
-  options?: { overwrite?: boolean; match_names?: boolean; date_order?: 'mdy' | 'dmy' };
+  options?: { overwrite?: boolean; match_names?: boolean; date_order?: 'mdy' | 'dmy'; taken_down?: boolean };
 }
 
 export interface PreviewRow {
@@ -165,6 +165,8 @@ export interface PreviewRow {
   others: EntityRef[];
   /** What the row links to that is not there yet. An older server does not say. */
   adds?: { kind: string; name: string }[];
+  /** New entries with the name of one that was taken down. They are left out unless `options.taken_down`. */
+  taken_down?: { kind: string; name: string }[];
   problems: string[];
 }
 
