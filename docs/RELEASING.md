@@ -13,5 +13,4 @@ git tag v1.2.0 && git push origin v1.2.0
 
 - Raise the last number for fixes, the middle one for features, and the first one when an owner has to do something by hand. Say what that is at the top of the release notes.
 - `v1.3.0-rc.1` makes a pre-release. Nobody gets it unless they ask: `./rebox upgrade v1.3.0-rc.1`.
-- **Once, after the first release:** GitHub creates both image packages as private. Open each under the account's Packages, then Package settings, and make it public. Until then installs still work, but every server builds the images itself, which takes a few minutes.
 - A migration that has been released never changes. Fix it with a new one.
