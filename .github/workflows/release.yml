@@ -89,4 +89,7 @@ jobs:
         run: |
           flags=()
           case "$TAG" in *-*) flags+=(--prerelease) ;; esac
+          # Count from the last full release, or the notes would leave out what a trial already had.
+          last="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-pre-releases --exclude-drafts --limit 1 --json tagName --jq '.[].tagName')"
+          [ -z "$last" ] || flags+=(--notes-start-tag "$last")
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes "${flags[@]}"
