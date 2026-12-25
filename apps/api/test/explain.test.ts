@@ -6,6 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it, inject } from 'vitest';
 import { createApp } from '../src/app.js';
 import { createDb } from '../src/db.js';
+import { claimStates } from '../src/edits.js';
 import { createVocabCache } from '../src/vocab.js';
 import { createWriter } from '../src/writer.js';
 import { setupApp } from './helpers.js';
@@ -97,6 +98,26 @@ describe('indexes under RLS (rebox_app)', () => {
     const plan = plans.find((p) => p.includes('cand_0'))!;
     expect(plan, plans.join('\n----\n')).toMatch(/Bitmap Index Scan on search_name_trgm_idx/);
     expect(plan).not.toMatch(/Seq Scan on search_name/);
+  });
+});
+
+describe('writes in a layer the statistics do not know', () => {
+  it('looks up each fact instead of reading the layer', async () => {
+    const layer = 'firm/unknown';
+    await t.owner`insert into layer (id, scope, owner, source) values (${layer}, 'firm', null, 'crm') on conflict do nothing`;
+    await t.owner`
+      insert into claim (layer_id, subject, predicate, value, source_ref)
+      select ${layer}, 'rbx:company:bulk-' || i, 'domain', to_jsonb('mine-' || i || '.example'), 'mine:' || i from generate_series(1, 2000) i
+      on conflict do nothing`;
+    const keys = Array.from({ length: 300 }, (_, i) => ({ source_ref: `mine:${i + 1}`, subject: `rbx:company:bulk-${i + 1}`, predicate: 'domain', object_id: null }));
+    captured.length = 0;
+    const plan = await db.withView({ visible: ['public/bulk', layer], writable: [layer] }, async (tx) => {
+      expect(await claimStates(tx, layer, keys)).toHaveLength(keys.length);
+      const { query, params } = captured.at(-1)!;
+      return (await tx.unsafe(`explain ${query}`, params as never[])).map((r) => r['QUERY PLAN']).join('\n');
+    });
+    expect(plan).not.toContain('claim_layer_idx');
+    expect(plan).not.toContain('Seq Scan on claim');
   });
 });
 
