@@ -58,8 +58,8 @@ export interface CrmParts {
 
 /** The fields and pipelines a request names, which only the database knows. */
 export interface CrmNames {
-  fields: Map<string, Field>;
-  pipelines: Map<string, string>;
+  fields: Map<string, Field & { space: string }>;
+  pipelines: Map<string, { name: string; space: string }>;
   stages: Map<string, string>;
 }
 
@@ -71,26 +71,28 @@ export async function crmNames(tx: Tx, q: CrmParts): Promise<CrmNames> {
   const none: CrmNames = { fields: new Map(), pipelines: new Map(), stages: new Map() };
   if (q.filters.length === 0 && q.columns.length === 0 && !q.sort) return none;
   const [fields, stages] = await Promise.all([
-    tx<Field[]>`select id, kind, pipeline_id, name, type, options, position from crm_field`,
-    tx<{ id: string; name: string; pipeline_id: string; pipeline: string }[]>`
-      select st.id, st.name, p.id as pipeline_id, p.name as pipeline from crm_stage st join crm_pipeline p on p.id = st.pipeline_id`,
+    tx<(Field & { space: string })[]>`
+      select id, case when layer_id = ${TEAM_LAYER} then 'team' else 'me' end as space, kind, pipeline_id, name, type, options, position from crm_field`,
+    tx<{ id: string; name: string; pipeline_id: string; pipeline: string; space: string }[]>`
+      select st.id, st.name, p.id as pipeline_id, p.name as pipeline, case when p.layer_id = ${TEAM_LAYER} then 'team' else 'me' end as space
+      from crm_stage st join crm_pipeline p on p.id = st.pipeline_id`,
   ]);
   const names: CrmNames = {
     fields: new Map(fields.filter((f) => f.kind !== null).map((f) => [f.id, f])),
-    pipelines: new Map(stages.map((st) => [st.pipeline_id, st.pipeline])),
+    pipelines: new Map(stages.map((st) => [st.pipeline_id, { name: st.pipeline, space: st.space }])),
     stages: new Map(stages.map((st) => [st.id, st.name])),
   };
   const details: ErrorDetail[] = [];
   for (const { index, f } of q.filters) {
-    if ('pipeline' in f && !names.pipelines.has(f.pipeline)) details.push({ index, message: 'no such pipeline' });
+    if ('pipeline' in f && names.pipelines.get(f.pipeline)?.space !== f.space) details.push({ index, message: 'no such pipeline' });
     if ('field' in f) {
       const field = names.fields.get(f.field);
-      if (!field) details.push({ index, message: 'no such field' });
+      if (!field || field.space !== f.space) details.push({ index, message: 'no such field' });
       else if (numeric(field) && [f.gte, f.lte].some((x) => typeof x === 'string')) details.push({ index, message: `${field.name} compares with numbers` });
     }
   }
   for (const c of [...q.columns, ...(q.sort ? [q.sort] : [])]) {
-    if (!builtIn(c.crm) && !names.fields.has(c.crm)) details.push({ index: -1, message: 'no such field' });
+    if (!builtIn(c.crm) && names.fields.get(c.crm)?.space !== c.space) details.push({ index: -1, message: 'no such field' });
   }
   if (details.length) throw validation(details);
   return names;
@@ -140,7 +142,7 @@ export function crmSet(tx: Tx, f: CrmFilter, names: CrmNames, canonOf: (tx: Tx, 
 
 export function crmReason(f: CrmFilter, names: CrmNames): string {
   if ('pipeline' in f) {
-    const pipeline = names.pipelines.get(f.pipeline)!;
+    const pipeline = names.pipelines.get(f.pipeline)!.name;
     const stages = f.stages?.map((s) => names.stages.get(s) ?? '?').join(' or ');
     return `${f.not ? 'not ' : ''}in ${pipeline}${stages ? `: ${stages}` : ''}`;
   }

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import type { AppEnv, Deps } from '../app.js';
 import type { Tx } from '../db.js';
 import { badRequest } from '../errors.js';
+import { identityOf } from '../identity.js';
 import { openSpace, type Space } from './access.js';
 import { addCard, addCards, board, deleteCards, updateCards } from './cards.js';
 import { addEntry, entryPanel, entryPatch, patchEntry, reconcile, removeEntries } from './entries.js';
@@ -39,7 +40,8 @@ export function crmRoutes({ db, vocab, writer }: Deps) {
     c.req.json().catch(() => {
       throw badRequest('body must be JSON');
     });
-  const open = (c: Ctx) => openSpace(db, c.get('principal'), c.req.param('space')!);
+  const identity = identityOf(db);
+  const open = (c: Ctx) => openSpace(db, identity, c.get('principal'), c.req.param('space')!);
   const id = (c: Ctx) => parse(idParam, c.req.param('id'));
   const entity = (c: Ctx) => parse(entityIdParam, c.req.param('id'));
 

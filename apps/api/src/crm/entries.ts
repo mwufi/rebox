@@ -7,7 +7,6 @@
  * `reconcile` later points that one at the public entity a bot found (merged_into on the local row,
  * which nobody outside the layer can read) and moves the space's rows over.
  */
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Db, Tx } from '../db.js';
 import { canonicalIds, entityRefs, type EntityRef } from '../entities.js';
@@ -99,7 +98,7 @@ export function localId(s: Space, entry: Wanted, fallback: string): string {
   const { kind } = entry;
   const key = telling(entry).sort((a, b) => rank(a.predicate) - rank(b.predicate))[0];
   const seed = key ? `${kind}|${key.predicate}|${key.value}` : fallback;
-  return `local:${kind}:${s.idPrefix}${createHash('sha256').update(seed).digest('hex').slice(0, 20)}`;
+  return `local:${kind}:${s.idPrefix}${s.digest(seed).slice(0, 20)}`;
 }
 
 export interface Fact {
