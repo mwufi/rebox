@@ -9,7 +9,7 @@ import { useApi, useAsync, useTitle } from '../lib/hooks';
 import { hostLabel } from '../lib/servers';
 import { useSession } from '../lib/session';
 import { useKindCounts, useStats } from '../lib/stats';
-import { ButtonLink, EmptyState } from '../ui';
+import { ButtonLink, EmptyState, isBlank } from '../ui';
 
 const PICTURES = 24;
 
@@ -66,7 +66,7 @@ export function HomePage() {
         <div className="home-strip">
           {pictures.data.map((e) => (
             <Link key={e.id} to={entityPath(e.id)} title={displayName(e)} tabIndex={-1} aria-hidden="true">
-              <img src={avatarOf(e)!} alt="" referrerPolicy="no-referrer" onError={(x) => x.currentTarget.parentElement?.remove()} />
+              <img src={avatarOf(e)!} alt="" referrerPolicy="no-referrer" onLoad={(x) => isBlank(x.currentTarget) && x.currentTarget.parentElement?.remove()} onError={(x) => x.currentTarget.parentElement?.remove()} />
             </Link>
           ))}
         </div>

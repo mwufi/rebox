@@ -21,17 +21,23 @@ export interface ClaimState extends ClaimKey {
   state: string;
 }
 
-/** The current claims behind `keys` in one layer, locked until the transaction ends. */
+/**
+ * The current claims behind `keys` in one layer, locked until the transaction ends. The layer is joined
+ * like the rest of the key: Postgres has no statistics for a layer that is new or small next to the
+ * graph, takes it for empty, and with `layer_id = <layer>` read all of it once per key.
+ */
 export async function claimStates(tx: Tx, layer: string, keys: readonly ClaimKey[]): Promise<ClaimState[]> {
   return tx<ClaimState[]>`
     select c.id::text as claim_id, c.source_ref, c.subject, c.predicate, c.object_id,
            jsonb_build_object('value', c.value, 'valid_from', c.valid_from, 'valid_to', c.valid_to,
                               'retract', c.retract, 'evidence', c.evidence)::text as state
     from claim c
-    join jsonb_to_recordset(${tx.json(keys as never)}::jsonb) as k(source_ref text, subject text, predicate text, object_id text)
-      on c.source_ref = k.source_ref and c.subject = k.subject and c.predicate = k.predicate
+    join (
+      select ${layer}::text as layer_id, x.*
+      from jsonb_to_recordset(${tx.json(keys as never)}::jsonb) as x(source_ref text, subject text, predicate text, object_id text)
+      offset 0
+    ) k on c.layer_id = k.layer_id and c.source_ref = k.source_ref and c.subject = k.subject and c.predicate = k.predicate
      and coalesce(c.object_id, '') = coalesce(k.object_id, '')
-    where c.layer_id = ${layer}
     order by c.id
     for update of c`;
 }
