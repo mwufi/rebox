@@ -287,7 +287,7 @@ describe('SaveToList', () => {
       </ServerProvider>,
     );
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText(/Sign in to a server from the menu at the top/)).toBeTruthy();
+    expect(await screen.findByText(/Sign in to a graph to keep lists/)).toBeTruthy();
     expect(screen.queryByLabelText('New list name')).toBeNull();
   });
 });

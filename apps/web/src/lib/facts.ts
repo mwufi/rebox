@@ -1,6 +1,6 @@
 /** Grouping of an entity view's facts for the entity page. Pure; tested in test/facts.test.ts. */
-import type { EntityView, Fact, Predicate } from '../api';
-import { kindLabel } from './format';
+import type { EntityRef, EntityView, Fact, Predicate } from '../api';
+import { edgeProps, kindLabel } from './format';
 
 /** Attributes shown in the header strip, in this order (when present). */
 export const KEY_ATTRS = ['description', 'headline', 'website', 'domain', 'yc_batch', 'founded_year'] as const;
@@ -164,4 +164,76 @@ export function sourcesOf(view: Pick<EntityView, 'facts' | 'incoming'>): { sourc
     else by.set(f.layer, { source: f.source, layer: f.layer, n: 1 });
   }
   return [...by.values()].sort((a, b) => b.n - a.n || a.layer.localeCompare(b.layer));
+}
+
+/** What the other entry is to this one, for links into it. */
+const ROLES: Record<string, string> = {
+  worked_at: 'Worked here',
+  founded: 'Founder',
+  ceo_of: 'CEO',
+  invested_in: 'Investor',
+  launched: 'Launched it',
+  attended: 'Attended',
+  based_in: 'Based here',
+};
+
+export interface Tie {
+  entity: EntityRef;
+  facts: { label: string; fact: Fact }[];
+}
+
+/** Entries of one kind that this one is tied to in several ways, each listed once. */
+export interface TieGroup {
+  kind: string;
+  label: string;
+  ties: Tie[];
+}
+
+export type Section = { group: FactGroup; side: 'object' | 'subject' } | { tied: TieGroup };
+
+/** Groups longer than this stay on their own, with their own paging. */
+const SMALL = 12;
+
+/**
+ * An entry's links as sections, short ones first. When several short groups lead to the same kind
+ * (founders, the CEO and staff are all people) they become one list with each entry once.
+ */
+export function linkSections(g: Pick<GroupedFacts, 'incoming' | 'outgoing'>, preds?: PredicateIndex): Section[] {
+  const all = [...g.incoming.map((group) => ({ group, side: 'subject' as const })), ...g.outgoing.map((group) => ({ group, side: 'object' as const }))];
+  const kindOf = ({ group, side }: (typeof all)[number]) => {
+    const kinds = new Set(group.facts.map((f) => f[side]!.kind));
+    return kinds.size === 1 && group.total === group.facts.length && group.total <= SMALL ? [...kinds][0]! : null;
+  };
+  const byKind = new Map<string, typeof all>();
+  for (const x of all) {
+    const kind = kindOf(x);
+    if (kind) byKind.set(kind, [...(byKind.get(kind) ?? []), x]);
+  }
+  const sections: { size: number; section: Section }[] = [];
+  for (const x of all) if ((byKind.get(kindOf(x) ?? '')?.length ?? 0) < 2) sections.push({ size: x.group.total, section: x });
+  for (const [kind, parts] of byKind) {
+    if (parts.length < 2) continue;
+    const ties = new Map<string, Tie>();
+    for (const { group, side } of parts) {
+      for (const fact of group.facts) {
+        const entity = fact[side]!;
+        const label = side === 'object' ? group.label : (ROLES[group.predicate] ?? labelOf(group.predicate, preds));
+        const tie = ties.get(entity.id);
+        if (tie) tie.facts.push({ label, fact });
+        else ties.set(entity.id, { entity, facts: [{ label, fact }] });
+      }
+    }
+    const label = kindLabel(kind);
+    const list = [...ties.values()].sort((a, b) => b.facts.length - a.facts.length);
+    sections.push({ size: list.length, section: { tied: { kind, label: label.charAt(0).toUpperCase() + label.slice(1), ties: list } } });
+  }
+  return sections.sort((a, b) => a.size - b.size).map((x) => x.section);
+}
+
+/** How a tied entry relates, in a few words: titles as written, then roles they do not already say. */
+export function tieText(tie: Tie): string {
+  const titles = [...new Set(tie.facts.map((f) => edgeProps(f.fact.value)).filter(Boolean))];
+  const said = titles.join(' ').toLowerCase();
+  const roles = [...new Set(tie.facts.filter((f) => !edgeProps(f.fact.value)).map((f) => f.label))].filter((r) => !said.includes(r.toLowerCase()));
+  return [...titles, ...roles].join(' · ');
 }

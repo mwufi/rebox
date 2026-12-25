@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Cell, ColumnRef, EntityRef, Predicate, Query, QueryRow } from '../api';
 import type { CellType, DataColumn, DataRow, Records, TableSort } from '../ui';
-import { valueText } from './format';
+import { YEARLIKE, valueText } from './format';
 import { KEY_ATTRS, incomingLabel, labelOf } from './facts';
 import { useApi } from './hooks';
 import { stateToQuery, type Row } from './queryState';
@@ -18,7 +18,6 @@ export interface Field {
 
 export const MAX_FIELDS = 20;
 const SHOWN = 8;
-const YEARLIKE = /year|date|publish|born|died/;
 const PAGE = 100;
 /** Pictures show in the first column; the rest are not readable in a cell. */
 const isShown = (p: Predicate) => p.id !== 'name' && p.id !== 'avatar' && !p.meta.private && (p.meta.value_type as string) !== 'json';

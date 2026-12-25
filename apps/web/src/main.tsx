@@ -5,6 +5,7 @@ import './styles/pages.css';
 import './styles/ui.css';
 import './styles/frame.css';
 import './styles/table.css';
+import './styles/entry.css';
 import './styles/home.css';
 import './styles/settings.css';
 import { StrictMode } from 'react';

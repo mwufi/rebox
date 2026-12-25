@@ -1,0 +1,52 @@
+/** What is known about an entry: field, value, source. */
+import type { Fact } from '../api';
+import type { FactGroup } from '../lib/facts';
+import { YEARLIKE, hrefFor, valueText } from '../lib/format';
+import { SourceButton } from './Source';
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** A value as short text. Objects read as "key: value · key: value", never as raw JSON; URLs lose their scheme. */
+export function attrText(v: unknown): string {
+  if (Array.isArray(v)) return v.map(attrText).filter(Boolean).join(', ');
+  if (isRecord(v)) {
+    return Object.entries(v)
+      .filter(([, x]) => x !== null && x !== undefined && x !== '')
+      .map(([k, x]) => `${k}: ${attrText(x)}`)
+      .join(' · ');
+  }
+  if (typeof v === 'string') return v.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+  return valueText(v);
+}
+
+function Value({ fact }: { fact: Fact }) {
+  if (typeof fact.value === 'number') return <span>{fact.value.toLocaleString('en-US', { useGrouping: !YEARLIKE.test(fact.predicate), maximumFractionDigits: 20 })}</span>;
+  const text = attrText(fact.value);
+  const href = hrefFor(fact.predicate, fact.value);
+  if (href) {
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer nofollow">
+        {text}
+      </a>
+    );
+  }
+  return <span>{text}</span>;
+}
+
+export function FactList({ groups }: { groups: FactGroup[] }) {
+  return (
+    <dl className="fact-list">
+      {groups.map((g) => (
+        <div key={g.predicate}>
+          <dt>{g.label}</dt>
+          {g.facts.map((f) => (
+            <dd key={`${f.layer}|${attrText(f.value)}`}>
+              <Value fact={f} />
+              <SourceButton fact={f} />
+            </dd>
+          ))}
+        </div>
+      ))}
+    </dl>
+  );
+}

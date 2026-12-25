@@ -32,6 +32,26 @@ export function dateRange(from: string | null, to: string | null): string {
   return a ? `${a} –` : `– ${b}`;
 }
 
+const day = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+/** "Dec 25, 2026". */
+export function dayText(iso: string): string {
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? iso : day.format(t);
+}
+
+/** "techcrunch.com" for a link's label. */
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+}
+
+/** Fields whose number is a year, which takes no thousands separator. */
+export const YEARLIKE = /year|date|publish|born|died/;
+
 export function valueText(v: unknown): string {
   if (v === null || v === undefined) return '';
   if (Array.isArray(v)) return v.map(valueText).join(', ');
@@ -68,6 +88,22 @@ const SOURCE_CODES: Record<string, string> = {
 export function sourceCode(source: string): string {
   return SOURCE_CODES[source] ?? source.replace(/[^a-z0-9]/gi, '').slice(0, 3).toUpperCase();
 }
+
+const SOURCE_NAMES: Record<string, string> = {
+  wikidata: 'Wikidata',
+  hn: 'Hacker News',
+  github: 'GitHub',
+  x: 'X',
+  manual: 'By hand',
+  yc: 'Y Combinator',
+  producthunt: 'Product Hunt',
+  openlibrary: 'Open Library',
+  linkedin: 'LinkedIn',
+  crm: 'CRM',
+};
+
+/** A source as a person would name it. */
+export const sourceName = (source: string) => SOURCE_NAMES[source] ?? (source.charAt(0).toUpperCase() + source.slice(1)).replace(/[_-]/g, ' ');
 
 /** Stable hue per source for the badge pip (known sources get fixed hues). */
 export function sourceHue(source: string): number {
