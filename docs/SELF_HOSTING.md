@@ -57,7 +57,7 @@ Everyone can read it, members can suggest changes, and stewards decide. The owne
 Only signed-in people can read it, and only editors can write. `--members-only` also stops the owner from opening it to everyone by mistake. A few things to settle before the firm relies on it:
 
 - **Where it runs.** Use a machine in the firm's own cloud account. The database is reachable only from inside the server; if the machine is on a private network, the explorer is too.
-- **Who can see the machine can see everything.** Rebox hides personal lists and notes from everyone else, the owner included. A person with access to the machine or to a backup file can still read them.
+- **Who can see the machine can see everything.** Rebox hides personal lists and notes from everyone else. An owner can get into the account of someone who has not connected a provider, by making them a sign-in link; that signs the person out and is listed on their account page. A person with access to the machine or to a backup file can read everything.
 - **Copy the backups somewhere else** (below). They hold the firm's data and the server's secrets, so keep them where you would keep a password export.
 
 ## Everyday commands

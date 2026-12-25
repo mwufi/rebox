@@ -305,5 +305,8 @@ describe('reporting a duplicate', () => {
     const person = uid('person');
     await t.write('public/test', [{ subject: mint(person), predicate: 'name', value: 'P', source_ref: 'x' }]);
     expect((await t.post(`/v0/entities/${a}/duplicate`, { of: person }, member.auth)).status).toBe(400);
+    await t.owner`insert into review_item (kind, entity_ids, reason, evidence) select 'possible_duplicate', array['flood', n::text], 'x', ${t.owner.json([{ by: member.id }])} from generate_series(1, 100) n`;
+    expect((await t.post(`/v0/entities/${a}/duplicate`, { of: await company() }, member.auth)).status).toBe(409);
+    await t.owner`delete from review_item where entity_ids[1] = 'flood'`;
   });
 });

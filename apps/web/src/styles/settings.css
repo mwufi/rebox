@@ -179,6 +179,12 @@
   flex: 1;
 }
 
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .settings-head {
   display: flex;
   align-items: center;

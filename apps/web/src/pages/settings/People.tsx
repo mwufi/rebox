@@ -1,4 +1,4 @@
-import { Copy, MoreHorizontal, X } from 'lucide-react';
+import { MoreHorizontal, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import type { Account, GraphRole, GraphSettings, Invite } from '../../api';
 import { ROLE_NAMES } from '../../components/AccountMenu';
@@ -8,30 +8,11 @@ import { useSession } from '../../lib/session';
 import { sentence } from '../../lib/signin';
 import { Button, Dialog, IconButton, Input, Labeled, Menu, Select, toast, type MenuItem } from '../../ui';
 import { useLoad } from '../../lib/load';
+import { CopyLink } from './CopyLink';
 
 const ROLES = (Object.keys(ROLE_NAMES) as GraphRole[]).map((value) => ({ value, label: ROLE_NAMES[value] }));
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
 const failed = (err: unknown) => toast(sentence(err), { tone: 'error' });
-
-function CopyLink({ link }: { link: string }) {
-  return (
-    <div className="copy-link">
-      <Input readOnly value={link} aria-label="Link" onFocus={(e) => e.target.select()} />
-      <Button
-        variant="primary"
-        icon={<Copy size={14} />}
-        onClick={() =>
-          void navigator.clipboard.writeText(link).then(
-            () => toast('Copied'),
-            () => toast('Select the link and copy it', { tone: 'error' }),
-          )
-        }
-      >
-        Copy
-      </Button>
-    </div>
-  );
-}
 
 const USES = [
   { value: '1', label: 'One person' },
@@ -281,7 +262,7 @@ export function PeopleSettings() {
         />
       )}
       {link && (
-        <Dialog open onOpenChange={() => setLink(null)} title="Send them this link" description="It signs them in once and works for a day.">
+        <Dialog open onOpenChange={() => setLink(null)} title="Send them this link" description="It works once, for a day. Using it signs them out everywhere else, and they see that you made it.">
           <CopyLink link={link} />
         </Dialog>
       )}

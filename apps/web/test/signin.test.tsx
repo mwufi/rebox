@@ -190,9 +190,30 @@ describe('/settings', () => {
   const person = (id: string, role: string, sign_ins: unknown[] = []) => ({ id, name: id, avatar: null, role, status: 'active', created_at: '', last_seen_at: null, sign_ins });
 
   it('shows a member their account only', async () => {
-    open('/settings/people', { 'GET /v0/me': () => ({ ...person('Cleo', 'member'), sessions: 1 }) }, { ...owner, you: { ...owner.you, graph_role: 'member', can: { suggest: true } } });
+    open('/settings/people', { 'GET /v0/me': () => ({ ...person('Cleo', 'member'), sessions: 1, entries: [] }) }, { ...owner, you: { ...owner.you, graph_role: 'member', can: { suggest: true } } });
     expect(await screen.findByLabelText('Your name')).toBeTruthy();
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['You']);
+  });
+
+  it('shows who else made a way in, and ends it without leaving this device', async () => {
+    const entries = [{ by: { id: 'ada', name: 'Ada' }, how: 'link', at: new Date().toISOString() }, { by: { id: 'admin', name: null }, how: 'token', at: '2026-12-01T00:00:00Z' }];
+    let sessions = 2;
+    const m = open(
+      '/settings',
+      {
+        'GET /v0/me': () => ({ ...person('Cleo', 'member'), sessions, entries }),
+        'POST /v0/auth/sign-out?others=true': () => ((sessions = 1), { ok: true }),
+        'POST /v0/me/sign-in-link': () => ({ link: 'https://g.example/join#abc', expires_at: '' }),
+      },
+      { ...owner, you: { ...owner.you, graph_role: 'member', can: { suggest: true } } },
+    );
+    expect(await screen.findByText('Ada made a sign-in link that was used')).toBeTruthy();
+    expect(screen.getByText('The server’s operator made an access token')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out other devices' }));
+    expect(await screen.findByText('Signed in on 1 device')).toBeTruthy();
+    expect(m.calls.find((c) => c.method === 'POST')!.url).toBe('/v0/auth/sign-out?others=true');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in on another device' }));
+    expect(((await screen.findByLabelText('Link')) as HTMLInputElement).value).toBe('https://g.example/join#abc');
   });
 
   it('changes a role, and offers a sign-in link only for someone without a provider', async () => {

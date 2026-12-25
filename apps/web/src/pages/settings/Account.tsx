@@ -1,18 +1,20 @@
 import { useState, type FormEvent } from 'react';
 import { ProviderMark } from '../../components/SignIn';
-import { plural } from '../../lib/format';
+import { plural, relativeTime } from '../../lib/format';
 import { useApi } from '../../lib/hooks';
 import { useSession } from '../../lib/session';
 import { sentence, startSignIn } from '../../lib/signin';
-import { Button, Input, Labeled, toast } from '../../ui';
+import { Button, Dialog, Input, Labeled, toast } from '../../ui';
 import { useLoad } from '../../lib/load';
+import { CopyLink } from './CopyLink';
 
 export function AccountSettings() {
   const client = useApi();
-  const { card, server, signOut, refresh } = useSession();
-  const { data: me, error, setData } = useLoad((c, signal) => c.me({ signal }));
+  const { card, server, signIn, signOut, refresh } = useSession();
+  const { data: me, error, setData, reload } = useLoad((c, signal) => c.me({ signal }));
   const [name, setName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [link, setLink] = useState<string | null>(null);
   if (error) return <p className="settings-error">{error}</p>;
   if (!me) return null;
   const typed = name ?? me.name ?? '';
@@ -39,16 +41,24 @@ export function AccountSettings() {
       setBusy(false);
     }
   };
-  const everywhere = async () => {
+  const attempt = async (what: () => Promise<unknown>) => {
     setBusy(true);
     try {
-      await client.signOut(true);
-      signOut();
+      await what();
     } catch (err) {
       toast(sentence(err), { tone: 'error' });
-      setBusy(false);
     }
+    setBusy(false);
   };
+  const others = () =>
+    attempt(async () => {
+      const { token } = await client.signOut('others');
+      if (token) return signIn(token);
+      await reload();
+      toast('Signed out everywhere else');
+    });
+  const everywhere = () => attempt(() => client.signOut('everywhere').then(signOut));
+  const makeLink = () => attempt(async () => setLink((await client.ownSignInLink()).link));
   const providers = card?.sign_in ?? [];
   return (
     <div className="settings-body">
@@ -87,11 +97,42 @@ export function AccountSettings() {
         </section>
       )}
       <section>
-        <h2>Signed in on {plural(Math.max(1, me.sessions), 'browser')}</h2>
-        <Button disabled={busy} onClick={() => void everywhere()}>
-          Sign out everywhere
-        </Button>
+        <h2>Signed in on {plural(Math.max(1, me.sessions), 'device')}</h2>
+        <div className="settings-actions">
+          {me.sign_ins.length === 0 && (
+            <Button disabled={busy} onClick={() => void makeLink()}>
+              Sign in on another device
+            </Button>
+          )}
+          <Button disabled={busy} onClick={() => void others()}>
+            Sign out other devices
+          </Button>
+          <Button disabled={busy} onClick={() => void everywhere()}>
+            Sign out everywhere
+          </Button>
+        </div>
       </section>
+      {me.entries.length > 0 && (
+        <section>
+          <h2>Access made by someone else</h2>
+          <ul className="settings-list">
+            {me.entries.map((e) => (
+              <li key={e.at}>
+                <span className="grow">
+                  {e.by.id === 'admin' ? 'The server’s operator' : (e.by.name ?? e.by.id)} {e.how === 'link' ? 'made a sign-in link that was used' : 'made an access token'}
+                </span>
+                <span className="muted small">{relativeTime(e.at)}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="muted small">If you did not ask for it, sign out other devices.</p>
+        </section>
+      )}
+      {link && (
+        <Dialog open onOpenChange={() => setLink(null)} title="Open this link on the other device" description="It signs you in once and works for a day.">
+          <CopyLink link={link} />
+        </Dialog>
+      )}
     </div>
   );
 }

@@ -20,6 +20,7 @@ export interface Invite {
   role: GraphRole;
   email: string | null;
   account_id: string | null;
+  created_by: string;
   expires_at: Date;
 }
 
@@ -31,7 +32,7 @@ export const accessEnded = () => new ApiError(403, 'access_ended', 'your access 
 /** The invite a code opens, locked, while it can still be used. */
 export async function findInvite(tx: Tx, codeHash: string): Promise<Invite | null> {
   const [row] = await tx<Invite[]>`
-    select id, role, email, account_id, expires_at from invite
+    select id, role, email, account_id, created_by, expires_at from invite
     where code_hash = ${codeHash} and uses_left > 0 and expires_at > now()
     for update`;
   return row ?? null;
@@ -64,7 +65,7 @@ export async function createAccount(
     const id = n === 1 ? base : `${base}-${n}`;
     const [row] = await tx`
       insert into account (id, name, avatar, role) values (${id}, ${person.name}, ${person.avatar ?? null}, ${role})
-      on conflict (id) do nothing returning id`;
+      on conflict do nothing returning id`;
     if (row) return id;
   }
 }
@@ -83,6 +84,25 @@ export async function openSession(tx: Tx, accountId: string, days: number, renew
     insert into account_session (token_hash, account_id, expires_at, renews)
     values (${hash}, ${accountId}, now() + ${days} * interval '1 day', ${renews})`;
   return { id: accountId, name: account.name, token };
+}
+
+/** Ends every way into an account that was open until now: browsers, its token and unused links. */
+export async function endAccess(tx: Tx, accountId: string, except: string | null = null): Promise<void> {
+  await tx`delete from account_session where account_id = ${accountId} and token_hash is distinct from ${except}`;
+  await tx`update account set token_hash = null where id = ${accountId}`;
+  await tx`update invite set uses_left = 0 where account_id = ${accountId}`;
+}
+
+/** Someone else got a way into this account. It ends the others, so it cannot go unnoticed, and the person can see it. */
+export async function enteredBy(tx: Tx, accountId: string, by: string, how: 'link' | 'token'): Promise<void> {
+  await endAccess(tx, accountId);
+  await tx`insert into account_entry (account_id, made_by, how) values (${accountId}, ${by}, ${how})`;
+}
+
+async function useLink(tx: Tx, invite: Invite & { account_id: string }): Promise<string> {
+  await consume(tx, invite);
+  if (invite.created_by !== invite.account_id) await enteredBy(tx, invite.account_id, invite.created_by, 'link');
+  return invite.account_id;
 }
 
 const attach = (tx: Tx, who: Identity, accountId: string) =>
@@ -125,15 +145,14 @@ export async function admit(tx: Tx, who: Identity, inviteHash: string | null, se
   if (inviteHash && !invite) throw badInvite();
   if (invite?.account_id) {
     await connect(tx, who, invite.account_id);
-    await consume(tx, invite);
-    return invite.account_id;
+    return useLink(tx, { ...invite, account_id: invite.account_id });
   }
   if (invite?.email && invite.email !== who.email) {
     throw new ApiError(403, 'wrong_email', 'this invite is for a different email address; sign in with the one it was sent to');
   }
   if (!invite && who.email) {
     [invite = null] = await tx<Invite[]>`
-      select id, role, email, account_id, expires_at from invite
+      select id, role, email, account_id, created_by, expires_at from invite
       where email = ${who.email} and account_id is null and uses_left > 0 and expires_at > now()
       order by created_at desc limit 1 for update`;
   }
@@ -152,6 +171,7 @@ export async function join(tx: Tx, code: string, name: string | null, hasProvide
   if (!invite) throw badInvite();
   if (!invite.account_id && hasProviders) throw conflict('this graph has sign-in; continue with one of its providers');
   if (!invite.account_id && !name) throw new ApiError(400, 'name_required', 'tell people here your name');
+  if (invite.account_id) return useLink(tx, { ...invite, account_id: invite.account_id });
   await consume(tx, invite);
-  return invite.account_id ?? (await createAccount(tx, { name }, invite.role));
+  return createAccount(tx, { name }, invite.role);
 }

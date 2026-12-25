@@ -342,6 +342,45 @@ describe('accounts and sessions', () => {
     expect((await make()).status).toBe(201);
   });
 
+  it('nobody enters an account unseen: a link or token someone else made ends the other ways in, and is listed', async () => {
+    const { link } = (await bare.post('/v0/admin/invites', {}, admin)).body;
+    const mia = (await bare.post('/v0/auth/join', { code: codeOf(link), name: 'Mia' })).body;
+    const me = async (token: string) => (await bare.get('/v0/me', bearer(token))).body;
+    expect((await me(mia.token)).entries).toEqual([]);
+
+    const own = (await bare.post('/v0/me/sign-in-link', {}, bearer(mia.token))).body;
+    const second = (await bare.post('/v0/auth/join', { code: codeOf(own.link) })).body.token;
+    expect(await me(mia.token)).toMatchObject({ sessions: 2, entries: [] });
+
+    const owner = await account('nosy', 'owner');
+    const made = (await bare.post(`/v0/admin/users/${mia.id}/sign-in-link`, {}, owner)).body;
+    expect((await me(mia.token)).sessions).toBe(2);
+    const third = (await bare.post('/v0/auth/join', { code: codeOf(made.link) })).body.token;
+    for (const token of [mia.token, second]) expect((await bare.get('/v0/me', bearer(token))).status).toBe(401);
+    expect(await me(third)).toMatchObject({ sessions: 1, entries: [{ how: 'link', by: { id: `nosy_${tag}`, name: 'nosy' } }] });
+
+    const { token } = (await bare.post(`/v0/admin/users/${mia.id}/token`, {}, admin)).body;
+    expect((await bare.get('/v0/me', bearer(third))).status).toBe(401);
+    expect((await me(token)).entries.map((e: any) => [e.how, e.by.id])).toEqual([['token', 'admin'], ['link', `nosy_${tag}`]]);
+  });
+
+  it('someone who signs in with a provider cannot make a link around it', async () => {
+    expect((await t.post('/v0/me/sign-in-link', {}, bearer((await newcomer()).token))).status).toBe(409);
+  });
+
+  it('signing out the other browsers keeps this one, and ends a token others may know', async () => {
+    const a = await newcomer();
+    const b = (await signIn(a.who)).body.token;
+    expect((await t.post('/v0/auth/sign-out?others=true', {}, bearer(b))).body).toEqual({ ok: true });
+    expect((await t.get('/v0/me', bearer(a.token))).status).toBe(401);
+    expect((await t.get('/v0/me', bearer(b))).body.sessions).toBe(1);
+
+    const handed = (await account('handed')).authorization.slice(7);
+    const { token } = (await t.post('/v0/auth/sign-out?others=true', {}, bearer(handed))).body;
+    expect((await t.get('/v0/me', bearer(handed))).status).toBe(401);
+    expect((await t.get('/v0/me', bearer(token))).status).toBe(200);
+  });
+
   it('with a provider configured, an invite needs a real sign-in', async () => {
     expect((await t.post('/v0/auth/join', { code: codeOf((await invite()).link), name: 'Typed Name' })).status).toBe(409);
   });

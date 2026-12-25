@@ -141,7 +141,7 @@ export async function publish(
   deps: { db: Db; writer: Writer },
   vocab: Vocab,
   body: Changes,
-  who: { userId: string; meta?: EditMeta; use?: ReadonlyMap<string, EntityRef>; then?: PeopleActor['then'] },
+  who: { userId: string; meta?: EditMeta; use?: ReadonlyMap<string, EntityRef>; then?: PeopleActor['then']; rehearsal?: boolean },
 ): Promise<Published> {
   const ids = new Map<string, string>([...(who.use ?? [])].map(([key, ref]) => [key, ref.id]));
   const fresh = Object.entries(body.new).filter(([key]) => !ids.has(key));
@@ -175,6 +175,7 @@ export async function publish(
   const actor: PeopleActor = {
     kind: 'people',
     userId: who.userId,
+    ...(who.rehearsal ? { rehearsal: true } : {}),
     meta: { note: body.note ?? null, ...who.meta },
     then: async (tx, made) => {
       action = made;
@@ -193,6 +194,7 @@ export async function rehearse(deps: { db: Db; writer: Writer }, vocab: Vocab, b
   try {
     await publish(deps, vocab, body, {
       userId,
+      rehearsal: true,
       then: async () => {
         throw new Rehearsed();
       },
