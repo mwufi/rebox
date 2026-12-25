@@ -2,13 +2,15 @@
 
 Rebox works without any of this: the setup link makes you the owner, and invite links let others in by name. A provider lets people come back on their own and lets you admit a whole work domain.
 
-Set `REBOX_ORIGINS` to the address people use, for example `https://graph.example.org`. The first address in the list is the one invite links use. Every provider sends people back to one place, which you register exactly as written:
+On a server made with `./rebox`, the address is already set, and `./rebox set GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=...` changes settings and restarts. Elsewhere, set `REBOX_ORIGINS` to the address people use, for example `https://graph.example.org`, and restart the API after a change. The first address in the list is the one invite links use.
+
+Every provider sends people back to one place, which you register exactly as written:
 
 ```
 https://graph.example.org/auth/callback
 ```
 
-A provider appears on the sign-in page once its settings are present. Restart the API after a change.
+A provider appears on the sign-in page once its settings are present.
 
 ## Google
 
@@ -53,7 +55,7 @@ The first command starts a stand-in provider that lets you sign in as any of thr
 
 ## If you are locked out
 
-With the admin token, make a one-time link into your account:
+Run `./rebox sign-in-link <your id>` on the server. Elsewhere, make a one-time link into your account with the admin token:
 
 ```
 curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://graph.example.org/v0/admin/users/<your id>/sign-in-link

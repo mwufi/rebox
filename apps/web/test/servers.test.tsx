@@ -8,7 +8,7 @@ import { ServerGate, ServerSwitcher } from '../src/components/Servers';
 import { kindPhrase } from '../src/lib/format';
 import { clearCache } from '../src/lib/hooks';
 import { kindLooks, kindStyles, lookOf } from '../src/lib/kinds';
-import { HOME, adminTokenKey, entryFor, locate, parseServerUrl, readServers, removeServer, saveServer, serverHref, urlOfKey } from '../src/lib/servers';
+import { HOME, entryFor, locate, parseServerUrl, readServers, removeServer, saveServer, serverHref, urlOfKey } from '../src/lib/servers';
 import { ServerProvider } from '../src/lib/session';
 import { HomePage } from '../src/pages/Home';
 import { AccountMenu } from '../src/components/AccountMenu';
@@ -73,22 +73,17 @@ describe('server addresses', () => {
     localStorage.setItem('rebox.servers', '{not json');
     expect(readServers()).toEqual([{ key: HOME, url: '' }]);
   });
-
-  it('keeps one admin token per server', () => {
-    expect(adminTokenKey(HOME)).toBe('rebox.adminToken');
-    expect(adminTokenKey('books.example.com')).toBe('rebox.adminToken:books.example.com');
-  });
 });
 
 describe('the client', () => {
-  it('sends the server token unless a call brings its own', async () => {
+  it('sends the sign-in with every call', async () => {
     const m = mockFetch({ 'GET /v0/server': () => BOOKS, 'GET /v0/review?status=open': () => [] });
     const client = createClient({ base: 'https://books.example.com/', token: 'rbxu_ada_x', fetch: m.fetch });
     await client.server();
-    await client.review('admin-token');
+    await client.review();
     expect(m.calls.map((c) => [c.url, c.headers.authorization])).toEqual([
       ['https://books.example.com/v0/server', 'Bearer rbxu_ada_x'],
-      ['https://books.example.com/v0/review?status=open', 'Bearer admin-token'],
+      ['https://books.example.com/v0/review?status=open', 'Bearer rbxu_ada_x'],
     ]);
     expect(client.base).toBe('https://books.example.com');
   });
@@ -272,11 +267,12 @@ describe('home', () => {
 });
 
 describe('search', () => {
-  it('opens with a key, looks in every graph, and opens a result with Enter', async () => {
+  it('opens with a key, looks in the other graphs only when asked, and opens a result with Enter', async () => {
     const assign = vi.fn();
     vi.stubGlobal('location', { ...window.location, origin: 'http://localhost:3000', host: 'localhost:3000', assign });
     saveServer({ key: 'books.example.com', url: 'https://books.example.com', name: 'Reading Room' });
-    vi.stubGlobal('fetch', mockFetch({ 'GET /v0/search*': () => [{ id: 'rbx:author:ada', kind: 'author', name: 'Ada Leverson', score: 1 }] }).fetch);
+    const books = mockFetch({ 'GET /v0/search*': () => [{ id: 'rbx:author:ada', kind: 'author', name: 'Ada Leverson', score: 1 }] });
+    vi.stubGlobal('fetch', books.fetch);
     renderWith(SF, <Layout />, HOME, {
       'GET /v0/stats': () => ({ entities: { company: 2 }, claims: 1, layers: [], last_seq: 0 }),
       'GET /v0/search*': () => [
@@ -287,11 +283,14 @@ describe('search', () => {
     await screen.findByRole('button', { name: 'SF Startups' });
     await userEvent.keyboard('/');
     await userEvent.type(await screen.findByRole('combobox', { name: 'Search' }), 'ada');
+    const here = within(await screen.findByRole('group', { name: 'SF Startups' })).getAllByRole('option');
+    expect(books.calls.filter((c) => c.url.includes('/v0/search'))).toEqual([]);
+    await userEvent.click(screen.getByRole('option', { name: 'Search 1 other graph' }));
     const there = within(await screen.findByRole('group', { name: 'Reading Room' })).getByRole('option');
-    const here = within(screen.getByRole('group', { name: 'SF Startups' })).getAllByRole('option');
+    screen.getByRole('combobox', { name: 'Search' }).focus();
     expect(here.map((o) => o.querySelector('.menu-label')!.textContent)).toEqual(['Ada', 'Nada']);
     expect(there.textContent).toContain('Ada Leverson');
-    await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+    await userEvent.keyboard('{Enter}');
     expect(assign).toHaveBeenCalledWith('/s/books.example.com/e/rbx%3Aauthor%3Aada');
   });
 });

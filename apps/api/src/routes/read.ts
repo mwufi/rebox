@@ -38,9 +38,10 @@ export function readRoutes(deps: Deps) {
     const stats = await db.withView(v, async (tx) => {
       const [kinds, layers, [seq]] = await Promise.all([
         tx<{ kind: string; n: number }[]>`
-          select kind, count(*)::int as n from entity where merged_into is null group by kind order by kind`,
+          select kind, sum(entities)::int as n from entity_count group by kind having sum(entities) > 0 order by kind`,
         tx<{ id: string; claims: number }[]>`
-          select layer_id as id, count(*)::int as claims from claim group by layer_id order by layer_id`,
+          select layer_id as id, sum(claims)::int as claims from claim_count
+          group by layer_id having sum(claims) > 0 order by layer_id`,
         // Only what this caller may see: the newest number overall would tick with every private write.
         tx<{ last_seq: string | null }[]>`
           select seq::text as last_seq from change

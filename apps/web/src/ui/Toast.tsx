@@ -10,12 +10,12 @@ export interface ToastOptions {
 
 /** Says what just happened, from anywhere: `toast('Copied')`. */
 export function toast(message: string, { tone, action }: ToastOptions = {}): void {
-  manager.add({
+  const id: string = manager.add({
     title: message,
     type: tone,
-    timeout: tone === 'error' ? 8000 : 4000,
+    timeout: tone === 'error' || action ? 8000 : 4000,
     ...(tone === 'error' ? { priority: 'high' as const } : {}),
-    ...(action ? { actionProps: { children: action.label, onClick: action.onClick } } : {}),
+    ...(action ? { actionProps: { children: action.label, onClick: () => (manager.close(id), action.onClick()) } } : {}),
   });
 }
 

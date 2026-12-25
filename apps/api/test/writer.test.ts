@@ -1,3 +1,4 @@
+import { mintPrefix } from '../src/auth.js';
 import { describe, expect, it } from 'vitest';
 import { ADMIN, mint, nameClaim, ref, setupApp, uid } from './helpers.js';
 
@@ -198,7 +199,7 @@ describe('POST /internal/claims', () => {
     await t.owner`insert into layer (id, scope, owner, source) values ('user/wtest/gmail', 'user', 'wtest', 'gmail') on conflict do nothing`;
     const pub = uid('person');
     expect((await t.write('public/test', [nameClaim(pub, 'Public Person')])).status).toBe(200);
-    const priv = uid('person');
+    const priv = `local:person:${mintPrefix({ scope: 'user', owner: 'wtest' })}contact`;
     const res = await t.write('user/wtest/gmail', [
       nameClaim(priv, 'Private Contact'),
       { subject: ref(priv), predicate: 'email', value: 'contact@example.com', source_ref: 'g:1' },
@@ -206,5 +207,51 @@ describe('POST /internal/claims', () => {
     ]);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ written: 3, minted: 1 });
+  });
+
+  it('a private layer mints only its own local ids, but may name entities that exist', async () => {
+    await t.owner`insert into layer (id, scope, owner, source) values ('firm/wtest', 'firm', null, 'wtest') on conflict do nothing`;
+    const fresh = uid('company');
+    const refused = await t.write('firm/wtest', [nameClaim(fresh, 'Stealth Co'), nameClaim('local:company:u0123456789-x', 'Not ours')]);
+    expect(refused.status).toBe(400);
+    expect(refused.body.details).toEqual([
+      { index: 0, message: 'ids you mint must look like local:company:t-<id>' },
+      { index: 1, message: 'ids you mint must look like local:company:t-<id>' },
+    ]);
+    const pub = uid('company');
+    await t.write('public/test', [nameClaim(pub, 'Known Co')]);
+    const ok = await t.write('firm/wtest', [nameClaim(pub, 'Our name for it'), nameClaim('local:company:t-stealth', 'Stealth Co')]);
+    expect(ok.body).toEqual({ written: 2, minted: 1 });
+  });
+
+  it('a public write takes over an id that a private layer minted earlier', async () => {
+    await t.owner`insert into layer (id, scope, owner, source) values ('firm/wtest', 'firm', null, 'wtest') on conflict do nothing`;
+    const [taken, other, hidden] = [uid('company'), uid('company'), uid('company')];
+    for (const id of [taken, other, hidden]) {
+      await t.owner`insert into entity (id, kind, home_layer) values (${id}, 'company', 'firm/wtest')`;
+      await t.owner`insert into claim (layer_id, subject, predicate, value, source_ref) values ('firm/wtest', ${id}, 'name', '"Secret codename"', 'old')`;
+    }
+    await t.owner`update entity set merged_into = ${hidden} where id = ${taken}`;
+    expect((await t.get(`/v0/entities/${taken}`)).status).toBe(404);
+
+    const res = await t.write('public/test', [nameClaim(taken, 'Found In Public')]);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const page = await t.get(`/v0/entities/${taken}`);
+    expect(page.status).toBe(200);
+    expect(page.body).toMatchObject({ id: taken, name: 'Found In Public' });
+    expect(JSON.stringify(page.body)).not.toContain('Secret codename');
+    // Nothing else of the private layer became visible, and only a mint takes an id over.
+    expect((await t.get(`/v0/entities/${other}`)).status).toBe(404);
+    expect((await t.write('public/test', [{ subject: ref(other), predicate: 'name', value: 'x', source_ref: 'x' }])).status).toBe(400);
+    expect((await t.get(`/v0/entities/${hidden}`)).status).toBe(404);
+  });
+
+  it('only a write to a public layer can take entities over', async () => {
+    const id = uid('company');
+    await t.owner`insert into entity (id, kind, home_layer) values (${id}, 'company', 'firm/wtest')`;
+    const call = (writable: string, layer: string) =>
+      t.db.withView({ visible: [], writable: [writable] }, (tx) => tx`select rebox_publish_entities(${[id]}::text[], ${layer})`);
+    await expect(call('public/test', 'firm/wtest')).rejects.toThrow(/public layer/);
+    await expect(call('firm/wtest', 'public/test')).rejects.toThrow(/public layer/);
   });
 });

@@ -41,7 +41,7 @@ export function AppRoutes() {
         <Route path="review" element={<ReviewPage />} />
         <Route path="workers" element={<WorkersPage />} />
         <Route path="workers/:id" element={<WorkerPage />} />
-        <Route path="lists" element={<ListsPage />} />
+        <Route path="lists/:id?" element={<ListsPage />} />
         <Route
           path="crm/:space/*"
           element={

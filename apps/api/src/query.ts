@@ -164,7 +164,7 @@ export function planQuery(body: unknown, vocab: Vocab): QueryPlan {
     if (!p.meta.filterable) return fail(`predicate ${p.id} is not filterable`);
     if ('edge' in f) {
       if (!isEdge(p)) return fail(`${p.id} is an attribute; use {attr}`);
-      const kindOk = f.edge.dir === 'out' ? p.subject_kinds.includes(q.find) : p.object_kind === q.find;
+      const kindOk = f.edge.dir === 'out' ? p.subject_kinds.includes(q.find) : p.object_kind === q.find || p.object_kind === '*';
       if (!kindOk) return fail(`${p.id} (dir ${f.edge.dir}) cannot apply to kind ${q.find}`);
       const d = f.edge.during;
       if (d?.from && d.to && isoToMs(d.from) > isoToMs(d.to)) return fail('during.from must not be after during.to');

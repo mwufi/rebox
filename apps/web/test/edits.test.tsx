@@ -1,0 +1,150 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { describe, expect, it, vi } from 'vitest';
+import { createClient, type HistoryEvent, type ServerCard } from '../src/api';
+import { EditFact, NewEntry, readDate } from '../src/components/EditFact';
+import { History } from '../src/components/History';
+import { clearCache } from '../src/lib/hooks';
+import { HOME } from '../src/lib/servers';
+import { ServerProvider } from '../src/lib/session';
+import { Toaster } from '../src/ui';
+import { ODILE, PREDICATES, QUILLWORK, mockFetch, ref } from './fixtures';
+
+const quill = ref(QUILLWORK.id, 'Quillwork');
+const PUBLISHER: ServerCard['you'] = { role: 'user', id: 'ada', name: 'Ada', can_read: true, can: { publish: true, suggest: true } };
+const MEMBER: ServerCard['you'] = { role: 'user', id: 'cy', name: 'Cy', can_read: true, can: { suggest: true } };
+
+function show(you: ServerCard['you'], ui: ReactNode, routes: Parameters<typeof mockFetch>[0] = {}) {
+  clearCache();
+  const m = mockFetch({
+    'GET /v0/server': () => ({ rebox: 'v0', name: 'North Beam', description: null, access: 'public', kinds: [], you }),
+    'GET /v0/predicates': () => PREDICATES,
+    'POST /v0/edits': () => ({ published: true, entities: {}, action: 'a1' }),
+    ...routes,
+  });
+  render(
+    <ServerProvider serverKey={HOME} client={createClient({ fetch: m.fetch })}>
+      <MemoryRouter>{ui}</MemoryRouter>
+      <Toaster />
+    </ServerProvider>,
+  );
+  return { ...m, posts: () => m.calls.filter((c) => c.method === 'POST').map((c) => c.body) };
+}
+
+describe('EditFact', () => {
+  const batch = QUILLWORK.facts.find((f) => f.predicate === 'yc_batch')!;
+
+  it('publishes a changed value', async () => {
+    const done = vi.fn();
+    const { posts } = show(PUBLISHER, <EditFact entity={quill} fact={batch} onDone={done} />);
+    const field = await screen.findByLabelText('YC batch');
+    expect((field as HTMLInputElement).value).toBe('W24');
+    await userEvent.clear(field);
+    await userEvent.type(field, 'S24');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(done).toHaveBeenCalled());
+    expect(posts()).toEqual([{ changes: [{ op: 'set', subject: { id: quill.id }, predicate: 'yc_batch', value: 'S24' }] }]);
+  });
+
+  it('asks someone who suggests where it comes from', async () => {
+    const { posts } = show(MEMBER, <EditFact entity={quill} fact={batch} />, { 'POST /v0/edits': () => ({ published: false, suggestion: {} }) });
+    await userEvent.type(await screen.findByLabelText('YC batch'), '!');
+    await userEvent.click(screen.getByRole('button', { name: 'Suggest' }));
+    expect(screen.getByRole('alert').textContent).toContain('Say where this comes from');
+    expect(posts()).toEqual([]);
+    await userEvent.type(screen.getByLabelText('Where this comes from'), 'https://example.com/a');
+    await userEvent.click(screen.getByRole('button', { name: 'Suggest' }));
+    expect(await screen.findByText('Sent to the stewards')).toBeTruthy();
+    expect(posts()).toMatchObject([{ source: 'https://example.com/a' }]);
+  });
+
+  it('keeps what it does not show when a link changes, and replaces the old one', async () => {
+    const job = ODILE.facts.find((f) => f.object?.name === 'Halyard Data')!;
+    const { posts } = show(PUBLISHER, <EditFact entity={ref(ODILE.id, ODILE.name)} fact={job} />, {
+      'GET /v0/entities?*': () => [job.object],
+      'GET /v0/search*': () => [],
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear Worked at' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Not here yet? Add it' }));
+    await userEvent.type(screen.getByLabelText('Name of the new company'), 'Halyard Two');
+    const until = screen.getByLabelText('Until');
+    await userEvent.clear(until);
+    await userEvent.type(until, 'soon');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('alert').textContent).toContain('Write a date as');
+    await userEvent.clear(until);
+    await userEvent.type(until, '2021-08');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]).toEqual({
+      new: { it: { kind: 'company' } },
+      changes: [
+        { op: 'remove', subject: { id: ODILE.id }, predicate: 'worked_at', object: { id: job.object!.id } },
+        { op: 'set', subject: { new: 'it' }, predicate: 'name', value: 'Halyard Two' },
+        { op: 'set', subject: { id: ODILE.id }, predicate: 'worked_at', object: { new: 'it' }, value: { title: 'Product Manager' }, valid_from: '2017-03-01', valid_to: '2021-08-01' },
+      ],
+    });
+  });
+
+  it('removes after asking', async () => {
+    const { posts } = show(PUBLISHER, <EditFact entity={quill} fact={batch} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    expect(posts()).toEqual([]);
+    await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(posts()).toEqual([{ changes: [{ op: 'remove', subject: { id: quill.id }, predicate: 'yc_batch', value: 'W24' }] }]));
+  });
+
+  it('is not there for a visitor', async () => {
+    const m = show({ role: 'anonymous', can_read: true, can: {} }, <><p>page</p><EditFact entity={quill} fact={batch} /></>);
+    await screen.findByText('page');
+    await waitFor(() => expect(m.calls.length).toBeGreaterThan(0));
+    expect(screen.queryByLabelText('YC batch')).toBeNull();
+  });
+});
+
+it('reads a date written in parts, and nothing else', () => {
+  expect(['2023', '2023-5', '2023-05-09', 'May 2023', ''].map(readDate)).toEqual(['2023-01-01', '2023-05-01', '2023-05-09', null, null]);
+});
+
+it('NewEntry says so when the entry is already here', async () => {
+  show(PUBLISHER, <NewEntry kind="company" open onClose={() => {}} />, {
+    'POST /v0/edits': () => new Response(JSON.stringify({ error: 'exists', message: 'exists', entities: { it: quill } }), { status: 409 }),
+  });
+  await userEvent.type(await screen.findByLabelText('Name'), 'Quillwork');
+  await userEvent.type(screen.getByLabelText('Domain'), 'quillwork.example');
+  await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('That is already here: Quillwork');
+});
+
+describe('History', () => {
+  const edit = (id: string, by: string, undone = false): HistoryEvent => ({
+    type: 'edit',
+    id,
+    at: '2026-12-01T10:00:00.000Z',
+    by: { id: by, name: by },
+    layer: 'public/people',
+    approved_by: null,
+    note: null,
+    source: null,
+    undoes: null,
+    undone,
+    changes: [{ subject: quill, predicate: 'yc_batch', object: null, before: { value: 'W24', valid_from: null, valid_to: null }, after: { value: 'S24', valid_from: null, valid_to: null } }],
+  }) as HistoryEvent;
+  const page = '/v0/entities/rbx%3Acompany%3Aquillwork/history';
+
+  it('offers Undo on the changes this person may take back', async () => {
+    const onChange = vi.fn();
+    const m = show(PUBLISHER, <History id={quill.id} onChange={onChange} />, {
+      [`GET ${page}`]: () => ({ events: [edit('a1', 'ada'), edit('b1', 'bo'), edit('a0', 'ada', true)], next: null }),
+      'POST /v0/edits/a1/undo': () => ({ action: 'a2' }),
+    });
+    const items = await screen.findAllByRole('listitem');
+    expect(items.map((li) => within(li).queryByRole('button', { name: 'Undo' }) !== null)).toEqual([true, false, false]);
+    expect(within(items[2]!).getByText('undone')).toBeTruthy();
+    await userEvent.click(within(items[0]!).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    expect(m.calls.some((c) => c.url === '/v0/edits/a1/undo')).toBe(true);
+  });
+});

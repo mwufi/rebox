@@ -162,6 +162,3 @@ export function entryFor(key: string, list: ServerEntry[] = readServers()): Serv
 }
 
 export const hostLabel = (e: ServerEntry, homeHost: string) => (e.key === HOME ? homeHost : e.key);
-
-/** The admin token (Review page) is kept per server, so it is never sent to another one. */
-export const adminTokenKey = (key: string) => (key === HOME ? 'rebox.adminToken' : `rebox.adminToken:${key}`);

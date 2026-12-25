@@ -1,12 +1,17 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
-import { createClient, type ReviewItem } from '../src/api';
-import { ApiContext, clearCache } from '../src/lib/hooks';
-import { ReviewPage, TOKEN_KEY } from '../src/pages/Review';
+import { createClient, type Removal, type ReviewItem, type ServerCard, type Suggestion } from '../src/api';
+import { clearCache } from '../src/lib/hooks';
+import { HOME } from '../src/lib/servers';
+import { ServerProvider } from '../src/lib/session';
+import { ReviewPage } from '../src/pages/Review';
+import { Toaster } from '../src/ui';
 import { PREDICATES, QUILLWORK, mockFetch, ref } from './fixtures';
 
 const DUPE = { ...QUILLWORK, id: 'rbx:company:quillwork-inc', name: 'Quillwork Inc', facts: QUILLWORK.facts.slice(0, 3), incoming: [] };
+const quill = ref(QUILLWORK.id, 'Quillwork');
 
 const ITEM: ReviewItem = {
   id: 7,
@@ -18,96 +23,170 @@ const ITEM: ReviewItem = {
   resolved_by: null,
   created_at: '2026-10-31T10:00:00.000Z',
   resolved_at: null,
-  candidates: [ref(QUILLWORK.id, 'Quillwork'), ref(DUPE.id, 'Quillwork Inc')],
+  candidates: [quill, ref(DUPE.id, 'Quillwork Inc')],
 };
 
-function setup(extra: Parameters<typeof mockFetch>[0] = {}) {
+const suggestion = (p: Partial<Suggestion> = {}): Suggestion => ({
+  id: 3,
+  created_at: '2026-12-01T10:00:00.000Z',
+  author: { id: 'cy', name: 'Cy' },
+  note: null,
+  source: 'https://example.com/batch',
+  status: 'open',
+  decided_by: null,
+  decided_at: null,
+  reason: null,
+  changes: [{ op: 'set', subject: quill, predicate: 'yc_batch', value: 'S24', object: null, valid_from: null, valid_to: null, current: { value: 'W24', valid_from: null, valid_to: null } }],
+  ...p,
+});
+
+const REMOVAL: Removal = {
+  id: 9,
+  entity: ref('rbx:person:odile', 'Odile Fernsby'),
+  status: 'open',
+  reason: 'This is me',
+  requested_by: { id: 'cy', name: 'Cy' },
+  requested_at: '2026-12-01T10:00:00.000Z',
+  decided_by: null,
+  decided_at: null,
+};
+
+const STEWARD: ServerCard['you'] = { role: 'user', id: 'ada', name: 'Ada', can_read: true, can: { review: true, publish: true, suggest: true } };
+const OWNER: ServerCard['you'] = { ...STEWARD, can: { ...STEWARD.can, remove: true } };
+
+function setup(you: ServerCard['you'], extra: Parameters<typeof mockFetch>[0] = {}) {
   clearCache();
   const m = mockFetch({
+    'GET /v0/server': () => ({ rebox: 'v0', name: 'North Beam', description: null, access: 'public', kinds: [], sign_in: [{ id: 'google', name: 'Google' }], you }),
     'GET /v0/predicates': () => PREDICATES,
-    'GET /v0/review?status=open': (_b, init) =>
-      (init.headers as Record<string, string>).authorization === 'Bearer good-token'
-        ? [ITEM]
-        : new Response(JSON.stringify({ error: 'unauthorized', message: 'invalid or missing credentials' }), { status: 401 }),
+    'GET /v0/suggestions': () => ({ suggestions: [], next: null }),
+    'GET /v0/review?status=open': () => [],
+    'GET /v0/removals': () => [],
+    'GET /v0/removals?status=done': () => [],
     'GET /v0/entities/rbx%3Acompany%3Aquillwork': () => QUILLWORK,
     'GET /v0/entities/rbx%3Acompany%3Aquillwork-inc': () => DUPE,
-    'POST /v0/admin/merge': (b) => ({ merged: b, review_id: 7, seq: 100 }),
-    'POST /v0/admin/review/7/dismiss': () => ({ ...ITEM, status: 'dismissed' }),
     ...extra,
   });
   render(
-    <ApiContext.Provider value={createClient({ fetch: m.fetch })}>
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <ServerProvider serverKey={HOME} client={createClient({ fetch: m.fetch })}>
+      <MemoryRouter>
         <ReviewPage />
       </MemoryRouter>
-    </ApiContext.Provider>,
+      <Toaster />
+    </ServerProvider>,
   );
-  return m;
+  return { ...m, posts: () => m.calls.filter((c) => c.method === 'POST').map((c) => [c.url, c.body]) };
 }
 
-async function unlock(token = 'good-token') {
-  fireEvent.change(screen.getByLabelText('Admin token'), { target: { value: token } });
-  fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
-}
-
-describe('ReviewPage', () => {
-  it('asks for the token, keeps it in sessionStorage only, and lists items', async () => {
-    const m = setup();
-    expect(m.calls).toHaveLength(0);
-    await unlock();
-    const card = await screen.findByRole('article', { name: 'Review item 7' });
-    expect(within(card).getByText('same website, different names')).toBeTruthy();
-    expect(within(card).getByRole('link', { name: 'Quillwork Inc' })).toBeTruthy();
-    expect(sessionStorage.getItem(TOKEN_KEY)).toBe('good-token');
-    expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
-    expect(m.calls.find((c) => c.url.startsWith('/v0/review'))!.headers.authorization).toBe('Bearer good-token');
-    // Side-by-side summaries load each candidate; shared values are marked.
-    await waitFor(() => expect(within(card).getAllByTitle('Same on every candidate').length).toBeGreaterThan(0));
-  });
-
-  it('merges the other candidates into the kept one, resolving the review item', async () => {
-    const m = setup();
-    await unlock();
-    const card = await screen.findByRole('article', { name: 'Review item 7' });
-    const keep = within(card).getAllByRole('button', { name: 'Keep this, merge others in' });
-    fireEvent.click(keep[0]!);
-    await waitFor(() => expect(screen.queryByRole('article', { name: 'Review item 7' })).toBeNull());
-    const merges = m.calls.filter((c) => c.url === '/v0/admin/merge');
-    expect(merges).toHaveLength(1);
-    expect(merges[0]!.method).toBe('POST');
-    expect(merges[0]!.body).toEqual({ from: DUPE.id, into: QUILLWORK.id, review_id: 7 });
-    expect(merges[0]!.headers.authorization).toBe('Bearer good-token');
-    expect(screen.getByRole('status').textContent).toContain('Merged Quillwork Inc into Quillwork');
-  });
-
-  it('dismisses an item', async () => {
-    const m = setup();
-    await unlock();
-    const card = await screen.findByRole('article', { name: 'Review item 7' });
-    fireEvent.click(within(card).getByRole('button', { name: /dismiss/i }));
-    await waitFor(() => expect(screen.queryByRole('article', { name: 'Review item 7' })).toBeNull());
-    const d = m.calls.filter((c) => c.method === 'POST');
-    expect(d.map((c) => c.url)).toEqual(['/v0/admin/review/7/dismiss']);
-    expect(d[0]!.headers.authorization).toBe('Bearer good-token');
-  });
-
-  it('shows API errors and keeps the item', async () => {
-    setup({
-      'POST /v0/admin/merge': () =>
-        new Response(JSON.stringify({ error: 'validation', details: [{ index: -1, message: 'rbx:company:quillwork-inc is already merged' }] }), { status: 400 }),
+describe('suggestions', () => {
+  it('shows what would change, publishes it, and can take that back', async () => {
+    const { posts } = setup(STEWARD, {
+      'GET /v0/suggestions': () => ({ suggestions: [suggestion()], next: null }),
+      'POST /v0/suggestions/3/accept': () => ({ ...suggestion({ status: 'accepted' }), action: 'a1' }),
+      'POST /v0/edits/a1/undo': () => ({ action: 'a2' }),
     });
-    await unlock();
-    const card = await screen.findByRole('article', { name: 'Review item 7' });
-    fireEvent.click(within(card).getAllByRole('button', { name: 'Keep this, merge others in' })[0]!);
-    expect((await within(card).findByRole('alert')).textContent).toContain('already merged');
-    expect(screen.getByRole('article', { name: 'Review item 7' })).toBeTruthy();
+    const card = await screen.findByRole('listitem', { name: 'Suggestion 3' });
+    expect(within(card).getByText('Cy')).toBeTruthy();
+    expect(await within(card).findByText('YC batch')).toBeTruthy();
+    expect(within(card).getByText('W24').closest('del')).toBeTruthy();
+    expect(within(card).getByText('S24').closest('del')).toBeNull();
+    expect(within(card).getByRole('link', { name: 'example.com/batch' }).getAttribute('href')).toBe('https://example.com/batch');
+    await userEvent.click(within(card).getByRole('button', { name: 'Accept' }));
+    expect(await screen.findByText('No suggestions waiting')).toBeTruthy();
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(posts()).toEqual([['/v0/suggestions/3/accept', {}], ['/v0/edits/a1/undo', {}]]));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
   });
 
-  it('forgets a rejected token', async () => {
-    setup();
-    await unlock('bad-token');
-    expect((await screen.findByRole('alert')).textContent).toContain('not accepted');
-    expect(sessionStorage.getItem(TOKEN_KEY)).toBeNull();
-    expect(screen.getByLabelText('Admin token')).toBeTruthy();
+  it('declines with a reason', async () => {
+    const { posts } = setup(STEWARD, {
+      'GET /v0/suggestions': () => ({ suggestions: [suggestion()], next: null }),
+      'POST /v0/suggestions/3/decline': () => suggestion({ status: 'declined' }),
+    });
+    const card = await screen.findByRole('listitem', { name: 'Suggestion 3' });
+    await userEvent.click(within(card).getByRole('button', { name: 'Decline' }));
+    await userEvent.type(await screen.findByLabelText('Reason'), 'It is W24{Enter}');
+    await waitFor(() => expect(posts()).toEqual([['/v0/suggestions/3/decline', { reason: 'It is W24' }]]));
+  });
+
+  it('shows an author their own, and lets them withdraw', async () => {
+    const { posts } = setup({ role: 'user', id: 'cy', name: 'Cy', can_read: true, can: { suggest: true } }, {
+      'GET /v0/suggestions?status=open': () => ({ suggestions: [suggestion()], next: null }),
+      'GET /v0/suggestions?status=declined': () => ({ suggestions: [suggestion({ id: 2, status: 'declined', reason: 'Already here' })], next: null }),
+      'GET /v0/suggestions?status=accepted': () => ({ suggestions: [], next: null }),
+      'POST /v0/suggestions/3/withdraw': () => suggestion({ status: 'withdrawn' }),
+    });
+    expect(await screen.findByRole('heading', { name: 'Your suggestions' })).toBeTruthy();
+    expect(await screen.findByText('Already here')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Withdraw' }));
+    await waitFor(() => expect(screen.queryByText('Waiting for a steward')).toBeNull());
+    expect(posts()).toEqual([['/v0/suggestions/3/withdraw', {}]]);
+  });
+
+  it('asks a visitor to sign in', async () => {
+    const m = setup({ role: 'anonymous', can_read: true, can: {} });
+    expect(await screen.findByRole('button', { name: 'Continue with Google' })).toBeTruthy();
+    expect(m.calls.filter((c) => c.url !== '/v0/server')).toEqual([]);
+  });
+});
+
+describe('duplicates', () => {
+  const routes = {
+    'GET /v0/review?status=open': () => [ITEM],
+    'POST /v0/admin/merge': (b: unknown) => ({ merged: b, review_id: 7, seq: 100 }),
+    'POST /v0/admin/split': () => ({ split: {}, seq: 101 }),
+    'POST /v0/admin/review/7/dismiss': () => ({ ...ITEM, status: 'dismissed' }),
+  };
+
+  it('opens on the queue that has something in it, and compares side by side', async () => {
+    setup(STEWARD, routes);
+    const item = await screen.findByRole('listitem', { name: 'Possible duplicate 7' });
+    expect(within(item).getByText('same website, different names')).toBeTruthy();
+    await waitFor(() => expect(within(item).getByRole('rowheader', { name: 'Description' }).closest('tr')!.className).toBe('same'));
+    expect(within(item).getByRole('rowheader', { name: 'YC batch' }).closest('tr')!.className).toBe('');
+  });
+
+  it('merges the other into the kept one, and can split it off again', async () => {
+    const { posts } = setup(STEWARD, routes);
+    await userEvent.click(await screen.findByRole('button', { name: `Merge into Quillwork, ${QUILLWORK.id}` }));
+    expect(await screen.findByText('No possible duplicates')).toBeTruthy();
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(posts()).toEqual([['/v0/admin/merge', { from: DUPE.id, into: QUILLWORK.id, review_id: 7 }], ['/v0/admin/split', { id: DUPE.id }]]));
+  });
+
+  it('keeps them apart', async () => {
+    const { posts } = setup(STEWARD, routes);
+    await userEvent.click(await screen.findByRole('button', { name: 'Not the same' }));
+    await waitFor(() => expect(posts()).toEqual([['/v0/admin/review/7/dismiss', {}]]));
+  });
+
+  it('says what went wrong and keeps the item', async () => {
+    setup(STEWARD, { ...routes, 'POST /v0/admin/merge': () => new Response(JSON.stringify({ error: 'validation', details: [{ index: -1, message: 'it is already merged' }] }), { status: 400 }) });
+    await userEvent.click(await screen.findByRole('button', { name: `Merge into Quillwork, ${QUILLWORK.id}` }));
+    expect((await screen.findAllByText(/already merged/)).length).toBeGreaterThan(0);
+    expect(screen.getByRole('listitem', { name: 'Possible duplicate 7' })).toBeTruthy();
+  });
+});
+
+describe('removals', () => {
+  it('lets a steward keep an entry, but not take it down', async () => {
+    const { posts } = setup(STEWARD, { 'GET /v0/removals': () => [REMOVAL], 'POST /v0/removals/9/dismiss': () => ({ ok: true }) });
+    expect(await screen.findByText('This is me')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Take down' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Keep it' }));
+    await waitFor(() => expect(posts()).toEqual([['/v0/removals/9/dismiss', {}]]));
+  });
+
+  it('lets an owner take it down, only with a reason', async () => {
+    const { posts } = setup(OWNER, { 'GET /v0/removals': () => [REMOVAL], 'POST /v0/entities/rbx%3Aperson%3Aodile/remove': () => ({ removal_id: 9, claims: 8 }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Take down' }));
+    const dialog = await screen.findByRole('dialog');
+    const go = within(dialog).getByRole('button', { name: 'Take down for good' }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Asked to be removed' } });
+    await userEvent.click(go);
+    await waitFor(() => expect(posts()).toEqual([['/v0/entities/rbx%3Aperson%3Aodile/remove', { reason: 'Asked to be removed' }]]));
+    expect(await screen.findByText('Nobody has asked for a removal')).toBeTruthy();
   });
 });

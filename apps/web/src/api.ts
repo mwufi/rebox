@@ -287,6 +287,8 @@ export interface ErrorBody {
   public?: boolean;
   retry_after?: number;
   details?: { index: number; message: string }[];
+  /** `exists` (§19): what is already on the graph, by the key it had in the request. */
+  entities?: Record<string, EntityRef>;
 }
 
 export class ApiError extends Error {
@@ -393,6 +395,80 @@ export interface GraphSettings {
   join_domains: { domain: string; role: 'member' | 'editor' }[];
 }
 
+/** What one claim says, or said. */
+export interface FactState {
+  value: unknown;
+  valid_from: string | null;
+  valid_to: string | null;
+  retract?: boolean;
+  evidence?: { url: string }[] | null;
+}
+
+type Target = { id: string } | { new: string };
+export interface EditBody {
+  new?: Record<string, { kind: string }>;
+  changes: { op: 'set' | 'remove'; subject: Target; predicate: string; value?: unknown; object?: Target; valid_from?: string | null; valid_to?: string | null }[];
+  note?: string;
+  source?: string;
+}
+
+export interface Suggestion {
+  id: number;
+  created_at: string;
+  author: { id: string; name: string | null };
+  note: string | null;
+  source: string | null;
+  status: 'open' | 'accepted' | 'declined' | 'withdrawn';
+  decided_by: { id: string; name: string | null } | null;
+  decided_at: string | null;
+  reason: string | null;
+  changes: {
+    op: 'set' | 'remove';
+    subject: EntityRef | NewRef;
+    predicate: string;
+    value: unknown;
+    object: EntityRef | NewRef | null;
+    valid_from: string | null;
+    valid_to: string | null;
+    current: FactState | null;
+  }[];
+}
+/** Something a suggestion would add. */
+export interface NewRef {
+  new: string;
+  kind: string;
+  name: string | null;
+}
+
+type Person = { id: string; name: string | null };
+export interface EditEvent {
+  type: 'edit';
+  id: string;
+  at: string;
+  by: Person;
+  approved_by: Person | null;
+  layer: string;
+  note: string | null;
+  undoes: string | null;
+  undone: boolean;
+  changes: { subject: EntityRef; predicate: string; object: EntityRef | null; before: FactState | null; after: FactState | null }[];
+}
+export type HistoryEvent =
+  | EditEvent
+  | { type: 'merge' | 'split'; at: string; by: Person; from: EntityRef; into: EntityRef }
+  | { type: 'bot'; at: string; worker: string; source: string; layer: string; facts: number };
+
+export interface Removal {
+  id: number;
+  entity: EntityRef;
+  status: 'open' | 'done' | 'dismissed' | 'lifted';
+  requested_by: Person | null;
+  requested_at: string;
+  reason: string | null;
+  decided_by: Person | null;
+  decided_at: string | null;
+}
+
 export interface Invite {
   id: string;
   role: GraphRole;
@@ -493,8 +569,8 @@ export function createClient(opts: ClientOptions = {}) {
     timeline: (id: string, p: { limit?: number; cursor?: string | null } & Sig = {}) =>
       call<Timeline>('GET', `/v0/entities/${enc(id)}/timeline${qs({ limit: p.limit, cursor: p.cursor })}`, p),
     wiki: (id: string, o: Sig = {}) => call<Wiki>('GET', `/v0/entities/${enc(id)}/wiki`, o),
-    generateWiki: (id: string, p: { token?: string; force?: boolean } = {}) =>
-      call<Wiki>('POST', `/v0/entities/${enc(id)}/wiki${qs({ force: p.force ? 'true' : undefined })}`, { token: p.token || undefined, body: {} }),
+    generateWiki: (id: string, p: { force?: boolean } = {}) =>
+      call<Wiki>('POST', `/v0/entities/${enc(id)}/wiki${qs({ force: p.force ? 'true' : undefined })}`, { body: {} }),
     query: (q: Query, o: Sig = {}) => call<QueryResult>('POST', '/v0/query', { body: q, ...o }),
     changes: (p: { after?: number; limit?: number } & Sig = {}) =>
       call<{ changes: Change[]; next: number }>('GET', `/v0/changes${qs({ after: p.after, limit: p.limit })}`, p),
@@ -534,19 +610,38 @@ export function createClient(opts: ClientOptions = {}) {
     createInvite: (body: { role: GraphRole; email?: string; uses?: number }) => call<Invite & { link: string }>('POST', '/v0/admin/invites', { body }),
     cancelInvite: (id: string) => call<{ ok: true }>('POST', `/v0/admin/invites/${enc(id)}/cancel`, { body: {} }),
 
+    // ── Changing the public graph (§19, §20) ──
+    edit: (body: EditBody) =>
+      call<{ published: true; entities: Record<string, string>; action: string | null } | { published: false; suggestion: Suggestion }>('POST', '/v0/edits', { body }),
+    undo: (action: string) => call<{ action: string }>('POST', `/v0/edits/${enc(action)}/undo`, { body: {} }),
+    history: (id: string, p: { before?: string | null } & Sig = {}) =>
+      call<{ events: HistoryEvent[]; next: string | null }>('GET', `/v0/entities/${enc(id)}/history${qs({ before: p.before })}`, p),
+    reportDuplicate: (id: string, of: string, note?: string) =>
+      call<{ review_id: number }>('POST', `/v0/entities/${enc(id)}/duplicate`, { body: { of, ...(note ? { note } : {}) } }),
+    suggestions: (p: { status?: Suggestion['status']; before?: string | null } & Sig = {}) =>
+      call<{ suggestions: Suggestion[]; next: string | null }>('GET', `/v0/suggestions${qs({ status: p.status, before: p.before })}`, p),
+    accept: (id: number) => call<Suggestion & { action: string | null }>('POST', `/v0/suggestions/${id}/accept`, { body: {} }),
+    decline: (id: number, reason?: string) => call<Suggestion>('POST', `/v0/suggestions/${id}/decline`, { body: reason ? { reason } : {} }),
+    withdraw: (id: number) => call<Suggestion>('POST', `/v0/suggestions/${id}/withdraw`, { body: {} }),
+    askRemoval: (id: string, reason: string) => call<{ id: number }>('POST', `/v0/entities/${enc(id)}/removal-request`, { body: { reason } }),
+    removals: (p: { status?: Removal['status'] } & Sig = {}) => call<Removal[]>('GET', `/v0/removals${qs({ status: p.status })}`, p),
+    dismissRemoval: (id: number) => call<{ ok: true }>('POST', `/v0/removals/${id}/dismiss`, { body: {} }),
+    takeDown: (id: string, reason: string) => call<{ removal_id: number; claims: number }>('POST', `/v0/entities/${enc(id)}/remove`, { body: { reason } }),
+    liftRemoval: (id: number) => call<{ ok: true }>('POST', `/v0/removals/${id}/lift`, { body: {} }),
+
     templates: (o: Sig = {}) => call<Template[]>('GET', '/v0/templates', o),
     applyTemplate: (body: { id: string; sample: boolean }) => call<{ sample_facts: number }>('POST', '/v0/admin/template', { body }),
     removeSample: () => call<{ removed: number; kept: number }>('DELETE', '/v0/admin/sample'),
 
     // ── Admin (§7) ──
-    review: (token: string, status: ReviewItem['status'] = 'open', o: Sig = {}) =>
-      call<ReviewItem[]>('GET', `/v0/review${qs({ status })}`, { token, ...o }),
-    merge: (token: string, body: { from: string; into: string; review_id?: number | null }) =>
-      call<{ merged: { from: string; into: string }; review_id: number | null; seq: number }>('POST', '/v0/admin/merge', { token, body }),
-    split: (token: string, id: string) =>
-      call<{ split: { id: string; from: string }; seq: number }>('POST', '/v0/admin/split', { token, body: { id } }),
-    dismiss: (token: string, reviewId: number) =>
-      call<ReviewItem>('POST', `/v0/admin/review/${enc(String(reviewId))}/dismiss`, { token, body: {} }),
+    review: (status: ReviewItem['status'] = 'open', o: Sig = {}) =>
+      call<ReviewItem[]>('GET', `/v0/review${qs({ status })}`, o),
+    merge: (body: { from: string; into: string; review_id?: number | null }) =>
+      call<{ merged: { from: string; into: string }; review_id: number | null; seq: number }>('POST', '/v0/admin/merge', { body }),
+    split: (id: string) =>
+      call<{ split: { id: string; from: string }; seq: number }>('POST', '/v0/admin/split', { body: { id } }),
+    dismiss: (reviewId: number) =>
+      call<ReviewItem>('POST', `/v0/admin/review/${enc(String(reviewId))}/dismiss`, { body: {} }),
   };
 }
 

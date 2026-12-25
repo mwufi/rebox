@@ -1,0 +1,146 @@
+/** What can be asked about a whole entry: that it is a duplicate, or that it should come down (CONTRACTS §19, §20). */
+import { Copy, EyeOff, Trash2 } from 'lucide-react';
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
+import type { EntityRef } from '../api';
+import { displayName } from '../lib/format';
+import { clearCache, useApi } from '../lib/hooks';
+import { useSession } from '../lib/session';
+import { sentence } from '../lib/signin';
+import { Button, Dialog, Input, Labeled, toast, type MenuItem } from '../ui';
+import { EntityPicker } from './EntityPicker';
+
+type Entry = Pick<EntityRef, 'id' | 'kind' | 'name'>;
+
+/** One dialog with a form: a title, its fields, and a button that sends it. */
+function Ask({ title, action, danger, ready, onSend, onClose, children }: { title: string; action: string; danger?: boolean; ready: boolean; onSend: () => Promise<void>; onClose: () => void; children: ReactNode }) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await onSend();
+    } catch (err) {
+      setError(sentence(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={onClose} title={title}>
+      <form className="edit-form" onSubmit={submit}>
+        {children}
+        {error && (
+          <p className="field-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="edit-actions">
+          <Button type="submit" variant={danger ? 'danger' : 'primary'} disabled={busy || !ready}>
+            {action}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+export function ReportDuplicate({ entity, onClose }: { entity: Entry; onClose: () => void }) {
+  const client = useApi();
+  const { refresh } = useSession();
+  const [of, setOf] = useState('');
+  return (
+    <Ask
+      title={`Is ${displayName(entity)} here twice?`}
+      action="Send to the stewards"
+      ready={!!of && of !== entity.id}
+      onClose={onClose}
+      onSend={async () => {
+        await client.reportDuplicate(entity.id, of);
+        refresh();
+        toast('Sent to the stewards');
+        onClose();
+      }}
+    >
+      <div className="labeled">
+        <span className="labeled-name">The same as</span>
+        <EntityPicker label="The same as" kind={entity.kind} value={of} onChange={setOf} placeholder={`Find the other ${entity.kind}`} />
+      </div>
+    </Ask>
+  );
+}
+
+export function AskRemoval({ entity, onClose }: { entity: Entry; onClose: () => void }) {
+  const client = useApi();
+  const { refresh } = useSession();
+  const [reason, setReason] = useState('');
+  return (
+    <Ask
+      title={`Ask to remove ${displayName(entity)}`}
+      action="Send to the owners"
+      ready={!!reason.trim()}
+      onClose={onClose}
+      onSend={async () => {
+        await client.askRemoval(entity.id, reason.trim());
+        refresh();
+        toast('Sent to the owners');
+        onClose();
+      }}
+    >
+      <Labeled label="Why">{(id) => <Input id={id} maxLength={1000} placeholder="This is me and I want to be taken off" value={reason} onChange={(e) => setReason(e.target.value)} />}</Labeled>
+    </Ask>
+  );
+}
+
+export function TakeDown({ entity, onClose, onDone }: { entity: Entry; onClose: () => void; onDone: () => void }) {
+  const client = useApi();
+  const { refresh } = useSession();
+  const [reason, setReason] = useState('');
+  return (
+    <Ask
+      title={`Take down ${displayName(entity)}?`}
+      action="Take down for good"
+      danger
+      ready={!!reason.trim()}
+      onClose={onClose}
+      onSend={async () => {
+        await client.takeDown(entity.id, reason.trim());
+        clearCache();
+        refresh();
+        toast('Taken down');
+        onDone();
+      }}
+    >
+      <p>This deletes the entry and everything anyone has said about it, private notes included, and keeps bots from adding it again. It cannot be undone.</p>
+      <Labeled label="Reason, kept on record without the name">{(id) => <Input id={id} maxLength={1000} placeholder="Asked to be removed" value={reason} onChange={(e) => setReason(e.target.value)} />}</Labeled>
+    </Ask>
+  );
+}
+
+/** Menu items for an entry's own menu, and the dialogs they open. Put `dialogs` anywhere on the page. */
+export function useEntryActions(entity: Entry | undefined): { items: MenuItem[]; dialogs: ReactNode } {
+  const you = useSession().card?.you;
+  const navigate = useNavigate();
+  const [open, setOpen] = useState<'duplicate' | 'ask' | 'down' | null>(null);
+  const close = () => setOpen(null);
+  if (!entity?.id.startsWith('rbx:')) return { items: [], dialogs: null };
+  const items: MenuItem[] = [
+    ...(you?.role === 'user' && you.can?.suggest ? [{ label: 'Report a duplicate', icon: <Copy size={15} />, onSelect: () => setOpen('duplicate') }] : []),
+    ...(you?.can?.remove
+      ? [{ label: 'Take down', icon: <Trash2 size={15} />, danger: true, onSelect: () => setOpen('down') }]
+      : you?.role === 'user' && you.can
+        ? [{ label: 'Ask to remove', icon: <EyeOff size={15} />, onSelect: () => setOpen('ask') }]
+        : []),
+  ];
+  return {
+    items,
+    dialogs: (
+      <>
+        {open === 'duplicate' && <ReportDuplicate entity={entity} onClose={close} />}
+        {open === 'ask' && <AskRemoval entity={entity} onClose={close} />}
+        {open === 'down' && <TakeDown entity={entity} onClose={close} onDone={() => navigate('/', { replace: true })} />}
+      </>
+    ),
+  };
+}

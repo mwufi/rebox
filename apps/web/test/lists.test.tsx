@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient, type ServerCard } from '../src/api';
 import { SaveToList } from '../src/components/SaveToList';
@@ -51,7 +51,7 @@ const booksRoutes = (): Parameters<typeof mockFetch>[0] => ({
   'POST /v0/me/forget': () => ({ deleted: 1, entities: 0 }),
 });
 
-function setup(ui: React.ReactNode, opts: { home?: Parameters<typeof mockFetch>[0]; books?: boolean } = {}) {
+function setup(ui: React.ReactNode, opts: { home?: Parameters<typeof mockFetch>[0]; books?: boolean; at?: string } = {}) {
   clearCache();
   vi.stubGlobal('location', { ...window.location, origin: ORIGIN, host: 'localhost:3000' });
   saveServer({ key: HOME, url: '', token: 'rbxu_ada_x' });
@@ -61,7 +61,7 @@ function setup(ui: React.ReactNode, opts: { home?: Parameters<typeof mockFetch>[
   vi.stubGlobal('fetch', books.fetch);
   render(
     <ServerProvider serverKey={HOME} client={createClient({ fetch: home.fetch })}>
-      <MemoryRouter>{ui}</MemoryRouter>
+      <MemoryRouter initialEntries={[opts.at ?? '/']}>{ui}</MemoryRouter>
     </ServerProvider>,
   );
   const writes = (m: typeof home) => m.calls.filter((c) => c.url.includes('/v0/me/')).map((c) => [c.url.replace(/^.*\/v0\/me\//, ''), c.body]);
@@ -293,39 +293,55 @@ describe('SaveToList', () => {
 });
 
 describe('ListsPage', () => {
-  it('shows every list with links that carry the server of each thing', async () => {
-    setup(<ListsPage />);
-    const meet = await screen.findByRole('region', { name: 'People to meet' });
-    const read = screen.getByRole('region', { name: 'Favourite books' });
-    expect(within(meet).getByText('2 things · kept on SF Startups')).toBeTruthy();
-    expect(within(read).getByText('0 things · kept on Reading Room')).toBeTruthy();
-    expect(within(meet).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['Odile Fernsby', '/e/rbx%3Aperson%3Aodile'],
-      ['The Long Orbit', '/s/books.example.com/e/rbx%3Abook%3Aorbit'],
+  const pages = (
+    <Routes>
+      <Route path="lists/:id?" element={<ListsPage />} />
+    </Routes>
+  );
+
+  it('shows every list, and opens one with links that carry the graph of each entry', async () => {
+    setup(pages, { at: '/lists' });
+    const all = within(await screen.findByRole('list', { name: 'Your lists' }));
+    expect(all.getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Favourite books0 entries, on Reading Room', `/lists/${encodeURIComponent(READ)}`],
+      [expect.stringMatching(/People to meet2 entries, on SF Startups$/), `/lists/${encodeURIComponent(MEET)}`],
     ]);
-    expect(within(meet).getByText('met at a dinner')).toBeTruthy();
-    expect(within(meet).getByText('Reading Room')).toBeTruthy();
     expect(screen.queryByText('Staff picks')).toBeNull();
+    await userEvent.click(all.getByRole('link', { name: /People to meet/ }));
+    const table = within(await screen.findByRole('grid', { name: 'People to meet' }));
+    expect(table.getByText('met at a dinner')).toBeTruthy();
+    expect(table.getByText('Reading Room')).toBeTruthy();
+    expect(table.getByRole('link', { name: 'Odile Fernsby' }).getAttribute('href')).toBe('/e/rbx%3Aperson%3Aodile');
+    expect(table.getByRole('link', { name: 'The Long Orbit' }).getAttribute('href')).toBe('/s/books.example.com/e/rbx%3Abook%3Aorbit');
+    // Entries of this graph can be opened in its own table, narrowed to the list.
+    expect(screen.getByRole('link', { name: 'People' }).getAttribute('href')).toBe(`/t/person?${new URLSearchParams({ w: `edge~includes~in~${encodeURIComponent(MEET)}` })}`);
   });
 
-  it('removes a thing, deletes a list after asking, and makes a new one', async () => {
-    const t = setup(<ListsPage />);
-    const meet = await screen.findByRole('region', { name: 'People to meet' });
-    await userEvent.click(within(meet).getByRole('button', { name: 'Remove The Long Orbit from People to meet' }));
-    await waitFor(() => expect(within(meet).getAllByRole('link')).toHaveLength(1));
+  it('takes an entry out of a list', async () => {
+    const t = setup(pages, { at: `/lists/${encodeURIComponent(MEET)}` });
+    await screen.findByRole('grid', { name: 'People to meet' });
+    await userEvent.click(screen.getByRole('checkbox', { name: /The Long Orbit/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove from list' }));
+    await waitFor(() => expect(screen.queryByText('The Long Orbit')).toBeNull());
     expect(t.homeWrites()).toEqual([['forget', { layer: 'user/ada/lists', claims: [{ subject: MEET, predicate: 'includes_remote', source_ref: `${BOOKS_URL}|${ORBIT.id}` }] }]]);
+  });
 
-    const read = screen.getByRole('region', { name: 'Favourite books' });
-    await userEvent.click(within(read).getByRole('button', { name: 'Delete list' }));
+  it('deletes a list after asking, and makes a new one', async () => {
+    const t = setup(pages, { at: `/lists/${encodeURIComponent(READ)}` });
+    await screen.findByRole('heading', { name: 'Favourite books' });
+    await userEvent.click(screen.getByRole('button', { name: 'More' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete list' }));
     expect(t.bookWrites()).toEqual([]);
-    await userEvent.click(within(read).getByRole('button', { name: 'Delete' }));
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Favourite books' })).toBeNull());
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }));
+    await screen.findByRole('list', { name: 'Your lists' });
+    expect(screen.queryByText('Favourite books')).toBeNull();
     expect(t.bookWrites()).toEqual([['forget', { layer: 'user/ada-b/lists', claims: [{ subject: READ }] }]]);
 
-    await userEvent.type(screen.getByLabelText('New list name'), 'Places');
+    await userEvent.click(screen.getByRole('button', { name: 'New list' }));
+    await userEvent.type(await screen.findByLabelText('New list name'), 'Places');
     await userEvent.selectOptions(screen.getByLabelText('Keep it on'), 'on Reading Room');
     await userEvent.click(screen.getByRole('button', { name: 'Create' }));
-    expect(await screen.findByRole('region', { name: 'Places' })).toBeTruthy();
+    expect(await screen.findByRole('link', { name: /Places/ })).toBeTruthy();
     expect(t.bookWrites()[1]![1]).toMatchObject({ layer: 'user/ada-b/lists', claims: [{ predicate: 'name', value: 'Places' }] });
   });
 
@@ -339,6 +355,6 @@ describe('ListsPage', () => {
         </MemoryRouter>
       </ServerProvider>,
     );
-    expect(await screen.findByText(/You are not signed in to any server/)).toBeTruthy();
+    expect(await screen.findByText('Sign in to keep lists')).toBeTruthy();
   });
 });

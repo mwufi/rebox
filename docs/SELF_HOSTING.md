@@ -42,23 +42,30 @@ The certificate is issued and renewed by itself. For an address that only exists
 
 ## A graph for a community
 
-```bash
-./rebox up --name "Gothic novels" --domain novels.example.org --template books
-```
+For a fan site, a reading group or a map of a local scene, run by one person on a small server.
 
-Everyone can read it, members can suggest changes, and stewards decide. The owner can change both in the explorer's settings.
+1. Install it with an address: `./rebox up --name "Gothic novels" --domain novels.example.org`.
+2. Open the setup link, enter your name and choose **Everyone** under who can read it. Then pick the template and press **Start**.
+3. Let people in. Under **Settings → People**, **Invite people** makes a link you can post in a chat. To let strangers join by themselves, turn on a [way to sign in](SIGN_IN.md) and set **Who can join** to anyone who signs in.
+4. Under **Settings → Graph**, add a contact address for corrections and removals, and the licence of the data. **Changes by members** says what happens when a member edits: with the books and blank templates it goes to a steward first, and with the people template it is not taken until you change this. Make the people you trust to check changes stewards.
+5. Set up [alerts](#alerts), and copy the [backups](#backups) to another machine.
 
 ## A graph for a firm
 
-```bash
-./rebox up --name "Acme Ventures" --domain rebox.acme.example --template people --members-only
-```
+For a team that keeps its people, companies and deal flow to itself.
 
-Only signed-in people can read it, and only editors can write. `--members-only` also stops the owner from opening it to everyone by mistake. A few things to settle before the firm relies on it:
+1. **Pick the machine.** Use one in the firm's own cloud account, reachable over the firm's VPN if there is one. Anyone with access to that machine or to a backup file can read everything, personal lists included, so give it to few people.
+2. **Install it closed:** `./rebox up --name "Acme Ventures" --domain rebox.acme.example --template people --members-only`. Only signed-in people can read it, and the owner cannot open it to everyone by mistake. On a VPN address, add `--private-tls`.
+3. **Connect the firm's sign-in.** For Google Workspace, make a client as described in [SIGN_IN.md](SIGN_IN.md), then run:
 
-- **Where it runs.** Use a machine in the firm's own cloud account. The database is reachable only from inside the server; if the machine is on a private network, the explorer is too.
-- **Who can see the machine can see everything.** Rebox hides personal lists and notes from everyone else, the owner included. A person with access to the machine or to a backup file can still read them.
-- **Copy the backups somewhere else** (below). They hold the firm's data and the server's secrets, so keep them where you would keep a password export.
+   ```bash
+   ./rebox set GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=...
+   ```
+
+   Okta, Microsoft Entra and others work through the `OIDC_` settings on the same page.
+4. **Let the team in.** Under **Settings → People**, add the firm's email domain with the role **Editor** for people who add and correct entries, or **Member** for people who only read. Colleagues then sign in without an invite. When somebody leaves, **Remove access** signs them out at once and keeps what they added.
+5. **Fill it.** `./rebox bots on hn wikidata` collects public companies and founders. What the team adds itself stays on this server.
+6. **Before the firm relies on it,** send [alerts](#alerts) to a channel somebody reads, copy the [backups](#backups) to another machine every night, and try a [restore](#restore) once on a spare one. Backups hold the firm's data and the server's secrets, so keep them where you would keep a password export.
 
 ## Everyday commands
 
@@ -68,7 +75,7 @@ Run these in the `rebox` folder.
 | --- | --- |
 | `./rebox status` | version, health, last backup, disk space and anything that is wrong |
 | `./rebox setup-link` | prints the setup link again, until someone has used it |
-| `./rebox sign-in-link <account id>` | a one-time sign-in link for someone who is locked out |
+| `./rebox sign-in-link <account id>` | a one-time sign-in link for someone who is locked out; without an id it lists the accounts |
 | `./rebox set KEY=value` | changes a setting and restarts |
 | `./rebox logs` | follows the logs |
 | `./rebox stop` / `./rebox up` | stops and starts; the data stays |

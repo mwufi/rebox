@@ -5,7 +5,7 @@ import { useApi } from '../../lib/hooks';
 import { useSession } from '../../lib/session';
 import { sentence, startSignIn } from '../../lib/signin';
 import { Button, Input, Labeled, toast } from '../../ui';
-import { useLoad } from './load';
+import { useLoad } from '../../lib/load';
 
 export function AccountSettings() {
   const client = useApi();
