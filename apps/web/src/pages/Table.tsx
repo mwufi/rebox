@@ -6,7 +6,6 @@ import { Filters, canFilter } from '../components/Filters';
 import { Gallery } from '../components/Gallery';
 import { KindGlyph } from '../components/bits';
 import { useAddEntry } from '../components/AddEntry';
-import { useMayEdit } from '../components/EditFact';
 import { SaveMany } from '../components/SaveToList';
 import { AddManyTo, useSpaceTable } from '../crm/table';
 import { downloadCsv, toCsv } from '../lib/csv';
@@ -69,7 +68,7 @@ function KindTable({ kind }: { kind: string }) {
   const [naming, setNaming] = useState<'new' | 'rename' | null>(null);
 
   const adding = useAddEntry();
-  const mayImport = useMayEdit() === 'publish' && !OWN_KINDS.has(kind);
+  const mayImport = card?.you?.can?.team && !OWN_KINDS.has(kind);
   const phone = usePhone();
 
   const team = useSpaceTable(kind);
