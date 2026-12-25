@@ -92,11 +92,11 @@ describe('a sorted table', () => {
     const id = 'rbx:company:qs-trust';
     const headcount = (value: number) => ({ subject: ref(id), predicate: 'headcount', value, source_ref: 'qs:hc' });
     const ok = async (r: ReturnType<typeof t.write>) => expect((await r).status).toBe(200);
-    await ok(t.write('public/qsort', [nameClaim(id, 'Trusted')]));
+    await ok(t.write('public/qsort', [nameClaim(id, 'Qsort Headcount')]));
     await ok(t.write('public/people', [headcount(50)]));
     await t.owner`update claim set worker_id = 'people-external-000000' where subject = ${id}`;
     await ok(t.write('public/qsort', [headcount(5000)]));
-    const found = async (gte: number) => (await t.post('/v0/query', { find: 'company', where: [{ name: 'Trusted' }, { attr: { predicate: 'headcount', gte } }] })).body.results.length;
+    const found = async (gte: number) => (await t.post('/v0/query', { find: 'company', where: [{ name: 'Qsort Headcount' }, { attr: { predicate: 'headcount', gte } }] })).body.results.length;
     expect([await found(40), await found(1000)]).toEqual([1, 0]);
   });
 
