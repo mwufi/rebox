@@ -3,6 +3,7 @@
 import json
 import shutil
 
+import psycopg
 import pytest
 
 from rebox_worker import cli, jobs
@@ -377,3 +378,59 @@ def test_job_runner_requeues_with_backoff_on_writer_outage(deps, owner, writer):
     assert cli.work_once(deps)  # writer is healthy again
     assert owner.execute("select status from job").fetchone()["status"] == "done"
     assert counts(owner) == (EXPECTED_ENTITIES, EXPECTED_CLAIMS)
+
+
+def test_private_connector_keeps_its_working_rows_private(deps, owner, db):
+    """The same source once public and once for the Team space: neither sees the other's rows."""
+    owner.execute(
+        "insert into layer (id, scope, source) values ('firm/deals', 'firm', 'deals') on conflict do nothing"
+    )
+    run_sync(get_connector("example"), deps)
+
+    class Private(type(get_connector("example"))):
+        name = "example"
+        layer = "firm/deals"
+
+    stats = run_sync(Private(), deps)
+    assert (stats.fetched, stats.skipped_unchanged) == (5, 0)
+
+    for table in ("raw_record", "resolution_log"):
+        rows = owner.execute(f"select layer_id, count(*) n from {table} group by 1 order by 1").fetchall()
+        assert [r["layer_id"] for r in rows] == ["firm/deals", "public"], table
+        with db.view() as conn:
+            seen = conn.execute(f"select distinct layer_id from {table}").fetchall()
+        assert [r["layer_id"] for r in seen] == ["public"], table
+        with db.view(also=("firm/deals",)) as conn:
+            assert len(conn.execute(f"select distinct layer_id from {table}").fetchall()) == 2, table
+    keys = [r["store_key"] for r in owner.execute("select store_key from raw_record order by layer_id")]
+    assert all(k.startswith("private/firm/deals/example/") for k in keys[:5])
+    assert all(k.startswith("example/") for k in keys[5:])
+    # Replay and reindex stay inside the layer too.
+    assert len(list(deps.raw.iter("example"))) == 5
+    private = deps.raw.for_layer("firm/deals")
+    assert [r.external_id for r in private.iter("example")] == [
+        r.external_id for r in deps.raw.iter("example")
+    ]
+    assert private.reindex("example").up_to_date == 5 == deps.raw.reindex("example").up_to_date
+
+
+def test_working_rows_need_a_layer_when_several_private_ones_are_visible(owner, db):
+    for layer, who in (("user/ann/notes", "ann"), ("user/ben/notes", "ben")):
+        owner.execute(
+            "insert into layer (id, scope, owner, source) values (%s, 'user', %s, 'notes')"
+            " on conflict do nothing",
+            (layer, who),
+        )
+    insert = "insert into review_item (kind, entity_ids, reason) values ('possible_duplicate', '{a,b}', 'x')"
+    both = ("user/ann/notes", "user/ben/notes")
+    with pytest.raises(psycopg.Error, match="several private layers"), db.view(also=both) as conn:
+        conn.execute(insert)
+    with db.view(also=("user/ann/notes",)) as conn:
+        conn.execute(insert)
+    with db.view(also=("user/ben/notes",)) as conn:
+        assert conn.execute("select count(*) n from review_item").fetchone()["n"] == 0
+        # Nor can a row be written into a layer the session does not see.
+        with pytest.raises(psycopg.errors.InsufficientPrivilege), conn.transaction():
+            conn.execute(
+                insert.replace("(kind,", "(layer_id, kind,").replace("values (", "values ('user/ann/notes', ")
+            )

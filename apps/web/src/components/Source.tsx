@@ -3,7 +3,7 @@ import { ExternalLink } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { Fact } from '../api';
-import { dayText, hostOf, plural, scopeOf, sourceName } from '../lib/format';
+import { dayText, hostOf, isUrlLike, plural, scopeOf, sourceName } from '../lib/format';
 import { Popover } from '../ui';
 import { workerPath } from './bits';
 
@@ -27,7 +27,7 @@ const supportOf = ({ fact, count }: Shown) => count ?? fact.support ?? 1;
 function Detail({ fact, label, links, count }: Shown) {
   const n = supportOf({ fact, count });
   const cited: (SourceLink & { quote?: string | null; by?: string | null; at?: string | null })[] =
-    links ?? (fact.evidence ?? []).map((e) => ({ url: e.url, quote: e.quote, by: e.author, at: e.observed_at }));
+    (links ?? (fact.evidence ?? []).map((e) => ({ url: e.url, quote: e.quote, by: e.author, at: e.observed_at }))).filter((c) => isUrlLike(c.url));
   return (
     <section className="source-detail" aria-label={label ?? sourceName(fact.source)}>
       <p className="source-name" title={fact.source_ref}>

@@ -4,6 +4,9 @@ Key layout: ``{source}/{yyyy}/{mm}/{dd}/{sha256(external_id)[:16]}.json`` (date 
 The ``raw_record`` table indexes the latest stored version of each (source, external_id);
 a re-fetch with the same ``content_hash`` is skipped.
 
+``for_layer(layer)`` gives a connector that writes a private layer its own part of the store: its
+files are under ``private/{layer}/`` and its index rows are visible to that layer only.
+
 The pipeline separates the two steps of ``put`` (``put(rec, index=False)`` then ``index()``),
 so a record is only marked as seen after its claims were written. Otherwise a failed write
 would make the retry skip the record as "unchanged" and its claims would be lost.
@@ -18,6 +21,7 @@ them. It is idempotent.
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import logging
@@ -26,11 +30,13 @@ import re
 import tempfile
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
+from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from psycopg import Connection
 from pydantic import ValidationError
 
 from .db import Db
@@ -79,8 +85,26 @@ def store_key(rec: RawRecord) -> str:
 
 
 class RawStore(ABC):
+    layer: str | None = None  # the private layer whose records these are; None = public
+
     def __init__(self, db: Db | None = None) -> None:
         self.db = db
+
+    def for_layer(self, layer: str) -> RawStore:
+        """This store for a connector that writes ``layer`` (the same one for a public layer)."""
+        if layer.startswith("public/"):
+            return self
+        store = copy.copy(self)
+        store.layer = layer
+        return store
+
+    def _view(self) -> AbstractContextManager[Connection]:
+        assert self.db is not None
+        return self.db.view(also=(self.layer,) if self.layer else ())
+
+    @property
+    def _prefix(self) -> str:
+        return f"private/{self.layer}/" if self.layer else ""
 
     @staticmethod
     def from_url(url: str, db: Db | None = None, **kwargs: Any) -> RawStore:
@@ -111,7 +135,7 @@ class RawStore(ABC):
         known = self._indexed(rec.source, rec.external_id)
         if known and known[1] == rec.content_hash:
             return PutResult(known[0], skipped=True)
-        key = store_key(rec)
+        key = self._prefix + store_key(rec)
         self.write_bytes(key, rec.to_json().encode("utf-8"))
         if index:
             self.index(rec, key)
@@ -124,11 +148,11 @@ class RawStore(ABC):
         """Record ``key`` as the latest version of ``rec`` in ``raw_record``."""
         if self.db is None:
             return
-        with self.db.view() as conn:
+        with self._view() as conn:
             conn.execute(
                 """insert into raw_record (source, external_id, content_hash, store_key, fetched_at)
                    values (%s, %s, %s, %s, %s)
-                   on conflict (source, external_id) do update
+                   on conflict (layer_id, source, external_id) do update
                      set content_hash = excluded.content_hash, store_key = excluded.store_key,
                          fetched_at = excluded.fetched_at""",
                 (rec.source, rec.external_id, rec.content_hash, key, rec.fetched_at),
@@ -138,11 +162,13 @@ class RawStore(ABC):
         """The latest stored version of every record of ``source``, in external_id order."""
         if self.db is None:
             raise RuntimeError("iter() needs a database (it reads the raw_record index)")
-        with self.db.view() as conn:
+        with self._view() as conn:
             keys = [
                 r["store_key"]
                 for r in conn.execute(
-                    "select store_key from raw_record where source = %s order by external_id", (source,)
+                    """select store_key from raw_record
+                        where source = %s and layer_id = rebox_work_layer() order by external_id""",
+                    (source,),
                 )
             ]
         for key in keys:
@@ -158,7 +184,7 @@ class RawStore(ABC):
             raise ValueError(f"not a source name: {source!r}")
         stats = ReindexStats(source=source, dry_run=dry_run)
         newest: dict[str, _Version] = {}
-        for key in self.list_keys(f"{source}/"):
+        for key in self.list_keys(f"{self._prefix}{source}/"):
             if not key.endswith(".json") or key.rsplit("/", 1)[-1].startswith(".tmp-"):
                 continue  # not a record (e.g. an interrupted FileRawStore write)
             stats.scanned += 1
@@ -177,11 +203,13 @@ class RawStore(ABC):
                 newest[rec.external_id] = _Version(key, rec.fetched_at, rec.content_hash)
             if seen is not None:
                 stats.superseded += 1
-        with self.db.view() as conn:
+        with self._view() as conn:
             indexed = {
                 r["external_id"]: r["fetched_at"]
                 for r in conn.execute(
-                    "select external_id, fetched_at from raw_record where source = %s", (source,)
+                    """select external_id, fetched_at from raw_record
+                        where source = %s and layer_id = rebox_work_layer()""",
+                    (source,),
                 )
             }
             todo: list[tuple[str, _Version]] = []
@@ -200,7 +228,7 @@ class RawStore(ABC):
                     cur.executemany(
                         """insert into raw_record (source, external_id, content_hash, store_key, fetched_at)
                            values (%s, %s, %s, %s, %s)
-                           on conflict (source, external_id) do update
+                           on conflict (layer_id, source, external_id) do update
                              set content_hash = excluded.content_hash, store_key = excluded.store_key,
                                  fetched_at = excluded.fetched_at
                            where raw_record.fetched_at < excluded.fetched_at""",
@@ -211,9 +239,10 @@ class RawStore(ABC):
     def _indexed(self, source: str, external_id: str) -> tuple[str, str] | None:
         if self.db is None:
             return None
-        with self.db.view() as conn:
+        with self._view() as conn:
             row = conn.execute(
-                "select store_key, content_hash from raw_record where source = %s and external_id = %s",
+                """select store_key, content_hash from raw_record
+                    where source = %s and external_id = %s and layer_id = rebox_work_layer()""",
                 (source, external_id),
             ).fetchone()
         return (row["store_key"], row["content_hash"]) if row else None

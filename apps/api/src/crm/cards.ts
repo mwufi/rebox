@@ -155,6 +155,27 @@ export async function addCard(tx: Tx, s: Space, pipelineId: string, body: unknow
   return (await loadCards(tx, s, { ids: [id] }))[0]!;
 }
 
+const manyInput = z.object({ entities: z.array(entityIdParam).min(1).max(500), stage: idParam.optional() }).strict();
+
+/** One card for each entry that has none on the pipeline yet, first in the stage, owned by the caller. */
+export async function addCards(tx: Tx, s: Space, pipelineId: string, body: unknown): Promise<{ added: number; already: number }> {
+  const input = parse(manyInput, body);
+  const pipeline = await getPipeline(tx, s, pipelineId);
+  const stage = stageOf(pipeline.stages, input.stage);
+  const entities = [...new Set(await track(tx, s, input.entities))];
+  if (entities.some((e) => e.split(':')[1] !== pipeline.kind)) throw badRequest(`entities: ${pipeline.name} is a pipeline of ${pipeline.kind} entries`);
+  const there = await tx<{ entity_id: string }[]>`select distinct entity_id from crm_card where pipeline_id = ${pipelineId} and entity_id = any(${entities}::text[])`;
+  const has = new Set(there.map((r) => r.entity_id));
+  const cards = entities.filter((e) => !has.has(e)).map((entity) => ({ id: newId(), entity }));
+  await tx`
+    insert into crm_card (id, layer_id, pipeline_id, stage_id, entity_id, owner, position, created_by)
+    select n.id, ${s.layer}, ${pipelineId}, ${stage.id}, n.entity, ${s.account},
+           (select coalesce(min(position), 1) from crm_card where stage_id = ${stage.id}) - ${cards.length + 1} + n.at, ${s.account}
+    from unnest(${cards.map((c) => c.id)}::text[], ${cards.map((c) => c.entity)}::text[]) with ordinality as n(id, entity, at)`;
+  await logEvents(tx, s, cards.map((c) => ({ entity: c.entity, card: c.id, verb: 'card_added', data: { pipeline: pipelineId, pipeline_name: pipeline.name, to: stage.name } })));
+  return { added: cards.length, already: has.size };
+}
+
 const cardPatch = z
   .object({
     stage: idParam.optional(),

@@ -504,7 +504,7 @@ export async function runQuery(tx: Tx, plan: QueryPlan): Promise<QueryResult> {
   const pageIds = page.map((r) => r.id);
   const [cells, crmCellsOf] = await Promise.all([
     plan.columns.length ? readCells(tx, pageIds, plan.columns) : null,
-    plan.crmColumns.length ? crmCells(tx, pageIds, plan.crmColumns) : null,
+    plan.crmColumns.length ? crmCells(tx, pageIds, plan.crmColumns, crm) : null,
   ]);
   return {
     results: page.map((r) => ({

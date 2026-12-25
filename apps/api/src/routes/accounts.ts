@@ -16,11 +16,11 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, Deps } from '../app.js';
-import { can, GRAPH_ROLES, newUserToken, privateLayers, requireCan, requireRole, teamAccounts, USER_ID_RE, type GraphRole, type Principal } from '../auth.js';
+import { actorId, can, GRAPH_ROLES, newUserToken, privateLayers, requireCan, requireRole, teamAccounts, USER_ID_RE, type GraphRole, type Principal } from '../auth.js';
 import { NO_VIEW, type Tx } from '../db.js';
 import { claimStates, recordEdits, type ClaimKey } from '../edits.js';
 import { badRequest, conflict, notFound, validation, type ErrorDetail } from '../errors.js';
-import { RESERVED_IDS } from '../signin/accounts.js';
+import { endAccess, enteredBy, RESERVED_IDS } from '../signin/accounts.js';
 import { requireEnterable } from './invites.js';
 import { parseLayer, requireLayerWrite, type AccountActor } from '../writer.js';
 
@@ -102,12 +102,14 @@ export function accountRoutes(deps: Deps) {
     requireCan(c.get('principal'), 'manage');
     const body = parse(createBody, await json(c));
     const { token, hash } = newUserToken(body.id);
-    const [row] = await db.withView(NO_VIEW, (tx) =>
-      tx<AccountRow[]>`
+    const row = await db.withView(NO_VIEW, async (tx) => {
+      const [made] = await tx<AccountRow[]>`
         insert into account (id, name, role, token_hash) values (${body.id}, ${body.name ?? null}, ${body.role}, ${hash})
-        on conflict (id) do nothing
-        returning ${COLS(tx)}`,
-    );
+        on conflict do nothing
+        returning ${COLS(tx)}`;
+      if (made) await tx`insert into account_entry (account_id, made_by, how) values (${body.id}, ${actorId(c.get('principal'))}, 'token')`;
+      return made;
+    });
     if (!row) throw conflict(`account ${body.id} already exists`);
     return c.json({ ...present(row), token }, 201);
   });
@@ -133,9 +135,7 @@ export function accountRoutes(deps: Deps) {
         where id = ${id}
         returning ${COLS(tx)}`;
       if (body.status === 'revoked') {
-        await tx`delete from account_session where account_id = ${id}`;
-        await tx`update account set token_hash = null where id = ${id}`;
-        await tx`update invite set uses_left = 0 where account_id = ${id}`;
+        await endAccess(tx, id);
       }
       return updated;
     });
@@ -150,6 +150,7 @@ export function accountRoutes(deps: Deps) {
     const { token, hash } = newUserToken(id);
     await db.withView(NO_VIEW, async (tx) => {
       await requireEnterable(tx, c.get('principal'), id);
+      if (c.get('principal').viewer !== id) await enteredBy(tx, id, actorId(c.get('principal')), 'token');
       await tx`update account set token_hash = ${hash} where id = ${id}`;
     });
     return c.json({ id, token });
@@ -157,12 +158,14 @@ export function accountRoutes(deps: Deps) {
 
   const me = async (id: string) => {
     const [row] = await db.withView(NO_VIEW, (tx) =>
-      tx<(AccountRow & { sign_ins: SignIn[]; sessions: number })[]>`
+      tx<(AccountRow & { sign_ins: SignIn[]; sessions: number; entries: unknown[] })[]>`
         select ${COLS(tx)}, ${SIGN_INS(tx)},
-          (select count(*)::int from account_session s where s.account_id = account.id and s.expires_at > now()) as sessions
+          (select count(*)::int from account_session s where s.account_id = account.id and s.expires_at > now()) as sessions,
+          (select coalesce(jsonb_agg(jsonb_build_object('by', jsonb_build_object('id', e.made_by, 'name', b.name), 'how', e.how, 'at', e.at) order by e.id desc), '[]')
+           from (select * from account_entry where account_id = account.id order by id desc limit 20) e left join account b on b.id = e.made_by) as entries
         from account where id = ${id}`,
     );
-    return { ...present(row!), sign_ins: row!.sign_ins, sessions: row!.sessions };
+    return { ...present(row!), sign_ins: row!.sign_ins, sessions: row!.sessions, entries: row!.entries };
   };
 
   app.get('/v0/me', async (c) => {

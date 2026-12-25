@@ -130,7 +130,7 @@ describe('fact provenance on the entity page', () => {
       facts: [
         ...ODILE.facts.filter((f) => f.predicate !== 'worked_at'),
         fact({ predicate: 'worked_at', object: quill, value: { title: 'CEO' }, worker: PARSER, support: 2,
-          evidence: [{ url: 'https://x.com/odile/status/9', author: 'odile', quote: 'CEO @quillwork' }] }),
+          evidence: [{ url: 'javascript:alert(1)', author: 'mallory' }, { url: 'https://x.com/odile/status/9', author: 'odile', quote: 'CEO @quillwork' }] }),
       ],
     };
     renderAt('/e/rbx%3Aperson%3Aodile', { 'GET /v0/entities/rbx%3Aperson%3Aodile': () => view });
@@ -140,6 +140,7 @@ describe('fact provenance on the entity page', () => {
     expect(within(worked).getByText(/2 sources agree/)).toBeTruthy();
     expect(within(worked).getByText('CEO @quillwork')).toBeTruthy();
     expect(within(worked).getByText('odile')).toBeTruthy();
+    expect(within(within(worked).getByRole('list', { name: 'Sources' })).getAllByRole('link')).toHaveLength(1);
     const src = within(worked).getByRole('link', { name: 'x.com' });
     expect(src.getAttribute('href')).toBe('https://x.com/odile/status/9');
     expect(src.getAttribute('target')).toBe('_blank');

@@ -1,4 +1,5 @@
 /** The Hono app: middleware (request id, JSON logs, auth, CORS), routes, static explorer. */
+import { createHash } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -12,6 +13,7 @@ import type { Config } from './config.js';
 import { crmRoutes } from './crm/routes.js';
 import type { Db } from './db.js';
 import { ApiError, notFound } from './errors.js';
+import { createLimiter } from './limits.js';
 import { accountRoutes } from './routes/accounts.js';
 import { adminRoutes } from './routes/admin.js';
 import { editRoutes } from './routes/edits.js';
@@ -57,10 +59,33 @@ const API_PREFIXES = ['/v0', '/internal', '/health'];
 const isOpenPath = (path: string) => ['/health', SERVER_PATH, PROOF_PATH, '/v0/setup'].includes(path) || path.startsWith('/v0/auth/');
 const isApiPath = (path: string) => API_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
 
+/**
+ * What the explorer's page may load. It talks to any graph and shows their pictures, so `connect-src`
+ * and `img-src` are open; scripts come only from this server, plus the inline ones in its own index.html.
+ */
+export function explorerPolicy(indexHtml: string): string {
+  const inline = [...indexHtml.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(
+    (m) => `'sha256-${createHash('sha256').update(m[1]!).digest('base64')}'`,
+  );
+  return [
+    "default-src 'self'",
+    `script-src ${["'self'", ...inline].join(' ')}`,
+    "style-src 'self' 'unsafe-inline'",
+    'img-src * data: blob:',
+    "font-src 'self' data:",
+    'connect-src * http: https:',
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+}
+
 export function createApp(given: Deps) {
   const deps: RouteDeps = { ...given, settings: createSettings(given.db, given.config) };
   const log = deps.log ?? ((line) => process.stdout.write(`${JSON.stringify(line)}\n`));
   const app = new Hono<AppEnv>();
+  const limiter = deps.config.limits ? createLimiter(deps.config.limits) : null;
 
   app.use(requestId());
   app.use(async (c, next) => {
@@ -77,11 +102,14 @@ export function createApp(given: Deps) {
     });
   });
   // CORS * for /v0/* (CONTRACTS §15).
-  app.use('/v0/*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], maxAge: 600 }));
+  app.use('/v0/*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], exposeHeaders: ['Retry-After'], maxAge: 600 }));
   app.use('/auth/*', bodyLimit({ maxSize: 16 * 1024 }));
   app.use('/internal/*', bodyLimit({ maxSize: 16 * 1024 * 1024 }));
   app.use('/v0/*', bodyLimit({ maxSize: 256 * 1024 }));
   app.use('*', async (c, next) => {
+    c.header('x-content-type-options', 'nosniff');
+    // An answer made for one person must not be kept and handed to the next by anything in between.
+    if (isApiPath(c.req.path) && c.req.header('authorization')) c.header('cache-control', 'no-store');
     if (isApiPath(c.req.path)) {
       const principal = await authenticate(
         deps.config,
@@ -89,6 +117,11 @@ export function createApp(given: Deps) {
         deps.db,
       );
       c.set('principal', principal);
+      const wait = limiter?.check(c, principal) ?? 0;
+      if (wait > 0) {
+        c.header('Retry-After', String(wait));
+        return c.json({ error: 'rate_limited', message: `too many requests; try again in ${wait} second${wait === 1 ? '' : 's'}`, retry_after: wait }, 429);
+      }
       if (principal.role === 'anonymous' && !isOpenPath(c.req.path) && (await deps.settings.get()).access === 'private') throw unauthorized();
     }
     await next();
@@ -119,6 +152,17 @@ export function createApp(given: Deps) {
   const dir = deps.publicDir;
   if (dir && existsSync(dir) && statSync(dir).isDirectory()) {
     const indexPath = join(dir, 'index.html');
+    let policy: { of: string; value: string } | null = null;
+    app.use('*', async (c, next) => {
+      if (!isApiPath(c.req.path) && !c.req.path.startsWith('/auth/') && existsSync(indexPath)) {
+        const html = await readFile(indexPath, 'utf8');
+        if (policy?.of !== html) policy = { of: html, value: explorerPolicy(html) };
+        c.header('content-security-policy', policy.value);
+        c.header('x-frame-options', 'DENY');
+        c.header('referrer-policy', 'no-referrer');
+      }
+      await next();
+    });
     app.use('*', async (c, next) => (isApiPath(c.req.path) ? next() : serveStatic({ root: dir })(c, next)));
     // SPA fallback: any non-API GET that matched no file gets index.html.
     app.get('*', async (c, next) => {

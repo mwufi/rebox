@@ -112,6 +112,7 @@ def run_sync(connector: Connector, deps: Deps) -> Stats:
         cursor = load_cursor(deps.db, connector)
         with _runs(deps, connector, ctx, "sync", stats) as runs:
             pending = _Pending()
+            raw = deps.raw.for_layer(connector.layer)
             for item in connector.fetch(ctx, cursor):
                 if isinstance(item, CursorUpdate):
                     pending.cursor = item.cursor
@@ -120,7 +121,7 @@ def run_sync(connector: Connector, deps: Deps) -> Stats:
                 if item.source != connector.name:  # replay iterates by connector.name; never lose records
                     raise ValueError(f"{connector.name}: fetch yielded a record for source {item.source!r}")
                 stats.fetched += 1
-                put = deps.raw.put(item, index=False)
+                put = raw.put(item, index=False)
                 if put.skipped:
                     stats.skipped_unchanged += 1
                     continue
@@ -146,7 +147,7 @@ def run_replay(
         ctx = replace(deps.ctx, db=deps.ctx.db or deps.db, usage=stats.usage)
         resolver = Resolver(deps.db, source=connector.name, layer=connector.layer)
         with _runs(deps, connector, ctx, "replay", stats) as runs:
-            for chunk in _chunked(deps.raw.iter(connector.name), batch_records):
+            for chunk in _chunked(deps.raw.for_layer(connector.layer).iter(connector.name), batch_records):
                 stats.fetched += len(chunk)
                 _write_records(connector, deps, resolver, chunk, stats, runs, emitted=emitted)
                 runs.progress(stats)
@@ -179,8 +180,9 @@ def _flush(
 ) -> None:
     if pending.records:
         _write_records(connector, deps, resolver, [r for r, _ in pending.records], stats, runs)
+        raw = deps.raw.for_layer(connector.layer)
         for rec, key in pending.records:  # only now are these records "seen"
-            deps.raw.index(rec, key)
+            raw.index(rec, key)
         pending.records.clear()
         runs.progress(stats)
     if pending.cursor is not None:

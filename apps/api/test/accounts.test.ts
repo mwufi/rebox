@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { localIdPrefix } from '../src/auth.js';
+import { MEMBER_LIMITS } from '../src/writer.js';
 import { ADMIN, INGEST, nameClaim, setupApp, uid } from './helpers.js';
 
 const t = setupApp({ env: 'prod' });
@@ -195,6 +196,32 @@ describe('personal layers', () => {
     }
     const withWorker = await t.post('/v0/me/claims', { layer: `user/${a.id}/lists`, worker: 'test-connector-000001', claims: [claim] }, a.auth);
     expect(withWorker.status).toBe(400);
+  });
+
+  it('a member has room for so much; an editor is not counted', async () => {
+    const was = { ...MEMBER_LIMITS };
+    const a = await account(`room_${tag}`);
+    const write = (slug: string, layer = 'lists') => t.post('/v0/me/claims', { layer: `user/${a.id}/${layer}`, claims: [newList(listId(a, slug), slug)] }, a.auth);
+    try {
+      Object.assign(MEMBER_LIMITS, { layers: 2, claims: 2 });
+      expect([(await write('a')).status, (await write('b', 'notes')).status]).toEqual([200, 200]);
+      const full = await write('c');
+      expect(full).toMatchObject({ status: 409, body: { message: 'a member may keep 2 facts of their own; forget some first' } });
+      expect((await t.get(`/v0/entities/${listId(a, 'c')}`, a.auth)).status).toBe(404);
+      MEMBER_LIMITS.claims = 9;
+      expect((await write('d', 'third')).status).toBe(409);
+      await t.patch(`/v0/admin/users/${a.id}`, { role: 'editor' }, admin);
+      expect((await write('d', 'third')).status).toBe(200);
+    } finally {
+      Object.assign(MEMBER_LIMITS, was);
+    }
+  });
+
+  it('two accounts never share a private id prefix', async () => {
+    const [{ same }] = (await t.owner`select rebox_local_ids(${`mint_${tag}`}) = ${localIdPrefix(`mint_${tag}`).slice(1, 11)} as same`) as unknown as [{ same: boolean }];
+    expect(same).toBe(true);
+    const [index] = await t.owner`select indexdef from pg_indexes where indexname = 'account_local_ids_uq'`;
+    expect(index!.indexdef).toMatch(/UNIQUE.*rebox_local_ids/);
   });
 
   it('mints only local ids under its own prefix, so it can never take a public id or another account\'s', async () => {

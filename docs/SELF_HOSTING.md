@@ -40,13 +40,15 @@ ssh -L 3000:localhost:3000 you@your-server
 
 The certificate is issued and renewed by itself. For an address that only exists inside a VPN, add `--private-tls`; browsers will warn until they trust the server's own certificate authority.
 
+Visitors get a budget of searches and changes a minute, counted by address, so one script cannot take the server down for everyone. If you put your own proxy in front instead of using `--domain`, run `./rebox set REBOX_TRUST_PROXY=true`, or everyone behind it shares one budget. Docker Desktop and rootless Docker hide callers' addresses in the same way; use Docker Engine on Linux for a public graph.
+
 ## A graph for a community
 
 For a fan site, a reading group or a map of a local scene, run by one person on a small server.
 
 1. Install it with an address: `./rebox up --name "Gothic novels" --domain novels.example.org`.
 2. Open the setup link, enter your name and choose **Everyone** under who can read it. Then pick the template and press **Start**.
-3. Let people in. Under **Settings → People**, **Invite people** makes a link you can post in a chat. To let strangers join by themselves, turn on a [way to sign in](SIGN_IN.md) and set **Who can join** to anyone who signs in.
+3. Let people in. Under **Settings → People**, **Invite** makes a link you can post in a chat. To let strangers join by themselves, turn on a [way to sign in](SIGN_IN.md) and set **Who can join** to anyone who signs in.
 4. Under **Settings → Graph**, add a contact address for corrections and removals, and the licence of the data. **Changes by members** says what happens when a member edits: with the books and blank templates it goes to a steward first, and with the people template it is not taken until you change this. Make the people you trust to check changes stewards.
 5. Set up [alerts](#alerts), and copy the [backups](#backups) to another machine.
 
@@ -62,7 +64,7 @@ For a team that keeps its people, companies and deal flow to itself.
    ./rebox set GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=...
    ```
 
-   Okta, Microsoft Entra and others work through the `OIDC_` settings on the same page.
+   Okta, Microsoft Entra and others work through the `OIDC_` settings on the same page. Until somebody has connected a sign-in, an owner can get into their account by making them a sign-in link. That signs the person out and is listed on their account page.
 4. **Let the team in.** Under **Settings → People**, add the firm's email domain with the role **Editor** for people who add and correct entries, or **Member** for people who only read. Colleagues then sign in without an invite. When somebody leaves, **Remove access** signs them out at once and keeps what they added.
 5. **Fill it.** `./rebox bots on hn wikidata` collects public companies and founders. What the team adds itself stays on this server.
 6. **Before the firm relies on it,** send [alerts](#alerts) to a channel somebody reads, copy the [backups](#backups) to another machine every night, and try a [restore](#restore) once on a spare one. Backups hold the firm's data and the server's secrets, so keep them where you would keep a password export.

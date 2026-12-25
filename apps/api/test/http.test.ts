@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { nameClaim, setupApp, uid } from './helpers.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'rebox-public-'));
-writeFileSync(join(dir, 'index.html'), '<!doctype html><title>explorer</title>');
+writeFileSync(join(dir, 'index.html'), '<!doctype html><title>explorer</title><script>var a = 1;</script><script type="module" src="/assets/app.js"></script>');
 mkdirSync(join(dir, 'assets'));
 writeFileSync(join(dir, 'assets', 'app.js'), 'console.log(1)');
 const t = setupApp({ publicDir: dir });
@@ -72,5 +73,30 @@ describe('ops and static', () => {
       expect(await r.text()).toContain('<title>explorer</title>');
     }
     expect((await t.app.request('/v0/missing')).headers.get('content-type')).toContain('application/json');
+  });
+
+  it('tells the browser what the explorer page may load, and that nothing may frame it', async () => {
+    const inline = createHash('sha256').update('var a = 1;').digest('base64');
+    for (const path of ['/', '/e/rbx:person:x', '/assets/app.js']) {
+      const h = (await t.app.request(path)).headers;
+      const policy = h.get('content-security-policy') ?? '';
+      expect(policy, path).toContain(`script-src 'self' 'sha256-${inline}'`);
+      expect(policy).toContain("frame-ancestors 'none'");
+      expect(policy).toContain("object-src 'none'");
+      expect(policy).toContain('connect-src *');
+      expect(h.get('x-frame-options')).toBe('DENY');
+      expect(h.get('referrer-policy')).toBe('no-referrer');
+      expect(h.get('x-content-type-options')).toBe('nosniff');
+    }
+    const api = (await t.app.request('/v0/stats')).headers;
+    expect(api.get('x-content-type-options')).toBe('nosniff');
+    expect(api.get('content-security-policy')).toBeNull();
+  });
+
+  it('marks an answer made for one caller as not to be kept', async () => {
+    expect((await t.app.request('/v0/stats')).headers.get('cache-control')).toBeNull();
+    expect((await t.app.request('/v0/stats', { headers: { authorization: 'Bearer test-admin-token' } })).headers.get('cache-control')).toBe('no-store');
+    const refused = await t.app.request('/v0/stats', { headers: { authorization: 'Bearer nope' } });
+    expect(refused.status).toBe(401);
   });
 });

@@ -82,7 +82,7 @@ export function curlOf(e: Endpoint, origin: string, x: Example): string {
 }
 
 async function run(client: Client, e: Endpoint, x: Example): Promise<unknown> {
-  return e.method === 'GET' ? client.read(pathOf(e, x)) : client.query(e.body!(x) as Parameters<Client['query']>[0]);
+  return e.method === 'GET' ? client.request<unknown>('GET', pathOf(e, x)) : client.query(e.body!(x) as Parameters<Client['query']>[0]);
 }
 
 function Row({ e, x, origin }: { e: Endpoint; x: Example; origin: string }) {

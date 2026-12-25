@@ -161,6 +161,10 @@ export function editRoutes(deps: RouteDeps) {
         await tx`select pg_advisory_xact_lock(hashtextextended(${`${a} ${b}`}, 0))`;
         const [open] = await tx<{ id: string }[]>`select id from review_item where status = 'open' and entity_ids = ${[a, b]}::text[]`;
         if (open) return { review_id: Number(open.id) };
+        await tx`select 1 from account where id = ${p.viewer} for update`;
+        const [{ n } = { n: 0 }] = await tx<{ n: number }[]>`
+          select count(*)::int as n from review_item where status = 'open' and evidence -> 0 ->> 'by' = ${p.viewer}`;
+        if (n >= MAX_OPEN) throw conflict(`you have ${n} reports waiting; wait until some are decided`);
         const [made] = await tx<{ id: string }[]>`
           insert into review_item (kind, entity_ids, reason, evidence)
           values ('possible_duplicate', ${[a, b]}::text[], ${note ?? 'reported as the same'}, ${tx.json([{ by: p.viewer!, note: note ?? null }])}) returning id`;

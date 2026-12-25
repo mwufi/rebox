@@ -9,6 +9,7 @@ import './styles/entry.css';
 import './styles/graph.css';
 import './styles/lists.css';
 import './styles/home.css';
+import './styles/crm.css';
 import './styles/settings.css';
 import './styles/edits.css';
 import './styles/bots.css';

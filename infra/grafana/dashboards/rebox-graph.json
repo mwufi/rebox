@@ -40,7 +40,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select count(distinct subject) as value from change where op = 'insert' and layer_id like 'public/%'"
+          "rawSql": "select sum(entities)::bigint as value from activity_hour"
         }
       ],
       "fieldConfig": {
@@ -91,7 +91,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select count(*) as value from change where op in ('insert','update') and at > now() - interval '24 hours'"
+          "rawSql": "select coalesce(sum(claims), 0)::bigint as value from activity_hour where hour > now() - interval '24 hours'"
         }
       ],
       "fieldConfig": {
@@ -244,7 +244,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "-- Entities over time by kind: cumulative count of subjects by their first claim insert\n-- (kind from the id prefix rbx:<kind>:...). Public layers only.\nwith firsts as (\n  select subject, min(at) as at\n  from change\n  where op = 'insert' and subject is not null and layer_id like 'public/%'\n  group by subject\n), daily as (\n  select date_trunc('hour', at) as t, split_part(subject, ':', 2) as kind, count(*) as n\n  from firsts group by 1, 2\n), cum as (\n  select t, kind, sum(n) over (partition by kind order by t) as total from daily\n)\nselect t as \"time\", kind as metric, total::bigint as value\nfrom cum where t <= $__timeTo()\norder by 1, 2"
+          "rawSql": "-- Entities over time by kind: cumulative count of entities by the hour of their first claim.\n-- Public layers only (row security on activity_hour).\nwith hourly as (\n  select hour as t, kind, sum(entities) as n from activity_hour group by 1, 2 having sum(entities) > 0\n), cum as (\n  select t, kind, sum(n) over (partition by kind order by t) as total from hourly\n)\nselect t as \"time\", kind as metric, total::bigint as value\nfrom cum where t <= $__timeTo()\norder by 1, 2"
         }
       ],
       "fieldConfig": {
@@ -308,7 +308,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "-- Claims written per hour by worker (inserts + updates in the change feed).\nselect $__timeGroupAlias(at, '1h'), coalesce(worker_id, 'unattributed') as metric, count(*) as value\nfrom change\nwhere op in ('insert', 'update') and $__timeFilter(at)\ngroup by 1, 2 order by 1, 2"
+          "rawSql": "-- Claims written per hour by worker (inserts + updates). Public layers only.\nselect $__timeGroupAlias(hour, '1h'), coalesce(nullif(worker_id, ''), 'unattributed') as metric, sum(claims)::bigint as value\nfrom activity_hour\nwhere $__timeFilter(hour)\ngroup by 1, 2 order by 1, 2"
         }
       ],
       "fieldConfig": {

@@ -182,19 +182,29 @@ function checkActsFor(p: Principal, worker: { id: string; owner: string }) {
   if (p.role === 'worker' && p.workerId !== worker.id) throw forbidden(`this token may only act as worker ${p.workerId}`);
 }
 
-/** Visible-layer filter for change rows (no RLS on `change`). */
+/** Visible-layer filter for change rows: leaves out merges and splits, which name no layer. */
 const visibleChange = (tx: Tx, alias = 'ch') => tx`${tx(alias)}.layer_id = any(rebox_visible())`;
 
 /** Workers with any public or visible layer (private-only workers stay hidden from others). */
 const visibleWorker = (tx: Tx) =>
   tx`exists (select 1 from unnest(w.layers) l where l like 'public/%' or l = any(rebox_visible()))`;
 
+/** Per worker: the claims it holds now, and its writes in the current hour and the 23 before it. */
+async function workerCounts(tx: Tx, ids: string[]): Promise<Map<string, { total: number; day: number }>> {
+  const rows = await tx<{ worker_id: string; total: number; day: number }[]>`
+    select w.id as worker_id,
+           coalesce((select sum(claims) from claim_count c where c.worker_id = w.id), 0)::int as total,
+           coalesce((select sum(claims) from activity_hour a
+                     where a.worker_id = w.id and a.hour > now() - interval '24 hours'), 0)::int as day
+    from unnest(${ids}::text[]) as w(id)`;
+  return new Map(rows.map((r) => [r.worker_id, r]));
+}
+
 // ── timeseries ────────────────────────────────────────────────────────────
 
 const TS_METRICS = ['entities', 'claims'] as const;
 const TS_BY = ['kind', 'worker', 'layer'] as const;
 const TS_BUCKETS = { hour: { def: 48 * 3600e3, max: 31 * 86400e3 }, day: { def: 90 * 86400e3, max: 3 * 366 * 86400e3 } } as const;
-const TS_CACHE_MS = 30_000;
 
 export interface TimeseriesQuery {
   metric: (typeof TS_METRICS)[number];
@@ -222,37 +232,21 @@ export function parseTimeseries(q: Record<string, string | undefined>, now = Dat
 }
 
 /**
- * Buckets from the change feed. claims = claim writes (inserts and updates: a new claim, a changed
- * value, or a pre-0005 claim attributed to the worker that re-sent it); entities = the first insert per subject
- * (the moment the entity first appeared in the graph), counted in the bucket where it happened.
+ * Buckets from the stored hourly counts (`activity_hour`). claims = claim writes (inserts and
+ * updates: a new claim, a changed value, or a pre-0005 claim attributed to the worker that re-sent
+ * it); entities = the first insert per subject (the moment the entity first appeared in the graph).
  * Keys: kind = the id prefix (rbx:<kind>:...), worker = worker id ("unattributed" for writes
- * before migration 0005), layer = layer id.
+ * before migration 0005), layer = layer id. The first bucket is always a whole one.
  */
 async function timeseries(tx: Tx, q: TimeseriesQuery) {
-  const keyExpr =
-    q.by === 'kind'
-      ? tx`split_part(subject, ':', 2)`
-      : q.by === 'worker'
-        ? tx`coalesce(worker_id, 'unattributed')`
-        : tx`layer_id`;
-  const bucket = q.bucket;
-  const rows =
-    q.metric === 'claims'
-      ? await tx<{ t: Date; key: string; n: number }[]>`
-          select date_trunc(${bucket}, at) as t, ${keyExpr} as key, count(*)::int as n
-          from change ch
-          where ch.op in ('insert', 'update') and ch.at >= ${q.since} and ${visibleChange(tx)}
-          group by 1, 2 order by 1, 2`
-      : await tx<{ t: Date; key: string; n: number }[]>`
-          with firsts as (
-            select distinct on (subject) subject, at, worker_id, layer_id
-            from change ch
-            where ch.op = 'insert' and ch.subject is not null and ${visibleChange(tx)}
-            order by subject, seq
-          )
-          select date_trunc(${bucket}, at) as t, ${keyExpr} as key, count(*)::int as n
-          from firsts where at >= ${q.since}
-          group by 1, 2 order by 1, 2`;
+  const key =
+    q.by === 'kind' ? tx`kind` : q.by === 'worker' ? tx`coalesce(nullif(worker_id, ''), 'unattributed')` : tx`layer_id`;
+  const count = q.metric === 'claims' ? tx`claims` : tx`entities`;
+  const rows = await tx<{ t: Date; key: string; n: number }[]>`
+    select date_trunc(${q.bucket}, hour, 'UTC') as t, ${key} as key, sum(${count})::int as n
+    from activity_hour
+    where hour >= date_trunc(${q.bucket}, ${q.since}::timestamptz, 'UTC')
+    group by 1, 2 having sum(${count}) > 0 order by 1, 2`;
   return { buckets: rows.map((r) => ({ t: r.t.toISOString(), key: r.key, n: r.n })) };
 }
 
@@ -261,7 +255,6 @@ async function timeseries(tx: Tx, q: TimeseriesQuery) {
 export function workerRoutes(deps: Deps) {
   const { db } = deps;
   const app = new Hono<AppEnv>();
-  const tsCache = new Map<string, { at: number; value: Promise<unknown> }>();
 
   app.post('/internal/workers', async (c) => {
     requireRole(c.get('principal'), 'ingest');
@@ -392,19 +385,12 @@ export function workerRoutes(deps: Deps) {
       if (!workers.length) return [];
       const ids = workers.map((w) => w.id);
       const [counts, lastRuns] = await Promise.all([
-        tx<{ worker_id: string; total: number; day: number }[]>`
-          select ch.worker_id,
-                 count(distinct ch.claim_id)::int as total,
-                 count(*) filter (where ch.at > now() - interval '24 hours')::int as day
-          from change ch
-          where ch.worker_id = any(${ids}::text[]) and ch.op in ('insert', 'update') and ${visibleChange(tx)}
-          group by ch.worker_id`,
+        workerCounts(tx, ids),
         tx<RunRow[]>`
           select distinct on (r.worker_id) r.*, r.id::text as id from run r
           where r.worker_id = any(${ids}::text[])
           order by r.worker_id, r.started_at desc, r.id desc`,
       ]);
-      const countOf = new Map(counts.map((r) => [r.worker_id, r]));
       const lastOf = new Map(lastRuns.map((r) => [r.worker_id, r]));
       return workers.map((w) => {
         const last = lastOf.get(w.id);
@@ -417,8 +403,8 @@ export function workerRoutes(deps: Deps) {
           status: w.status,
           description: w.description,
           last_seen_at: iso(w.last_seen_at),
-          claims_total: countOf.get(w.id)?.total ?? 0,
-          claims_24h: countOf.get(w.id)?.day ?? 0,
+          claims_total: counts.get(w.id)?.total ?? 0,
+          claims_24h: counts.get(w.id)?.day ?? 0,
           runs_ok: w.runs_ok,
           runs_failed: w.runs_failed,
           last_run: last ? runJson(last) : null,
@@ -434,31 +420,26 @@ export function workerRoutes(deps: Deps) {
     const body = await db.withView(v, async (tx) => {
       const [w] = await tx<WorkerRow[]>`select ${WORKER_COLS(tx)} from worker w where w.id = ${id} and ${visibleWorker(tx)}`;
       if (!w) throw notFound(`worker ${id} not found`);
-      const [runs, throughput, predicates, recent, [totals]] = await Promise.all([
+      const [runs, throughput, predicates, recent, [totals], counts] = await Promise.all([
         tx<RunRow[]>`select r.*, r.id::text as id from run r where r.worker_id = ${id} order by r.started_at desc, r.id desc limit 50`,
         tx<{ t: Date; n: number }[]>`
-          select date_trunc('hour', ch.at) as t, count(*)::int as n from change ch
-          where ch.worker_id = ${id} and ch.at > now() - interval '48 hours'
-            and ch.op in ('insert', 'update') and ${visibleChange(tx)}
+          select hour as t, sum(claims)::int as n from activity_hour
+          where worker_id = ${id} and hour > now() - interval '48 hours'
           group by 1 order by 1`,
         tx<{ predicate: string; n: number }[]>`
-          select ch.predicate, count(distinct ch.claim_id)::int as n
-          from change ch
-          where ch.worker_id = ${id} and ch.op in ('insert', 'update') and ${visibleChange(tx)}
-          group by 1 order by 2 desc, 1`,
+          select predicate, sum(claims)::int as n from claim_count
+          where worker_id = ${id} group by 1 having sum(claims) > 0 order by 2 desc, 1`,
         tx<{ claim_id: string }[]>`
           select max(ch.claim_id)::text as claim_id from (
             select claim_id, seq from change ch
             where ch.worker_id = ${id} and ch.op in ('insert', 'update') and ${visibleChange(tx)}
             order by ch.seq desc limit 100
           ) ch group by ch.claim_id order by max(ch.seq) desc limit 20`,
-        tx<{ total: number; day: number; runs_ok: number; runs_failed: number }[]>`
-          select (select count(distinct ch.claim_id)::int from change ch
-                   where ch.worker_id = ${id} and ch.op in ('insert','update') and ${visibleChange(tx)}) as total,
-                 (select count(*)::int from change ch where ch.worker_id = ${id} and ch.op in ('insert','update')
-                    and ch.at > now() - interval '24 hours' and ${visibleChange(tx)}) as day,
-                 (select count(*)::int from run where worker_id = ${id} and status = 'ok') as runs_ok,
-                 (select count(*)::int from run where worker_id = ${id} and status = 'failed') as runs_failed`,
+        tx<{ runs_ok: number; runs_failed: number }[]>`
+          select count(*) filter (where status = 'ok')::int as runs_ok,
+                 count(*) filter (where status = 'failed')::int as runs_failed
+          from run where worker_id = ${id}`,
+        workerCounts(tx, [id]),
       ]);
       const facts = await claimFacts(tx, recent.map((r) => r.claim_id));
       // Zero-filled hourly series, oldest first, ending at the current hour.
@@ -470,8 +451,8 @@ export function workerRoutes(deps: Deps) {
       });
       return {
         ...workerJson(w),
-        claims_total: totals!.total,
-        claims_24h: totals!.day,
+        claims_total: counts.get(id)?.total ?? 0,
+        claims_24h: counts.get(id)?.day ?? 0,
         runs_ok: totals!.runs_ok,
         runs_failed: totals!.runs_failed,
         runs: runs.map(runJson),
@@ -491,15 +472,7 @@ export function workerRoutes(deps: Deps) {
       since: c.req.query('since'),
     });
     const v = await readView(db, c.get('principal'));
-    // The entities metric reads the whole change feed; cache identical requests briefly.
-    const key = JSON.stringify([q.metric, q.by, q.bucket, c.req.query('since') ?? '', v.visible]);
-    const hit = tsCache.get(key);
-    if (hit && Date.now() - hit.at < TS_CACHE_MS) return c.json(await hit.value);
-    const value = db.withView(v, (tx) => timeseries(tx, q));
-    tsCache.set(key, { at: Date.now(), value });
-    value.catch(() => tsCache.delete(key));
-    if (tsCache.size > 200) tsCache.delete(tsCache.keys().next().value!);
-    return c.json(await value);
+    return c.json(await db.withView(v, (tx) => timeseries(tx, q)));
   });
 
   return app;

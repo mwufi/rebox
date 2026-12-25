@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, RouteDeps } from '../app.js';
-import { actorId, GRAPH_ROLES, requireCan, sha256Hex, type GraphRole, type Principal } from '../auth.js';
+import { actorId, GRAPH_ROLES, requireCan, requireRole, sha256Hex, type GraphRole, type Principal } from '../auth.js';
 import { NO_VIEW, type Tx } from '../db.js';
 import { badRequest, conflict, notFound } from '../errors.js';
 import { newCode } from '../signin/accounts.js';
@@ -61,6 +61,12 @@ export function inviteRoutes(deps: RouteDeps) {
     return { ...present(row!), link: link(code) };
   }
 
+  async function signInLink(tx: Tx, by: Principal, id: string, role: GraphRole) {
+    await tx`update invite set uses_left = 0 where account_id = ${id}`;
+    const { link, expires_at } = await insert(tx, by, { role, account: id, days: 1, uses: 1 });
+    return { link, expires_at };
+  }
+
   app.get('/v0/admin/invites', async (c) => {
     requireCan(c.get('principal'), 'manage');
     const rows = await db.withView(NO_VIEW, (tx) => tx<InviteRow[]>`
@@ -97,9 +103,21 @@ export function inviteRoutes(deps: RouteDeps) {
         await requireEnterable(tx, p, id);
         const [account] = await tx<{ role: GraphRole; status: string }[]>`select role, status from account where id = ${id}`;
         if (account!.status !== 'active') throw conflict('this account is revoked; make it active first');
-        await tx`update invite set uses_left = 0 where account_id = ${id}`;
-        const { link, expires_at } = await insert(tx, p, { role: account!.role, account: id, days: 1, uses: 1 });
-        return { link, expires_at };
+        return signInLink(tx, p, id, account!.role);
+      }),
+      201,
+    );
+  });
+
+  app.post('/v0/me/sign-in-link', async (c) => {
+    const p = c.get('principal');
+    requireRole(p, 'user');
+    return c.json(
+      await db.withView(NO_VIEW, async (tx) => {
+        // A session made through a provider ends on its day; a link must not be a way around that.
+        const [provider] = await tx`select 1 from account_identity where account_id = ${p.viewer}`;
+        if (provider) throw conflict('you sign in with a provider; use it in the other browser too');
+        return signInLink(tx, p, p.viewer!, p.graphRole!);
       }),
       201,
     );

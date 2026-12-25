@@ -12,7 +12,7 @@ import type { AppEnv, RouteDeps } from '../app.js';
 import { forbidden, requireRole, sha256Hex, tokenEquals } from '../auth.js';
 import { NO_VIEW, type Tx } from '../db.js';
 import { ApiError, badRequest, conflict, notFound } from '../errors.js';
-import { admit, badInvite, connect, createAccount, findInvite, hasOwner, join, openSession } from '../signin/accounts.js';
+import { admit, badInvite, connect, createAccount, endAccess, findInvite, hasOwner, join, openSession } from '../signin/accounts.js';
 import { createProvider, unavailable, type Identity } from '../signin/providers.js';
 
 const secret = () => randomBytes(32).toString('base64url');
@@ -266,13 +266,19 @@ export function signInRoutes(deps: RouteDeps) {
   app.post('/v0/auth/sign-out', async (c) => {
     const p = c.get('principal');
     requireRole(p, 'user');
-    const everywhere = c.req.query('everywhere') === 'true';
-    const token = c.req.header('authorization')!.trim().replace(/^Bearer\s+/i, '');
-    await db.withView(NO_VIEW, async (tx) => {
-      await tx`delete from account_session where account_id = ${p.viewer} and (${everywhere} or token_hash = ${sha256Hex(token)})`;
-      if (everywhere) await tx`update account set token_hash = null where id = ${p.viewer}`;
-    });
-    return c.json({ ok: true });
+    const here = sha256Hex(c.req.header('authorization')!.trim().replace(/^Bearer\s+/i, ''));
+    return c.json(
+      await db.withView(NO_VIEW, async (tx) => {
+        if (c.req.query('everywhere') === 'true') await endAccess(tx, p.viewer!);
+        else if (c.req.query('others') === 'true') {
+          await endAccess(tx, p.viewer!, here);
+          // This browser held the account's own token, which has just ended for everyone who knew it.
+          const [kept] = await tx`select 1 from account_session where token_hash = ${here}`;
+          if (!kept) return { ok: true, token: (await openSession(tx, p.viewer!, config.sessionDays, true)).token };
+        } else await tx`delete from account_session where account_id = ${p.viewer} and token_hash = ${here}`;
+        return { ok: true };
+      }),
+    );
   });
 
   app.post('/v0/setup', async (c) => {
