@@ -16,7 +16,7 @@ import { decodeRow, encodeRow, type Row } from '../lib/queryState';
 import { useSession } from '../lib/session';
 import { usePhone } from '../lib/useMedia';
 import { findView, useViews, viewHref } from '../lib/views';
-import { Button, DataTable, Dialog, EmptyState, IconButton, Input, Menu, PageHeader, Popover, cellPhrase, cellText, toast, type DataRow, type MenuItem, type TableSort } from '../ui';
+import { Button, ButtonLink, DataTable, Dialog, EmptyState, IconButton, Input, Menu, PageHeader, Popover, cellPhrase, cellText, toast, type DataRow, type MenuItem, type TableSort } from '../ui';
 
 const COUNT_CAP = 10_000;
 const EXPORT_CAP = 5_000;
@@ -56,7 +56,7 @@ export function TablePage() {
 function KindTable({ kind }: { kind: string }) {
   const client = useApi();
   const navigate = useNavigate();
-  const { server } = useSession();
+  const { server, card } = useSession();
   const { list: preds, byId, loading: predsLoading } = usePredicates();
   const [params, setParams] = useSearchParams();
   const place = `${server.key}/${kind}`;
@@ -253,6 +253,11 @@ function KindTable({ kind }: { kind: string }) {
           }
         >
           <FieldList fields={fields} keys={keys} onChange={setKeys} />
+          {card?.you.can?.vocabulary && (
+            <ButtonLink variant="ghost" size="sm" icon={<Plus size={14} />} className="fields-add" to={`/settings/fields?kind=${kind}`}>
+              Add a field
+            </ButtonLink>
+          )}
         </Popover>
         <div className="toggle" role="group" aria-label="Show as">
           <button type="button" aria-pressed={!gallery} aria-label="Table" onClick={() => set({ as: null })}>

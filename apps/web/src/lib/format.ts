@@ -57,7 +57,7 @@ export function valueText(v: unknown): string {
   if (Array.isArray(v)) return v.map(valueText).join(', ');
   if (typeof v === 'string') return v;
   if (typeof v === 'number') return Number.isInteger(v) ? v.toLocaleString('en-US', { useGrouping: v >= 10000 }) : String(v);
-  if (typeof v === 'boolean') return v ? 'yes' : 'no';
+  if (typeof v === 'boolean') return v ? 'Yes' : 'No';
   return JSON.stringify(v);
 }
 

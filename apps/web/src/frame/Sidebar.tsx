@@ -40,7 +40,7 @@ const count = (n: number | undefined) => (n === undefined ? '' : n.toLocaleStrin
 export function Sidebar({ onSearch }: { onSearch: () => void }) {
   const { card, problem } = useSession();
   const [params] = useSearchParams();
-  const kinds = useKindCounts();
+  const kinds = useKindCounts(card?.you.can?.publish);
   const adding = useAddEntry();
   const can = card?.you.can;
   return (

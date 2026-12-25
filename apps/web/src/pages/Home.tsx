@@ -1,4 +1,4 @@
-import { FileSpreadsheet, Code, Plus, Search, UserPlus } from 'lucide-react';
+import { FileSpreadsheet, Code, Plus, Search, Shapes, UserPlus } from 'lucide-react';
 import { Link, Navigate } from 'react-router-dom';
 import { KindGlyph, Skel, entityPath } from '../components/bits';
 import { useAddEntry } from '../components/AddEntry';
@@ -106,6 +106,11 @@ function FirstEntries() {
         ))}
       </div>
       <div className="start-more">
+        {can?.vocabulary && card?.kind_names && (
+          <ButtonLink variant="ghost" icon={<Shapes size={16} />} to="/settings/fields">
+            Change kinds and fields
+          </ButtonLink>
+        )}
         {can?.team && (
           <ButtonLink variant="ghost" icon={<FileSpreadsheet size={16} />} to="/crm/team/import">
             Import a spreadsheet for the team

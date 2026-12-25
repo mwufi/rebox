@@ -1,6 +1,7 @@
 /** What the graph keeps: its kinds, and the fields on each. */
 import { MoreHorizontal, Plus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import type { KindName, Predicate } from '../../api';
 import { KindGlyph } from '../../components/bits';
 import { labelOf } from '../../lib/facts';
@@ -117,7 +118,9 @@ export function FieldSettings() {
   const client = useApi();
   const { card, refresh } = useSession();
   const { list: preds, byId } = usePredicates();
-  const [picked, setPicked] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
+  const picked = params.get('kind');
+  const setPicked = (kind: string) => setParams({ kind }, { replace: true });
   const [asked, setAsked] = useState<Asked | null>(null);
   const names = card?.kind_names;
   const hidden = (k: string) => !!names?.[k]?.hidden;
@@ -145,7 +148,7 @@ export function FieldSettings() {
       : p.meta.options
         ? p.meta.options.join(', ')
         : FIELD_TYPES.find((t) => t.value === fieldType(p))!.label;
-  const sharedWith = (p: Predicate) => p.subject_kinds.filter((k) => k !== kind && kinds.includes(k));
+  const sharedWith = (p: Predicate) => p.subject_kinds.filter((k) => k !== kind && kinds.includes(k) && !hidden(k));
 
   return (
     <div className="settings-body wide">

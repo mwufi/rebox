@@ -143,7 +143,8 @@ function FactForm({ entity, predicate, fact, onDone }: { entity: EditFactProps['
     e.preventDefault();
     if (removing) return void (await send({ changes: [old!] }, source));
     const [start, end] = [readDate(from), readDate(to)];
-    if ((from.trim() && !start) || (to.trim() && !end)) return setError('Write a date as 2023, 2023-05 or 2023-05-01.');
+    const written = predicate.meta.value_type !== 'date' || !!readDate(value);
+    if (!written || (from.trim() && !start) || (to.trim() && !end)) return setError('Write a date as 2023, 2023-05 or 2023-05-01.');
     const filled = Object.fromEntries(Object.entries(props).flatMap(([k, v]) => (v.trim() ? [[k, v.trim()]] : [])));
     const extra = { ...(record ?? {}), ...Object.fromEntries(details.map(([k]) => [k, filled[k]])) };
     const kept = Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined));
@@ -195,7 +196,7 @@ function FactForm({ entity, predicate, fact, onDone }: { entity: EditFactProps['
                 ) : LONG.has(predicate.id) ? (
                   <TextArea id={id} autoFocus rows={4} maxLength={2000} value={value} onChange={(e) => setValue(e.target.value)} />
                 ) : (
-                  <Input id={id} autoFocus inputMode={number ? 'numeric' : undefined} maxLength={1000} value={value} onChange={(e) => setValue(e.target.value)} />
+                  <Input id={id} autoFocus inputMode={number ? 'numeric' : undefined} placeholder={predicate.meta.value_type === 'date' ? '2023-05-01' : undefined} maxLength={1000} value={value} onChange={(e) => setValue(e.target.value)} />
                 )
               }
             </Labeled>

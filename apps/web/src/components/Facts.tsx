@@ -1,7 +1,7 @@
 /** What is known about an entry: field, value, source. */
 import type { Fact } from '../api';
 import type { FactGroup } from '../lib/facts';
-import { YEARLIKE, hrefFor, valueText } from '../lib/format';
+import { YEARLIKE, dayText, hrefFor, valueText } from '../lib/format';
 import { EditButton } from './Editing';
 import { SourceButton } from './Source';
 
@@ -16,6 +16,7 @@ export function attrText(v: unknown): string {
       .map(([k, x]) => `${k}: ${attrText(x)}`)
       .join(' · ');
   }
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return dayText(v);
   if (typeof v === 'string') return v.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
   return valueText(v);
 }
