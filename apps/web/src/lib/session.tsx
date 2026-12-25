@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ApiError, createClient, type Client, type ServerCard } from '../api';
+import { syncGraphs, unfollow } from './follow';
 import { ApiContext } from './hooks';
 import { kindLooks, lookOf, type Look } from './kinds';
 import { HOME, entryFor, moveServer, readServers, removeServer, saveServer, serverHref, successorOf, type ServerEntry } from './servers';
@@ -39,13 +40,13 @@ const DEFAULT: Session = {
 const SessionContext = createContext<Session>(DEFAULT);
 export const useSession = () => useContext(SessionContext);
 
-/** Kinds worth offering in pickers: the server's own without the built-in `list`, in the fallback's order first. */
+/** Kinds worth offering in pickers: the server's own without the built-in `list` and `graph`, in the fallback's order first. */
 export function useKinds(fallback: readonly string[]): string[] {
   const { card } = useSession();
   return useMemo(() => {
     if (!card) return [...fallback];
     const rank = (k: string) => (fallback.indexOf(k) + 1 || fallback.length + 1);
-    return card.kinds.filter((k) => k !== 'list').sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+    return card.kinds.filter((k) => k !== 'list' && k !== 'graph').sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
   }, [card, fallback]);
 }
 
@@ -112,6 +113,10 @@ export function ServerProvider({
         const known = readServers().find((e) => e.key === serverKey);
         if (!known || known.name !== card.name || known.access !== card.access || (card.id && known.id !== card.id))
           setServers(saveServer({ ...entryFor(serverKey), name: card.name, access: card.access, id: card.id ?? known?.id }));
+        if (serverKey === HOME && !given)
+          void syncGraphs(client, card, window.location.origin)
+            .then((changed) => changed && !ctl.signal.aborted && setServers(readServers()))
+            .catch(() => {});
       })
       .catch((err: unknown) => {
         if (ctl.signal.aborted) return;
@@ -153,6 +158,7 @@ export function ServerProvider({
         })();
       },
       forget(key) {
+        void unfollow(entryFor(key));
         setServers(removeServer(key));
         if (key === serverKey) go('/');
       },

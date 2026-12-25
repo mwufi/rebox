@@ -151,6 +151,8 @@ export interface EntityView {
   facts_counts?: Record<string, number>;
   /** S13: total incoming edges per predicate. */
   incoming_counts?: Record<string, number>;
+  /** Predicates whose count stopped at its limit: show it as "10,000+". */
+  counts_capped?: string[];
 }
 
 /** GET /v0/entities/:id — either the view, or a redirect plus the target's view. */
@@ -210,11 +212,43 @@ export interface Query {
   where: Filter[];
   limit?: number;
   cursor?: string | null;
+  /** Values to return with each row, in `cells`. */
+  columns?: ColumnRef[];
+  sort?: ColumnRef & { order?: 'asc' | 'desc' };
+  /** Also return how many match, up to 10,000. */
+  count?: true;
+}
+
+/** A field of the kind, or with `dir: 'in'` the links that point at it. */
+export interface ColumnRef {
+  predicate: string;
+  dir?: 'out' | 'in';
+}
+
+export interface CellItem {
+  value?: unknown;
+  entity?: EntityRef;
+  from?: string;
+  to?: string;
+  source: string;
+}
+
+/** `n` is present when there are more items than the cell carries. */
+export interface Cell {
+  items: CellItem[];
+  n?: number;
+}
+
+export interface QueryRow extends EntityRef {
+  reasons: string[];
+  /** Keyed by predicate, or `in:<predicate>`. */
+  cells?: Record<string, Cell>;
 }
 
 export interface QueryResult {
-  results: (EntityRef & { reasons: string[] })[];
+  results: QueryRow[];
   next: string | null;
+  count?: number;
 }
 
 export interface ReviewItem {
@@ -276,6 +310,8 @@ export interface ServerCard {
     name?: string | null;
     layers?: string[];
     local_ids?: string;
+    /** What this caller may do; absent on a server from before roles. */
+    can?: { suggest?: boolean; publish?: boolean; review?: boolean; vocabulary?: boolean; manage?: boolean };
   };
 }
 

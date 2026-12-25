@@ -16,7 +16,7 @@ These are the interfaces between services. Every slice builds against this file.
 - Every entity has a `name` claim (predicate `name`, value a JSON string). Search uses it.
 - `cardinality = 'one'`: the fold keeps one winner per subject+predicate. `'many'`: keeps every distinct object/value.
 
-Schema: `db/migrations/0001_core.sql` (+ `0004_rls_indexes.sql`, see §2a). Operational tables (change feed, jobs, connector state, raw index, resolution log, review queue, merge log): `db/migrations/0002_ops.sql`. Vocabulary: the starter templates in `db/templates/` (§19); a development database starts with the people one, `db/seed/0001_vocabulary.sql`.
+Schema: `db/migrations/0001_core.sql` (+ `0004_rls_indexes.sql`, see §2a). Operational tables (change feed, jobs, connector state, raw index, resolution log, review queue, merge log): `db/migrations/0002_ops.sql`. Vocabulary: the starter templates in `db/templates/` (§50); a development database starts with the people one, `db/seed/0001_vocabulary.sql`.
 
 ## 2. Layers and access
 
@@ -322,6 +322,8 @@ An account is a person who signs in to one server with a token. It reads the pub
 - "Owner" in this table means an account with that role, or the admin token.
 - Lists: kind `list`, in a layer such as `user/<id>/lists`. `name` and `description` accept a `list` on every server, whatever its vocabulary. `includes` (list → any entity on this server, props `{note}`) and `includes_remote` (attribute, value `{"server", "server_id", "id", "kind", "name"}` for an entity on another server; `server` is its address when saved and `server_id` its permanent id from the card, absent for a server without one) hold its items; both are private predicates. `POST /v0/query {"find": "list", "where": []}` returns the caller's lists.
 - The explorer keeps lists in `user/<id>/lists` with ids `local:list:<local_ids><12 hex>`. Saving a page from the list's own server writes an `includes` edge (`source_ref` = the list id); saving one from another server writes `includes_remote` with that server's origin and id, and `source_ref` = `<server id>|<entity id>` (`<origin>|<entity id>` for a server without an id). Nothing private is copied to another server: before writing `includes_remote` the explorer reads the entity with no token and copies the kind and name from that answer. When the server is private or the entity is not readable without a token, it refuses, and offers only lists kept on the entity's own server. Items copied from a private server before this rule are marked on the Lists page. An item is matched to a saved server by `server_id` first, then by address, including an address the browser has since followed to a new one, so a move neither loses an item nor lets it be saved twice. Its Lists page reads the lists of every server the browser holds an account token for.
+- Followed graphs (migration 0040): kind `graph`, in the layer `user/<id>/graphs`, with the private attributes `graph_address` (the server's address), `graph_id` (its permanent id, §15) and `graph_name`. `POST /v0/query {"find": "graph", "where": [], "columns": [{"predicate": "graph_address"}, …]}` returns the caller's own.
+- The explorer keeps one `graph` entity per public server in the person's account on the server that served it, with the id `local:graph:<local_ids><12 hex of sha256(server id, or address without one)>`. Each time that server is opened signed in, the browser's list and the account's are brought together: a graph only in the account is added to the browser, a public graph only in the browser is written to the account, a changed address or name is rewritten, and a graph removed in another browser is dropped unless this browser is signed in to it. Removing a graph forgets its entity. Private servers and tokens are never written there, so after a new browser or a moved explorer the person signs in once to get the list back, and then signs in again to each server that needs it.
 
 ## 17. Roles, the Team space and settings (migration 0020)
 
@@ -386,7 +388,31 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 
 **The flow.** The secret that turns a code into a token never leaves the page that started, so a code on its own is worth nothing. A cookie ties the trip through the provider to one browser. When `return_to` is not at one of `REBOX_ORIGINS`, `/auth/go` first shows a page that names the other site, and goes on only when the person agrees there. A sign-in lasts ten minutes and a code two, each for one use. Codes travel after `#`, so no server log or `Referer` holds them.
 
-## 19. Starter templates (migration 0051)
+## 19. Changing the public graph by hand (migration 0022)
+
+| Method + path | Effect |
+| --- | --- |
+| `POST /v0/edits {"changes": [Change], "new?": {key: {"kind"}}, "note?", "source?"}` | with `you.can.publish`: writes the changes → `{published: true, entities: {key: id}, action}`. With `you.can.suggest` only: 202 `{published: false, suggestion}`. 409 `exists` with `entities` when a new thing is already on the graph |
+| `GET /v0/edits?by=&limit=&before=` | what people changed lately → `{events, next}` |
+| `POST /v0/edits/:id/undo {"note?"}` | takes a whole action back → `{action}` |
+| `GET /v0/entities/:id/history?limit=&before=` | everything that happened to one entity, newest first → `{events, next}` |
+| `POST /v0/entities/:id/duplicate {"of", "note?"}` | puts the pair in the review queue (§7) → `{review_id}` |
+| `GET /v0/suggestions?status=open&mine=&limit=&before=` | stewards: everyone's; anyone else: their own → `{suggestions, next}` |
+| `POST /v0/suggestions/:id/accept`, `/decline {"reason?"}` | steward. 409 once it is decided |
+| `POST /v0/suggestions/:id/withdraw` | its author |
+
+**Change**: `{"op": "set"|"remove", "subject": T, "predicate", "value?", "object?": T, "valid_from?", "valid_to?"}` where `T` is `{"id"}` or `{"new": key}`. `set` states a fact: it replaces the value of a `one` predicate and adds to a `many` one. `remove` says a fact is wrong, whoever wrote it. To correct one of many values, remove the old and set the new in one request. Identity values may come as people type them (`https://x.com/Jack`); the server normalises them.
+
+- What people write goes to the layer `public/people`, by the worker of §17, so it wins over every bot until another person changes it. `source` becomes the claim's evidence. There is one claim per fact, not per person.
+- A new thing gets the id the worker would mint for the same identity (§3), or a random one when it has none. If something of that kind already has the same website, domain or handle, the request is refused with the entity to use. A suggestion that hits this when it is accepted adds its facts to the existing entity, which keeps its name.
+- **Suggestions** need a source or a note. They are checked in full when filed (the write is run and rolled back), are visible only to their author and to stewards, and are not claims until accepted. Accepting publishes them under the author's name with `approved_by`. An account can have 100 open.
+- `current` on each change of a suggestion is what the public graph says at that moment.
+- **History** events have a `type`: `edit` (`id`, `by`, `approved_by`, `note`, `layer`, `undoes`, `undone`, `changes: [{subject, predicate, object, before, after}]`), `merge` / `split` (`from`, `into`, `by`), and `bot` (`worker`, `source`, `layer`, `facts` first written that day). Row-level security applies: Team edits show only to the Team.
+- **Undo** puts back every fact the action changed, as a new action. It is refused while a newer change to any of them stands. On the public graph a steward may undo anything, and a person who may publish their own; in the Team space anyone in the Team. Undoing the change that created a page removes the page if nothing else mentions it.
+- `you.waiting` on the card of a steward counts open suggestions and open review items.
+
+
+## 50. Starter templates (migration 0051)
 
 A server set up with `./rebox up` has no vocabulary until its owner picks a template. `GET /v0/server` then carries `needs_template: true`.
 

@@ -1,5 +1,5 @@
 /**
- * Starter templates (CONTRACTS §19).
+ * Starter templates (CONTRACTS §50).
  *   GET    /v0/templates        what a new graph can start as
  *   POST   /v0/admin/template   {id, sample?} adds the template's kinds and fields, and sample entries
  *   DELETE /v0/admin/sample     removes the sample entries
