@@ -233,7 +233,7 @@ describe('entity view (S13)', () => {
     await claim(PUB, big, 'name', null, { value: 'Big Hub' });
     const people: string[] = [];
     for (let i = 0; i < N; i++) {
-      const p = uid('person', `bh${i}`);
+      const p = uid('person', `bh${String(i).padStart(2, '0')}`); // fixed width: sorts the same under any database collation
       people.push(p);
       await t.owner`insert into entity (id, kind, home_layer) values (${p}, 'person', ${PUB})`;
       await claim(PUB, p, 'name', null, { value: `BH ${i}` });
