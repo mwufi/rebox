@@ -269,19 +269,25 @@ async function nextKeys(tx: Tx, group: readonly string[], dir: Dir, from: readon
       where cut.upto is null or s.other <= cut.upto
     )
     select k.predicate, k.pos, coalesce(k.root, k.pos) as other, k.upto,
-           exists (
+           (k.root is not null or exists (select 1 from entity_merge m where m.root = k.pos)) and exists (
              select 1
              from (select k.root as id where k.root is not null
                    union all select m.member from entity_merge m where m.root = coalesce(k.root, k.pos)) o
              cross join unnest(${[...group]}::text[]) a(id)
-             join claim c on ${anchorCol} = a.id and c.predicate = k.predicate and ${otherCol} = o.id
-             where o.id < k.pos and c.object_id is not null
+             cross join lateral (
+               select 1 from claim c
+               where ${anchorCol} = a.id and c.predicate = k.predicate and ${otherCol} = o.id and c.object_id is not null
+               limit 1) x
+             where o.id < k.pos
            ) as seen
     from keys k
     order by k.predicate, k.pos`;
 }
 
-/** Folds the claims behind these keys of the group's root (group[0]). */
+/**
+ * Folds the claims behind these keys of the group's root (group[0]). `offset 0` makes the claims an
+ * index lookup per key whatever the planner's statistics say, never a join over the predicate.
+ */
 async function foldKeys(tx: Tx, group: readonly string[], dir: Dir, keys: readonly Key[]): Promise<PagedRow[]> {
   if (keys.length === 0) return [];
   const root = group[0]!;
@@ -289,7 +295,12 @@ async function foldKeys(tx: Tx, group: readonly string[], dir: Dir, keys: readon
   const from = tx`unnest(${keys.map((k) => k.predicate)}::text[], ${keys.map((k) => k.other)}::text[]) k(predicate, other)
     cross join lateral (select k.other as id union all select m.member from entity_merge m where m.root = k.other) o
     cross join unnest(${[...group]}::text[]) a(id)
-    join claim c on ${anchorCol} = a.id and c.predicate = k.predicate and ${otherOf(tx, dir)} = o.id and c.object_id is not null`;
+    cross join lateral (
+      select c.id, c.layer_id, c.subject, c.predicate, c.object_id, c.value, c.valid_from, c.valid_to, c.retract,
+             c.source_ref, c.updated_at, c.worker_id, c.evidence
+      from claim c
+      where ${anchorCol} = a.id and c.predicate = k.predicate and ${otherOf(tx, dir)} = o.id and c.object_id is not null
+      offset 0) c`;
   const rows = await tx<FoldedRow[]>`
     with cand as (${candidates(tx, dir, from, tx`${root}::text`, tx`${anchorCol} = ${root}::text`)}),
     ${foldTail(tx)}`;

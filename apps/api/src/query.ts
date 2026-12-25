@@ -267,7 +267,7 @@ function matchCondition(tx: Tx, cf: CompiledFilter) {
     ];
     if (to) {
       const toCanon = canonOf(tx, tx`${to}::text`);
-      // `c.other = any(group)` lets the planner use claim_object_idx / claim_subject_idx.
+      // `c.other = any(group)` lets the planner use claim_in_idx / claim_out_idx.
       parts.push(tx`c.other = any(${groupOf(tx, toCanon)})`);
     }
     if (during?.to) {
@@ -320,7 +320,7 @@ function attrCondition(tx: Tx, p: Predicate, a: AttrFilter) {
 /**
  * Canonical ids of entities that have at least one visible claim the filter could match: a
  * superset of the filter's results, read straight from an index (claim_value_text_idx for
- * attributes, claim_object_idx / claim_subject_idx for edges). The per-row fold check in
+ * attributes, claim_in_idx / claim_out_idx for edges). The per-row fold check in
  * filterSource decides whether the matching claim is effective and its other side visible.
  */
 function claimCandidates(tx: Tx, cf: Exclude<CompiledFilter, { type: 'name' }>) {
@@ -332,6 +332,8 @@ function claimCandidates(tx: Tx, cf: Exclude<CompiledFilter, { type: 'name' }>) 
   const { to, during, dir } = cf.f;
   const [anchor, other] = dir === 'out' ? [tx`c.subject`, tx`c.object_id`] : [tx`c.object_id`, tx`c.subject`];
   const parts: Frag[] = [];
+  // Without a target, claim_edge_predicate_idx (migration 0012) finds the edges by predicate alone.
+  const samePredicate = to ? tx`c.predicate = ${cf.p.id}` : tx`c.predicate collate "C" = ${cf.p.id}`;
   if (to) parts.push(tx`and ${other} = any(${groupOf(tx, canonOf(tx, tx`${to}::text`))})`);
   if (during?.to) {
     const ub = upperBound(during.to);
@@ -340,7 +342,7 @@ function claimCandidates(tx: Tx, cf: Exclude<CompiledFilter, { type: 'name' }>) 
   if (during?.from) parts.push(tx`and (c.valid_to is null or c.valid_to >= ${during.from}::timestamptz)`);
   return tx`(
     select ${canonOf(tx, anchor)} from claim c
-    where c.predicate = ${cf.p.id} and c.object_id is not null ${parts.reduce((acc, p) => tx`${acc} ${p}`, tx``)})`;
+    where ${samePredicate} and c.object_id is not null ${parts.reduce((acc, p) => tx`${acc} ${p}`, tx``)})`;
 }
 
 /**
