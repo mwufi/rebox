@@ -58,7 +58,7 @@ const hourLabel = (t: number) => new Date(t).toLocaleString('en-US', { weekday: 
 const columnsOf = (points: { t: number; n: number }[]): ColumnDatum[] => points.map((p) => ({ key: String(p.t), label: hourLabel(p.t), value: p.n }));
 
 function Hours({ points }: { points: { t: number; n: number }[] }) {
-  return <Columns data={columnsOf(points)} unit="facts" over={`last ${HOURS} hours`} ticks={(i) => (i % 12 === 0 && points[i] ? hourLabel(points[i].t) : null)} />;
+  return <Columns data={columnsOf(points)} unit="fact" over={`last ${HOURS} hours`} ticks={(i) => (i % 12 === 0 && points[i] ? hourLabel(points[i].t) : null)} />;
 }
 
 /** Facts written per hour by each bot. */
@@ -94,7 +94,7 @@ export function WorkersPage() {
     const out: DataRow[] = (r.data ?? []).map((w) => ({
       id: w.id,
       entity: { id: w.id, kind: 'bot', name: botName(w) },
-      values: { does: KINDS[w.kind] ?? w.kind, trust: w.trust, day: w.claims_24h, total: w.claims_total, run: w.last_run?.started_at ?? null },
+      values: { does: (w.kind === 'external' && w.description) || (KINDS[w.kind] ?? w.kind), trust: w.trust, day: w.claims_24h, total: w.claims_total, run: w.last_run?.started_at ?? null },
     }));
     const by = sort?.id ?? 'day';
     const keyOf = (x: DataRow) => (by === 'name' ? x.entity.name : x.values[by]) as string | number | null;
@@ -110,7 +110,7 @@ export function WorkersPage() {
   const columns = useMemo<DataColumn[]>(() => {
     const byId = new Map((r.data ?? []).map((w) => [w.id, w]));
     return [
-      { id: 'does', label: 'What it does', type: 'text', width: 140 },
+      { id: 'does', label: 'What it does', type: 'text', width: 220 },
       { id: 'day', label: 'Written today', type: 'number', width: 140 },
       {
         id: 'hours',

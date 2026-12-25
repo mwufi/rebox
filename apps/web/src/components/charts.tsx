@@ -38,7 +38,7 @@ export function Columns({ data, unit, over, ticks }: { data: ColumnDatum[]; unit
   return (
     <figure className="columns" onMouseLeave={() => setHover(null)}>
       <figcaption>
-        <b className="num">{(on?.value ?? total).toLocaleString('en-US')}</b> {unit}, {on ? on.label : over}
+        <b className="num">{(on?.value ?? total).toLocaleString('en-US')}</b> {(on?.value ?? total) === 1 ? unit : `${unit}s`}, {on ? on.label : over}
       </figcaption>
       <div className="columns-plot" aria-hidden="true">
         {data.map((d, i) => (
