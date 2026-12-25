@@ -352,12 +352,11 @@
   display: block;
   overflow: hidden;
   border-radius: var(--radius-lg);
-  background: var(--accent-soft);
-  transition: background 0.15s;
+  background: var(--frame);
 }
 
 .mini-graph:hover {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: color-mix(in srgb, #fff 8%, var(--frame));
 }
 
 .mini-graph svg {
@@ -366,19 +365,19 @@
 }
 
 .mini-graph line {
-  stroke: color-mix(in srgb, var(--accent) 34%, transparent);
+  stroke: rgb(255 255 255 / 0.32);
 }
 
 .mini-ring {
-  fill: var(--card);
+  fill: var(--frame);
 }
 
 .mini-dot {
-  fill: color-mix(in srgb, var(--accent) 18%, var(--card));
+  fill: color-mix(in srgb, #fff 20%, var(--frame));
 }
 
 .mini-graph text {
-  fill: var(--accent);
+  fill: #fff;
   font-weight: 600;
 }
 

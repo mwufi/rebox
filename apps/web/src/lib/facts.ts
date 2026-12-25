@@ -177,6 +177,8 @@ const ROLES: Record<string, string> = {
   based_in: 'Based here',
 };
 
+export const roleOf = (predicate: string, preds?: PredicateIndex) => ROLES[predicate] ?? labelOf(predicate, preds);
+
 export interface Tie {
   entity: EntityRef;
   facts: { label: string; fact: Fact }[];
@@ -217,7 +219,7 @@ export function linkSections(g: Pick<GroupedFacts, 'incoming' | 'outgoing'>, pre
     for (const { group, side } of parts) {
       for (const fact of group.facts) {
         const entity = fact[side]!;
-        const label = side === 'object' ? group.label : (ROLES[group.predicate] ?? labelOf(group.predicate, preds));
+        const label = side === 'object' ? group.label : roleOf(group.predicate, preds);
         const tie = ties.get(entity.id);
         if (tie) tie.facts.push({ label, fact });
         else ties.set(entity.id, { entity, facts: [{ label, fact }] });
@@ -231,7 +233,7 @@ export function linkSections(g: Pick<GroupedFacts, 'incoming' | 'outgoing'>, pre
 }
 
 /** How a tied entry relates, in a few words: titles as written, then roles they do not already say. */
-export function tieText(tie: Tie): string {
+export function tieText(tie: Pick<Tie, 'facts'>): string {
   const titles = [...new Set(tie.facts.map((f) => edgeProps(f.fact.value)).filter(Boolean))];
   const said = titles.join(' ').toLowerCase();
   const roles = [...new Set(tie.facts.filter((f) => !edgeProps(f.fact.value)).map((f) => f.label))].filter((r) => !said.includes(r.toLowerCase()));
