@@ -1,9 +1,11 @@
 import userEvent from '@testing-library/user-event';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { createClient, type WorkerDetail, type WorkerSummary } from '../src/api';
 import { ApiContext, clearCache } from '../src/lib/hooks';
+import { HOME } from '../src/lib/servers';
+import { ServerProvider } from '../src/lib/session';
 import { EntityPage } from '../src/pages/Entity';
 import { WorkerPage, WorkersPage, duration } from '../src/pages/Workers';
 import { ODILE, PREDICATES, fact, mockFetch, ref } from './fixtures';
@@ -119,6 +121,77 @@ describe('WorkerPage', () => {
 
   it('formats durations', () => {
     expect([duration(null), duration(3.14), duration(42), duration(94.2), duration(7322)]).toEqual(['—', '3.1s', '42s', '1m 34s', '2h 2m']);
+  });
+});
+
+describe('looking after bots', () => {
+  const owned: WorkerDetail = { ...DETAIL, id: 'shelf-external-000001', kind: 'external', source: 'shelf', owner: 'ada' };
+  const as = (can: object) => ({ 'GET /v0/server': () => ({ rebox: 'v0', name: 'Shelf', description: null, access: 'public', kinds: [], you: { role: 'user', id: 'ada', name: 'Ada', can_read: true, can } }) });
+  function page(path: string, can: object, routes: Parameters<typeof mockFetch>[0] = {}) {
+    clearCache();
+    const m = mockFetch({
+      ...as(can),
+      'GET /v0/predicates': () => PREDICATES,
+      'GET /v0/workers': () => WORKERS,
+      'GET /v0/stats/timeseries*': () => ({ buckets: [] }),
+      [`GET /v0/workers/${owned.id}`]: () => owned,
+      [`GET /v0/workers/${HN}`]: () => DETAIL,
+      ...routes,
+    });
+    render(
+      <ServerProvider serverKey={HOME} client={createClient({ fetch: m.fetch })}>
+        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }} initialEntries={[path]}>
+          <Routes>
+            <Route path="/workers" element={<WorkersPage />} />
+            <Route path="/workers/:id" element={<WorkerPage />} />
+          </Routes>
+        </MemoryRouter>
+      </ServerProvider>,
+    );
+    return m;
+  }
+  const sent = (m: ReturnType<typeof mockFetch>, method: string) => m.calls.filter((c) => c.method === method && c.url.includes('/admin/')).map((c) => c.body);
+
+  it('adds one under a name no other bot has, and shows its token once', async () => {
+    const m = page('/workers', { review: true }, { 'POST /v0/admin/workers': () => ({ id: 'hn-2-external-000004', token: 'rbxw_secret' }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a bot' }));
+    await userEvent.type(screen.getByLabelText('Name'), 'HN');
+    await userEvent.type(screen.getByLabelText('What it reads'), 'Front page');
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(((await screen.findByLabelText('Token')) as HTMLInputElement).value).toBe('rbxw_secret');
+    expect(sent(m, 'POST')).toEqual([{ name: 'hn-2', source: 'hn_2', layers: ['public/hn_2'], owner: 'ada', description: 'Front page' }]);
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByLabelText('Token')).toBeNull();
+  });
+
+  it('pauses one, and turns it off after asking', async () => {
+    const m = page(`/workers/${owned.id}`, { review: true }, { [`PATCH /v0/admin/workers/${owned.id}`]: () => ({}) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Pause' }));
+    await waitFor(() => expect(sent(m, 'PATCH')).toEqual([{ status: 'paused' }]));
+    await userEvent.click(screen.getByRole('button', { name: 'More for this bot' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Turn off for good' }));
+    expect(sent(m, 'PATCH')).toHaveLength(1);
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
+    await waitFor(() => expect(sent(m, 'PATCH')).toEqual([{ status: 'paused' }, { status: 'revoked' }]));
+  });
+
+  it('gives a new token after asking', async () => {
+    const m = page(`/workers/${owned.id}`, { review: true }, { [`POST /v0/admin/workers/${owned.id}/token`]: () => ({ token: 'rbxw_next' }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'More for this bot' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'New token' }));
+    expect(sent(m, 'POST')).toEqual([]);
+    await userEvent.click(await screen.findByRole('button', { name: 'Make a new token' }));
+    expect(((await screen.findByLabelText('Token')) as HTMLInputElement).value).toBe('rbxw_next');
+  });
+
+  it("offers only a pause on the graph's own bots, and nothing to someone who is no steward", async () => {
+    page(`/workers/${HN}`, { review: true });
+    expect(await screen.findByRole('button', { name: 'Pause' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'More for this bot' })).toBeNull();
+    cleanup();
+    page(`/workers/${owned.id}`, { suggest: true });
+    await screen.findByRole('heading', { level: 1, name: 'Shelf' });
+    expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
   });
 });
 
