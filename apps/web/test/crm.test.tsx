@@ -165,7 +165,7 @@ describe('the board', () => {
     });
     await user.click(await screen.findByRole('button', { name: 'Add to Sourced' }));
     await user.type(screen.getByRole('combobox', { name: 'Find or add a company' }), 'Quill{Enter}');
-    expect((await screen.findByText(/^Already on Deals, in Met/)).textContent).toBe('Already on Deals, in Met. Open its card');
+    expect(await screen.findByText('Already on Deals, in Met')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Add another' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Change' }));

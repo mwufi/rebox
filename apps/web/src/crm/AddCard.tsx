@@ -1,9 +1,8 @@
 /** Adding to a pipeline: find or name it, then stage, owner, value, a first note and a reminder, in one go. */
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
 import type { EntityRef } from '../api';
 import { displayName } from '../lib/format';
-import { Avatar, Button, Dialog, Input, Labeled, Select, TextArea, toast } from '../ui';
+import { Avatar, Button, ButtonLink, Dialog, Input, Labeled, Select, TextArea, toast } from '../ui';
 import { FindEntry, readNew } from './FindEntry';
 import { parseMoney } from './format';
 import { attempt, personName, spacePath, useCrm, useLoaded, useMe } from './space';
@@ -86,12 +85,14 @@ export function AddCard({ pipeline: id, stage: startStage, entity: given, onClos
         {chosen && (
           <>
             {there && (
-              <p className="muted">
-                Already on {pipeline.name}, in {pipeline.stages.find((s) => s.id === there.stage_id)?.name}.{' '}
-                <Link to={spacePath(space, `/p/${id}?card=${there.id}`)} onClick={onClose}>
+              <div className="crm-row">
+                <span>
+                  Already on {pipeline.name}, in {pipeline.stages.find((s) => s.id === there.stage_id)?.name}
+                </span>
+                <ButtonLink size="sm" to={spacePath(space, `/p/${id}?card=${there.id}`)} onClick={onClose}>
                   Open its card
-                </Link>
-              </p>
+                </ButtonLink>
+              </div>
             )}
             <div className="crm-form-row">
               <Labeled label="Stage">{(fid) => <Select id={fid} label="Stage" value={stage} onChange={setStage} options={pipeline.stages.map((s) => ({ value: s.id, label: s.name }))} />}</Labeled>
