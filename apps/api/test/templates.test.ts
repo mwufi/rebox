@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { TEMPLATES } from '../src/templates/index.js';
+import { sampleCount } from '../src/templates/sample.js';
 import { createTestDb, DB_NAME } from './global-setup.js';
 import { ADMIN, setupApp } from './helpers.js';
 
@@ -22,8 +23,8 @@ describe('starter templates', () => {
   it('lists what a graph can start as', async () => {
     const r = await t.get('/v0/templates');
     expect(r.status).toBe(200);
-    expect(r.body.map((x: any) => x.id)).toEqual(['people', 'books', 'blank']);
-    expect(r.body[1]).toMatchObject({ name: 'Authors and books', access: 'public', writes: 'reviewed', kinds: ['author', 'book', 'series', 'genre'] });
+    expect(r.body.map((x: any) => x.id)).toEqual(['people', 'venture', 'community', 'research', 'books', 'blank']);
+    expect(r.body[4]).toMatchObject({ name: 'Authors and books', access: 'public', writes: 'reviewed', kinds: ['author', 'book', 'series', 'genre'] });
   });
 
   it.each(TEMPLATES)('$id: its vocabulary and every sample entry are accepted', async (template) => {
@@ -41,7 +42,7 @@ describe('starter templates', () => {
     const nameless = await t.owner`select id from entity e where not exists (select 1 from claim where subject = e.id and predicate = 'name')`;
     expect(nameless.map((e) => e.id)).toEqual([]);
     const [{ n }] = (await t.owner`select count(*)::int as n from entity`) as unknown as [{ n: number }];
-    expect(n).toBe(template.sample.length);
+    expect(n).toBe(sampleCount(template.sample));
     expect((await apply(template.id, true)).body.sample_facts).toBe(0);
   });
 
@@ -62,6 +63,13 @@ describe('starter templates', () => {
     await t.owner`delete from crm_pipeline`;
     await apply('people');
     expect(await pipelines()).toEqual([]);
+  });
+
+  it('adds funds and rounds on top of people and companies', async () => {
+    await apply('venture', true);
+    expect((await t.owner`select id from template order by id`).map((r) => r.id)).toEqual(['people', 'venture']);
+    const q = await t.post('/v0/query', { find: 'round', where: [{ attr: { predicate: 'amount', gte: 15e6 } }, { edge: { predicate: 'led', dir: 'in', to: 'rbx:fund:sample-saltmarsh-growth-iii' } }] }, admin);
+    expect(q.body.results.map((r: any) => r.name).sort()).toEqual(['Larkspur Robotics Series A', 'Tidewater Labs Series A']);
   });
 
   it('keeps who can read when the owner chose it before the template', async () => {
@@ -93,7 +101,7 @@ describe('starter templates', () => {
     await t.owner`insert into crm_record (layer_id, entity_id, kind, added_by) values ('firm/crm', 'rbx:book:sample-frankenstein', 'book', 'ada')`;
 
     const r = await t.del('/v0/admin/sample', admin);
-    expect(r.body).toEqual({ removed: TEMPLATES[1]!.sample.length - 3, kept: 3 });
+    expect(r.body).toEqual({ removed: TEMPLATES.find((x) => x.id === 'books')!.sample.length - 3, kept: 3 });
     expect((await t.get(`/v0/entities/${mary}`)).body.name).toBe('Mary Shelley');
     expect(await t.owner`select value from claim where layer_id = 'user/ada/notes'`).toHaveLength(1);
     expect((await t.get('/v0/entities/rbx:book:sample-dracula')).status).toBe(404);

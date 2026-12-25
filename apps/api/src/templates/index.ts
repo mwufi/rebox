@@ -7,14 +7,19 @@ import { NO_VIEW, type Db } from '../db.js';
 import { identityOf } from '../identity.js';
 import type { VocabCache } from '../vocab.js';
 import { books } from './books.js';
+import { community } from './community.js';
 import { people } from './people.js';
+import { research } from './research.js';
 import { SAMPLE_LAYER, sampleClaims, type SampleEntry } from './sample.js';
+import { venture } from './venture.js';
 
 export interface Template {
   id: string;
   name: string;
   description: string;
   kinds: string[];
+  /** The template it adds to. */
+  extends?: string;
   /** Who can read and who can write, when this is the graph's first template. */
   access: 'public' | 'private';
   writes: 'open' | 'reviewed' | 'closed';
@@ -33,6 +38,35 @@ export const TEMPLATES: Template[] = [
     writes: 'closed',
     team: 'deal-flow',
     sample: people,
+  },
+  {
+    id: 'venture',
+    name: 'Funds and rounds',
+    description: 'People and companies, plus funds, funding rounds and who led them. For a firm that follows a market.',
+    kinds: ['person', 'company', 'fund', 'round', 'launch', 'event', 'place'],
+    extends: 'people',
+    access: 'private',
+    writes: 'closed',
+    team: 'deal-flow',
+    sample: venture,
+  },
+  {
+    id: 'community',
+    name: 'Groups and events',
+    description: 'Who belongs to which group, and who came, hosted or spoke. For clubs, meetups and organisers.',
+    kinds: ['person', 'group', 'event', 'place'],
+    access: 'private',
+    writes: 'reviewed',
+    sample: community,
+  },
+  {
+    id: 'research',
+    name: 'Research papers',
+    description: 'Who wrote what, at which lab, and which papers it builds on. For a reading group or a whole area.',
+    kinds: ['paper', 'researcher', 'lab', 'area'],
+    access: 'public',
+    writes: 'reviewed',
+    sample: research,
   },
   {
     id: 'books',
@@ -69,10 +103,11 @@ export const needsTemplate = async (vocab: VocabCache): Promise<boolean> => !(aw
 export async function applyTemplate(deps: RouteDeps, t: Template, withSample: boolean, actor: string) {
   const { db, vocab, writer, settings } = deps;
   const first = await needsTemplate(vocab);
-  const sql = await readFile(new URL(`${t.id}.sql`, SQL_DIR), 'utf8');
+  const parts = t.extends ? [t.extends, t.id] : [t.id];
+  const sql = await Promise.all(parts.map((id) => readFile(new URL(`${id}.sql`, SQL_DIR), 'utf8')));
   await db.withView(NO_VIEW, async (tx) => {
-    await tx.unsafe(sql);
-    await tx`insert into template (id) values (${t.id}) on conflict do nothing`;
+    for (const part of sql) await tx.unsafe(part);
+    await tx`insert into template (id) select unnest(${parts}::text[]) on conflict do nothing`;
     if (first) await tx`update graph_setting set access = coalesce(access, ${t.access}), writes = ${t.writes}, updated_at = now(), updated_by = ${actor}`;
     if (withSample) {
       await tx`

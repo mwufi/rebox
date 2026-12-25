@@ -60,6 +60,61 @@ export const TEMPLATES: readonly Template[] = [
     ],
   },
   {
+    id: 'portfolio',
+    name: 'Portfolio',
+    description: 'Companies you have invested in: what you own, how they are doing and who helps them.',
+    kinds: ['company', 'person'],
+    fields: [
+      { kind: 'company', name: 'Ownership', type: 'percent' },
+      { kind: 'company', name: 'Invested', type: 'currency' },
+      { kind: 'company', name: 'Health', type: 'rating' },
+      { kind: 'company', name: 'Board seat', type: 'select', options: opts('Director', 'Observer', 'None') },
+      { kind: 'company', name: 'Last update', type: 'date' },
+      { kind: 'company', name: 'Updates from', type: 'email' },
+      { kind: 'company', name: 'Our advisers', type: 'entries', target_kind: 'person', inverse_name: 'Advises for us' },
+    ],
+    pipelines: [
+      {
+        name: 'Requests',
+        kind: 'company',
+        stages: [stage('Asked', 'slate'), stage('Working on it', 'blue'), stage('Done', 'green', 'won'), stage('Could not help', 'red', 'lost')],
+        fields: [
+          { name: 'Needs help with', type: 'select', options: opts('Hiring', 'Customers', 'Next round', 'Product', 'Legal') },
+          { name: 'Introduced to', type: 'entries', target_kind: 'person', inverse_name: 'Portfolio introductions' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'investors',
+    name: 'Limited partners',
+    description: 'People and institutions who may put money into your fund.',
+    kinds: ['person'],
+    fields: [
+      { kind: 'person', name: 'Invests for', type: 'select', options: opts('Family office', 'Endowment', 'Foundation', 'Fund of funds', 'Pension', 'Themselves') },
+      { kind: 'person', name: 'Phone', type: 'phone' },
+    ],
+    pipelines: [
+      {
+        name: 'Fund close',
+        kind: 'person',
+        stages: [
+          stage('To contact', 'slate'),
+          stage('First meeting', 'blue'),
+          stage('Data room', 'violet'),
+          stage('Soft circled', 'amber'),
+          stage('Signed', 'green', 'won'),
+          stage('Declined', 'red', 'lost'),
+        ],
+        fields: [
+          { name: 'Commitment', type: 'currency' },
+          { name: 'Share of the fund', type: 'percent' },
+          { name: 'Introduced by', type: 'entry', target_kind: 'person', inverse_name: 'Investors introduced' },
+        ],
+      },
+    ],
+  },
+  {
     id: 'fundraising',
     name: 'Fundraising',
     description: 'Investors you are talking to for your own round.',
