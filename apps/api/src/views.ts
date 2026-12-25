@@ -44,8 +44,8 @@ export interface EntityView {
   facts_counts: Record<string, number>;
   /** S13: total folded incoming edges per predicate (`incoming` holds the first ones). */
   incoming_counts: Record<string, number>;
-  /** Predicates whose total stops at MAX_EDGE_COUNT: there are more. */
-  counts_capped: { facts: string[]; incoming: string[] };
+  /** Predicates with a total that stopped at MAX_EDGE_COUNT: there are more. */
+  counts_capped: string[];
 }
 
 /**
@@ -154,7 +154,7 @@ export async function entityView(tx: Tx, id: string): Promise<EntityView | null>
     incoming,
     facts_counts: outEdges.counts,
     incoming_counts: inEdges.counts,
-    counts_capped: { facts: outEdges.capped, incoming: inEdges.capped },
+    counts_capped: [...new Set([...outEdges.capped, ...inEdges.capped])],
   };
 }
 

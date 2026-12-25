@@ -13,6 +13,8 @@ export interface FactGroup {
   facts: Fact[];
   /** Edges in the group, including any the view did not carry (S13 counts); else facts.length. */
   total: number;
+  /** The server stopped counting at `total`: there are more. */
+  capped: boolean;
 }
 
 export interface GroupedFacts {
@@ -67,9 +69,12 @@ export function compareEdges(a: Fact, b: Fact, side: 'object' | 'subject'): numb
   return na < nb ? -1 : na > nb ? 1 : 0;
 }
 
+/** Where the server stops counting edges (CONTRACTS §6). */
+const MAX_EDGE_COUNT = 10_000;
+
 const isEdgeFact = (f: Fact) => f.object !== null;
 
-function group(facts: Fact[], label: (p: string) => string, counts?: Record<string, number>): FactGroup[] {
+function group(facts: Fact[], label: (p: string) => string, counts?: Record<string, number>, capped: string[] = []): FactGroup[] {
   const by = new Map<string, Fact[]>();
   for (const f of facts) {
     const list = by.get(f.predicate);
@@ -81,6 +86,8 @@ function group(facts: Fact[], label: (p: string) => string, counts?: Record<stri
     label: label(predicate),
     facts: list,
     total: Math.max(list.length, counts?.[predicate] ?? 0),
+    // Named without a direction, so only a total at the server's limit is the one that stopped.
+    capped: capped.includes(predicate) && (counts?.[predicate] ?? 0) >= MAX_EDGE_COUNT,
   }));
 }
 
@@ -109,7 +116,7 @@ export function edgeTotal(view: Pick<EntityView, 'facts' | 'incoming' | 'facts_c
 const bySizeThenLabel = (a: FactGroup, b: FactGroup) => b.total - a.total || a.label.localeCompare(b.label);
 
 export function groupFacts(
-  view: Pick<EntityView, 'facts' | 'incoming' | 'facts_counts' | 'incoming_counts'>,
+  view: Pick<EntityView, 'facts' | 'incoming' | 'facts_counts' | 'incoming_counts' | 'counts_capped'>,
   preds?: PredicateIndex,
 ): GroupedFacts {
   const visible = view.facts.filter((f) => !HIDDEN.has(f.predicate));
@@ -127,10 +134,10 @@ export function groupFacts(
     label,
   ).sort((a, b) => a.label.localeCompare(b.label));
 
-  const outgoing = group(edges, label, view.facts_counts)
+  const outgoing = group(edges, label, view.facts_counts, view.counts_capped)
     .map((g) => ({ ...g, facts: [...g.facts].sort((a, b) => compareEdges(a, b, 'object')) }))
     .sort(bySizeThenLabel);
-  const incoming = group(view.incoming, (p) => incomingLabel(p, preds), view.incoming_counts)
+  const incoming = group(view.incoming, (p) => incomingLabel(p, preds), view.incoming_counts, view.counts_capped)
     .map((g) => ({ ...g, facts: [...g.facts].sort((a, b) => compareEdges(a, b, 'subject')) }))
     .sort(bySizeThenLabel);
 

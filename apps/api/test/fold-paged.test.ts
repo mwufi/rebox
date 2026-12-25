@@ -296,11 +296,11 @@ describe('entity view (S13)', () => {
     expect(v.incoming).toHaveLength(VIEW_EDGES_PER_PREDICATE);
     expect(v.incoming[0].subject.id).toBe(`${p}000301`);
     expect(v.incoming_counts).toEqual({ worked_at: 10_000 });
-    expect(v.counts_capped).toEqual({ facts: [], incoming: ['worked_at'] });
+    expect(v.counts_capped).toEqual(['worked_at']);
     await t.owner`delete from claim where object_id = ${co} and subject > ${`${p}009999`}`;
     const small = (await t.get(`/v0/entities/${co}`)).body;
     expect(small.incoming_counts).toEqual({ worked_at: 9699 });
-    expect(small.counts_capped.incoming).toEqual([]);
+    expect(small.counts_capped).toEqual([]);
   });
 
   it('a merged id redirects with the counts on the target view', async () => {
