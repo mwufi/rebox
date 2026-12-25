@@ -1,7 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { EntityRef, Fact } from '../api';
-import { HANDLE_LABEL, avatarOf, displayName, handleOf, initials, kindLabel, scopeOf, sourceCode, sourceHue, type HandleKind } from '../lib/format';
+import { HANDLE_LABEL, avatarOf, displayName, handleOf, initials, isUrlLike, kindLabel, scopeOf, sourceCode, sourceHue, type HandleKind } from '../lib/format';
 
 export const entityPath = (id: string) => `/e/${encodeURIComponent(id)}`;
 export const workerPath = (id: string) => `/workers/${encodeURIComponent(id)}`;
@@ -117,7 +117,7 @@ function hostOf(url: string): string {
  */
 export function FactProvenance({ fact }: { fact: Pick<Fact, 'worker' | 'evidence' | 'support'> }) {
   const support = fact.support ?? 1;
-  const evidence = fact.evidence ?? [];
+  const evidence = (fact.evidence ?? []).filter((e) => isUrlLike(e.url));
   if (support < 2 && !fact.worker && evidence.length === 0) return null;
   return (
     <span className="fact-prov">
