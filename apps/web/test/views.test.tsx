@@ -64,7 +64,7 @@ it('saves a view to the account, and shares it with the team', async () => {
   expect(await screen.findByLabelText('Shared with the team')).toBeTruthy();
   expect(Object.keys(kept)).toEqual([expect.stringMatching(/^local:view:t-/)]);
   expect(layers()).toEqual(['/v0/me/claims user/ada/views', '/v0/me/claims firm/views', '/v0/me/forget user/ada/views']);
-  expect(screen.getByRole('heading', { name: 'Z to A' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Z to A' })).toBeTruthy();
 });
 
 it('moves what this browser kept into the account, and still opens its old address', async () => {
