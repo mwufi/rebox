@@ -498,6 +498,7 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 
 - `mapping` has one item per column, or null to leave it out: `{to: name}`, `first_name`, `last_name`, `{to: fact, predicate}`, `{to: field, field}`, `{to: new_field, name, type}`, `owner`, `stage`, `value`, `note`, `{to: link, predicate, by: "name" or an identity predicate}`, `{to: link_prop, predicate, prop}`.
 - `options`: `overwrite` (default false: only empty values are filled), `match_names` (default false: an exact, unique name is a suggestion, not a match), `date_order` (`mdy` or `dmy`).
+- The names of entries, fields, options, pipelines and stages are one line: a line break or control character in one becomes a space.
 - A CSV cell that a spreadsheet would run as a formula is exported with a leading `'`, which an import takes off again.
 
 **In `POST /v0/query`** (§6), so team knowledge and facts combine in one question. `space` is `team` unless given.

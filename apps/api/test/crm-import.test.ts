@@ -73,8 +73,8 @@ describe('importing companies onto a pipeline', () => {
       mapping: [{ to: 'name' }, { to: 'fact', predicate: 'domain' }, { to: 'stage' }, { to: 'value' }, { to: 'owner' }, { to: 'new_field', name: `Tags ${tag}`, type: 'multi_select' }, { to: 'note' }, null],
     };
     const rows = [
-      ['Known Co', `https://known${tag}.com/`, 'in progress', '$2M', `lead ${tag}`, 'AI; Bio', 'Met at demo day', 'skip me'],
-      [`New ${tag}`, `new${tag}.com`, 'Nope', 'lots', 'Nobody', 'AI', '', ''],
+      ['Known Co', `https://known${tag}.com/`, 'in\nprogress', '$2M', `lead ${tag}`, 'A\0I;\r\nBio', 'Met at demo day', 'skip me'],
+      [`New ${tag}`, `new${tag}.com`, 'Nope', 'lots', 'Nobody', 'AI\u0007', '', ''],
       [`New again ${tag}`, `www.new${tag}.com`, '', '', '', '', '', ''],
       [`Samename ${tag}`, '', '', '', '', '', '', ''],
       ['', '', 'To do', '1', '', '', '', ''],
