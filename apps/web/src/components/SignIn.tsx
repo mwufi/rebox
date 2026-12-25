@@ -99,13 +99,13 @@ export function SignIn({ invite, returnTo, problem }: { invite?: string; returnT
           Continue with {p.name}
         </Button>
       ))}
-      {!invite && (providers.length === 0 || byToken) && <TokenForm server={server} label={`Token for ${name}`} onDone={signIn} />}
-      {!invite && providers.length > 0 && !byToken && (
+      {providers.length === 0 && !invite && <p>{card?.setup ? 'This graph has no owner yet. Open the setup link from its installation.' : 'Ask an owner for a sign-in link.'}</p>}
+      {!invite && byToken && <TokenForm server={server} label={`Token for ${name}`} onDone={signIn} />}
+      {!invite && !byToken && (
         <Button variant="ghost" size="sm" onClick={() => setByToken(true)}>
-          Use a token
+          Use an access token
         </Button>
       )}
-      {providers.length === 0 && !invite && <p className="muted small">{card?.setup ? 'This graph has no owner yet. Open the setup link from its installation.' : 'No token? Ask an owner for a sign-in link.'}</p>}
     </div>
   );
 }
