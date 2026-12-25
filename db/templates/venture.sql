@@ -11,9 +11,9 @@ insert into predicate (id, subject_kinds, object_kind, cardinality, meta) values
   ('announced',    '{round}',      null, 'one',  '{"label":"Announced","value_type":"date","filterable":true}'),
   ('fund_size',    '{fund}',       null, 'one',  '{"label":"Fund size","value_type":"number","format":"currency","currency":"USD","filterable":true}'),
   ('vintage_year', '{fund}',       null, 'one',  '{"label":"Vintage","value_type":"int","filterable":true}'),
-  ('managed_by',   '{fund}',       'company', 'many', '{"label":"Managed by","filterable":true}'),
-  ('raised',       '{company}',    'round',   'many', '{"label":"Raised","filterable":true}'),
-  ('led',          '{fund,company,person}', 'round', 'many', '{"label":"Led","filterable":true}'),
-  ('took_part_in', '{fund,company,person}', 'round', 'many', '{"label":"Took part in","filterable":true}')
+  ('managed_by',   '{fund}',       'company', 'many', '{"label":"Managed by","inverse":"Funds","filterable":true}'),
+  ('raised',       '{company}',    'round',   'many', '{"label":"Raised","inverse":"Raised by","filterable":true}'),
+  ('led',          '{fund,company,person}', 'round', 'many', '{"label":"Led","inverse":"Led by","filterable":true}'),
+  ('took_part_in', '{fund,company,person}', 'round', 'many', '{"label":"Took part in","inverse":"Also invested","filterable":true}')
 on conflict (id) do update set
   subject_kinds = predicate.subject_kinds || array(select k from unnest(excluded.subject_kinds) k where k <> all(predicate.subject_kinds));

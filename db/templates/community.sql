@@ -9,11 +9,11 @@ insert into predicate (id, subject_kinds, object_kind, cardinality, meta) values
   ('starts',       '{event}',        null, 'one',  '{"label":"Starts","value_type":"date","filterable":true}'),
   ('event_type',   '{event}',        null, 'one',  '{"label":"Type","value_type":"text","filterable":true,"options":["Meetup","Talk","Workshop","Dinner","Conference","Online"]}'),
   ('interests',    '{person,group}', null, 'many', '{"label":"Interests","value_type":"text","filterable":true}'),
-  ('belongs_to',   '{person}',       'group', 'many', '{"label":"Belongs to","props":{"role":"text"},"filterable":true}'),
-  ('hosted',       '{person,group}', 'event', 'many', '{"label":"Hosted","filterable":true}'),
-  ('spoke_at',     '{person}',       'event', 'many', '{"label":"Spoke at","props":{"title":"text"},"filterable":true}'),
+  ('belongs_to',   '{person}',       'group', 'many', '{"label":"Belongs to","inverse":"Members","props":{"role":"text"},"filterable":true}'),
+  ('hosted',       '{person,group}', 'event', 'many', '{"label":"Hosted","inverse":"Hosted by","filterable":true}'),
+  ('spoke_at',     '{person}',       'event', 'many', '{"label":"Spoke at","inverse":"Speakers","props":{"title":"text"},"filterable":true}'),
   ('attended',     '{person}',       'event', 'many', '{"label":"Attended","props":{"role":"text"},"filterable":true}'),
-  ('held_at',      '{event}',        'place', 'many', '{"label":"Held at","filterable":true}'),
+  ('held_at',      '{event}',        'place', 'many', '{"label":"Held at","inverse":"Held here","filterable":true}'),
   ('knows',        '{person}',       'person', 'many', '{"label":"Knows","props":{"strength":"number"},"private":true}')
 on conflict (id) do update set
   subject_kinds = predicate.subject_kinds || array(select k from unnest(excluded.subject_kinds) k where k <> all(predicate.subject_kinds));
