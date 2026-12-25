@@ -5,7 +5,7 @@ import { moveCard } from '../src/crm/Board';
 import { batches, parseCsv } from '../src/crm/csv';
 import { readNew } from '../src/crm/FindEntry';
 import { ageText, dayText, isOverdue, moneyText, parseMoney, today } from '../src/crm/format';
-import { choicesFor, fittingKind, dateOrder, guessMapping, guessType } from '../src/crm/mapping';
+import { choicesFor, dateOrder, fittingKind, fittingPipeline, guessMapping, guessType } from '../src/crm/mapping';
 import { decodeRow, encodeRow, paramsToState, stateToQuery } from '../src/lib/queryState';
 import { PREDICATES, PRED_INDEX, ref } from './fixtures';
 
@@ -58,6 +58,15 @@ describe('guessing what columns are', () => {
     const labels = (p: Pipeline | null) => choicesFor('company', p, [], PREDICATES).map((c) => c.label);
     expect(labels(DEALS)).toContain('Stage');
     expect(labels(null)).not.toContain('Stage');
+  });
+
+  it('finds the pipeline whose stages a column holds', () => {
+    const hiring: Pipeline = { ...DEALS, id: 'hiring', stages: [{ id: 'h1', name: 'Phone screen', color: 'slate', type: 'open' }] };
+    const found = (...columns: Parameters<typeof fittingPipeline>[0]) => fittingPipeline(columns, [hiring, DEALS])?.id;
+    expect(found(column('Company', 'Acme'), column('Deal stage', 'met', 'Sourced', 'Lost'))).toBe('deals');
+    expect(found(column('Status', 'Phone screen'))).toBe('hiring');
+    expect(found(column('Status', 'Active', 'Closed', 'Met'))).toBeUndefined();
+    expect(found(column('Company', 'Met'), column('Status'))).toBeUndefined();
   });
 
   it('reads a library: the title is the name, and an author or a genre is a link', () => {

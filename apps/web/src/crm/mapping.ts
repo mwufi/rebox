@@ -168,3 +168,13 @@ export function fittingKind(columns: Column[], kinds: readonly string[], predica
   }
   return best.kind;
 }
+
+/** The pipeline that a stage column belongs to: one whose stages are what most of its cells say. */
+export function fittingPipeline(columns: Column[], pipelines: readonly Pipeline[]): Pipeline | undefined {
+  return pipelines.find((p) => {
+    const at = guessMapping(columns, p.kind, choicesFor(p.kind, p, [], [])).findIndex((m) => m?.to === 'stage');
+    const cells = (columns[at]?.cells ?? []).map(clean);
+    const known = new Set(p.stages.map((s) => clean(s.name)));
+    return cells.length > 0 && cells.filter((c) => known.has(c)).length > cells.length / 2;
+  });
+}
