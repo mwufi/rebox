@@ -67,6 +67,19 @@ describe('a kind as a table', () => {
     await waitFor(() => expect(screen.queryByRole('columnheader', { name: /X followers/ })).toBeNull());
   });
 
+  it('says why it cannot be sorted that way, and goes back to the names', async () => {
+    const message = 'more than 100,000 entries is too many to sort this way; add a filter, or sort by name or by a number';
+    const t = open('/t/company?s=yc_batch~asc', (q) =>
+      q.sort && 'predicate' in q.sort && q.sort.predicate === 'yc_batch'
+        ? new Response(JSON.stringify({ error: 'validation', details: [{ index: -1, message }] }), { status: 400 })
+        : { results: [company(1)], next: null, count: 1 },
+    );
+    expect(await screen.findByText(`M${message.slice(1)}.`)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by name' }));
+    expect(await screen.findByRole('link', { name: 'Company 1' })).toBeTruthy();
+    expect(t.queries().at(-1)!.sort).toMatchObject({ predicate: 'name', order: 'asc' });
+  });
+
   it('keeps old query links working, and changes a filter from its chip', async () => {
     const t = open('/query?find=company&w=attr~yc_batch~eq~W24', () => ({ results: [company(1)], next: null, count: 1 }));
     fireEvent.click(await screen.findByRole('button', { name: 'YC batch is W24' }));
