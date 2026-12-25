@@ -5,9 +5,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createClient, type Client, type MyClaim, type ServerCard } from '../api';
 import { useApi } from './hooks';
-import { HOME, parseServerUrl, type ServerEntry } from './servers';
+import { HOME, parseServerUrl, readServers, serverOfItem, type ServerEntry } from './servers';
 import { useSession } from './session';
-import { checkServer } from './trust';
+import { checkServer, followMove } from './trust';
 
 /** A server the person is signed in to with an account, where lists can be kept. */
 export interface Shelf {
@@ -25,6 +25,8 @@ export interface ListItem {
   kind: string;
   name: string | null;
   note?: string;
+  /** For a thing on another server: the `source_ref` its claim was written with. */
+  ref?: string;
 }
 
 export interface MyList {
@@ -50,15 +52,24 @@ const shelfOf = (server: ServerEntry, client: Client, card: ServerCard): Shelf |
     ? { server, client, name: card.name, layer: `user/${card.you.id}/lists`, idPrefix: `local:list:${card.you.local_ids}` }
     : null;
 
+/** A server that says it moved is read at its new address once that address proves it is the same server. */
+async function openShelf(server: ServerEntry, hops = 1): Promise<Shelf | null> {
+  const trusted = (await checkServer(server)) !== 'changed';
+  const client = createClient({ base: server.url, token: trusted ? server.token : undefined });
+  const card = await client.server();
+  const moved = hops > 0 ? await followMove(server, card.moved_to, window.location.origin) : null;
+  if (moved) return openShelf(moved, hops - 1);
+  return trusted ? shelfOf(server, client, card) : null;
+}
+
 /** Every server with a saved token that answers as an account; a server that no longer proves its key is not sent the token. */
 export async function openShelves(servers: ServerEntry[], current: { key: string; client: Client; card?: ServerCard }): Promise<Shelf[]> {
   const found = await Promise.all(
     servers.map(async (server) => {
       if (server.key === current.key) return current.card ? shelfOf(server, current.client, current.card) : null;
-      if (!server.token || (await checkServer(server)) === 'changed') return null;
-      const client = createClient({ base: server.url, token: server.token });
+      if (!server.token) return null;
       try {
-        return shelfOf(server, client, await client.server());
+        return await openShelf(server);
       } catch {
         return null;
       }
@@ -67,7 +78,7 @@ export async function openShelves(servers: ServerEntry[], current: { key: string
   return found.filter((s): s is Shelf => s !== null);
 }
 
-export async function readLists(shelf: Shelf, homeOrigin: string): Promise<MyList[]> {
+export async function readLists(shelf: Shelf, homeOrigin: string, servers: ServerEntry[] = readServers()): Promise<MyList[]> {
   const found = await shelf.client.query({ find: 'list', where: [], limit: 100 });
   const own = found.results.filter((r) => r.id.startsWith(shelf.idPrefix));
   return Promise.all(
@@ -79,10 +90,11 @@ export async function readLists(shelf: Shelf, homeOrigin: string): Promise<MyLis
       );
       const remote: ListItem[] = facts.flatMap((f) => {
         if (f.predicate !== 'includes_remote') return [];
-        const v = f.value as { server?: unknown; id?: unknown; kind?: unknown; name?: unknown } | null;
+        const v = f.value as { server?: unknown; server_id?: unknown; id?: unknown; kind?: unknown; name?: unknown } | null;
         const at = typeof v?.server === 'string' ? parseServerUrl(v.server, homeOrigin) : null;
-        if (!at || typeof v?.id !== 'string') return [];
-        return [{ server: at.key, id: v.id, kind: typeof v.kind === 'string' ? v.kind : 'other', name: typeof v.name === 'string' ? v.name : null }];
+        const server = serverOfItem({ serverId: typeof v?.server_id === 'string' ? v.server_id : undefined, key: at?.key }, servers);
+        if (!server || typeof v?.id !== 'string') return [];
+        return [{ server, id: v.id, kind: typeof v.kind === 'string' ? v.kind : 'other', name: typeof v.name === 'string' ? v.name : null, ref: f.source_ref }];
       });
       return { shelf, id: r.id, name: r.name ?? 'Untitled list', items: [...local, ...remote] };
     }),
@@ -110,20 +122,31 @@ export function deleteList(list: MyList) {
 
 const remoteRef = (origin: string, id: string) => `${origin}|${id}`;
 
+/** A thing on another server is filed under that server's permanent id, so it is the same item after the server moves. */
+const refFor = (t: Pick<Target, 'server' | 'id'>, servers: ServerEntry[], homeOrigin: string) =>
+  remoteRef(servers.find((s) => s.key === t.server)?.id ?? originOf(t.server, servers, homeOrigin), t.id);
+
 export function addItem(list: MyList, t: Target, servers: ServerEntry[], homeOrigin: string) {
-  const origin = originOf(t.server, servers, homeOrigin);
+  const serverId = servers.find((s) => s.key === t.server)?.id;
   const claim: MyClaim =
     t.server === list.shelf.server.key
       ? { subject: { id: list.id }, predicate: 'includes', object: { id: t.id }, value: null, source_ref: list.id }
-      : { subject: { id: list.id }, predicate: 'includes_remote', value: { server: origin, id: t.id, kind: t.kind, name: t.name }, source_ref: remoteRef(origin, t.id) };
+      : {
+          subject: { id: list.id },
+          predicate: 'includes_remote',
+          value: { server: originOf(t.server, servers, homeOrigin), ...(serverId ? { server_id: serverId } : {}), id: t.id, kind: t.kind, name: t.name },
+          source_ref: refFor(t, servers, homeOrigin),
+        };
   return list.shelf.client.writeMine(list.shelf.layer, [claim]);
 }
 
 export function removeItem(list: MyList, t: Pick<Target, 'server' | 'id'>, servers: ServerEntry[], homeOrigin: string) {
+  const held = list.items.find((i) => i.server === t.server && i.id === t.id);
+  const remote = held ? held.ref !== undefined : t.server !== list.shelf.server.key;
   return list.shelf.client.forgetMine(list.shelf.layer, [
-    t.server === list.shelf.server.key
-      ? { subject: list.id, predicate: 'includes', object: t.id }
-      : { subject: list.id, predicate: 'includes_remote', source_ref: remoteRef(originOf(t.server, servers, homeOrigin), t.id) },
+    remote
+      ? { subject: list.id, predicate: 'includes_remote', source_ref: held?.ref ?? refFor(t, servers, homeOrigin) }
+      : { subject: list.id, predicate: 'includes', object: t.id },
   ]);
 }
 
@@ -149,7 +172,7 @@ export function useLists(enabled = true): Lists {
     setState((s) => ({ ...s, loading: true, error: undefined }));
     (async () => {
       const shelves = await openShelves(servers, { key: server.key, client, card });
-      const perShelf = await Promise.all(shelves.map((s) => readLists(s, window.location.origin)));
+      const perShelf = await Promise.all(shelves.map((s) => readLists(s, window.location.origin, servers)));
       return { shelves, lists: perShelf.flat().sort((a, b) => a.name.localeCompare(b.name)) };
     })()
       .then((r) => live && setState({ ...r, loading: false }))

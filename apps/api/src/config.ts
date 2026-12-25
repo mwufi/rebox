@@ -9,6 +9,8 @@ export interface Config {
   access: 'public' | 'private';
   /** The addresses this server answers at; it proves its identity only for these (CONTRACTS §15). */
   origins: string[];
+  /** Set at an address this server has left: where it lives now, shown on the card (CONTRACTS §15). */
+  movedTo: string | null;
 }
 
 function token(value: string | undefined): string | null {
@@ -32,6 +34,14 @@ function origins(value: string | undefined, port: number): string[] {
   });
 }
 
+function movedTo(value: string | undefined): string | null {
+  const v = value?.trim();
+  if (!v) return null;
+  const origin = URL.canParse(v) ? new URL(v).origin : 'null';
+  if (origin === 'null') throw new Error(`invalid REBOX_MOVED_TO: ${v} (an address such as https://graph.example.org)`);
+  return origin;
+}
+
 /** Reads CONTRACTS §9 env vars. Unset tokens disable that principal; REBOX_ENV defaults to prod. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const databaseUrl = env.DATABASE_URL;
@@ -48,5 +58,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     description: env.REBOX_DESCRIPTION?.trim() || null,
     access: access(env.REBOX_ACCESS),
     origins: origins(env.REBOX_ORIGINS, port),
+    movedTo: movedTo(env.REBOX_MOVED_TO),
   };
 }

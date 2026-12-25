@@ -3,7 +3,7 @@
  * its key the explorer pins it; after that the token goes only to whoever proves the same key at
  * that address, so a different server answering there never receives it.
  */
-import { HOME, pinServer, type ServerEntry } from './servers';
+import { HOME, moveServer, parseServerUrl, pinServer, type ServerEntry } from './servers';
 
 /** 'unverified' = the server gives no proof and none was ever pinned (a server from before identities). */
 export type Trust = 'ok' | 'unverified' | 'changed';
@@ -48,4 +48,51 @@ export function checkServer(entry: ServerEntry): Promise<Trust> {
     checked.set(id, result);
   }
   return result;
+}
+
+const MOVED = 'rebox.moved';
+export interface Move {
+  from: string;
+  to: string;
+  name?: string;
+}
+
+/** The move that brought the browser to this page, kept until it is dismissed. */
+export function lastMove(): Move | null {
+  try {
+    const m = JSON.parse(sessionStorage.getItem(MOVED) ?? 'null') as Move | null;
+    return typeof m?.from === 'string' && typeof m.to === 'string' ? m : null;
+  } catch {
+    return null;
+  }
+}
+
+export function noteMove(move: Move) {
+  try {
+    sessionStorage.setItem(MOVED, JSON.stringify(move));
+  } catch {
+    // the move still happened; only the notice is lost
+  }
+}
+
+export function dismissMove() {
+  try {
+    sessionStorage.removeItem(MOVED);
+  } catch {
+    // nothing to forget
+  }
+}
+
+/**
+ * Follows a card's `moved_to`: the saved entry is re-pointed only when the new address proves a
+ * key, and for a pinned server the same key. Returns the entry at its new address, or null.
+ */
+export async function followMove(entry: ServerEntry, movedTo: string | undefined, homeOrigin: string): Promise<ServerEntry | null> {
+  const to = movedTo ? parseServerUrl(movedTo, homeOrigin) : null;
+  if (!to || to.key === HOME || entry.key === HOME || to.key === entry.key || lastMove()?.from === to.key) return null;
+  const proven = await proveServer(to.url);
+  if (!proven || (entry.pin && proven !== entry.pin)) return null;
+  const moved = moveServer(entry.key, to, proven);
+  noteMove({ from: entry.key, to: to.key, name: moved.name });
+  return moved;
 }
