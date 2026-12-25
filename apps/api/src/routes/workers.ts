@@ -20,7 +20,8 @@
 import { randomInt } from 'node:crypto';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppEnv, Deps } from '../app.js';
+import type { AppEnv, RouteDeps } from '../app.js';
+import { changed } from '../audit.js';
 import { forbidden, newWorkerToken, readView, requireCan, requireRole, type Principal } from '../auth.js';
 import { NO_VIEW, type Tx } from '../db.js';
 import { badRequest, conflict, notFound } from '../errors.js';
@@ -253,8 +254,8 @@ async function timeseries(tx: Tx, q: TimeseriesQuery) {
 
 // ── routes ────────────────────────────────────────────────────────────────
 
-export function workerRoutes(deps: Deps) {
-  const { db } = deps;
+export function workerRoutes(deps: RouteDeps) {
+  const { audit, db } = deps;
   const app = new Hono<AppEnv>();
 
   app.post('/internal/workers', async (c) => {
@@ -348,6 +349,7 @@ export function workerRoutes(deps: Deps) {
         values (${id}, ${b.kind}, ${b.source}, ${b.owner}, ${b.trust ?? DEFAULT_TRUST[b.kind]}, ${b.layers}::text[],
                 ${b.description ?? null}, ${tx.json((b.config ?? {}) as never)}, ${hash})
         returning *`;
+      await audit.record(tx, c, { action: 'bot.made', target: id, detail: { layers: w!.layers, trust: Number(w!.trust), status: w!.status } });
       return { ...workerJson(w!), token };
     });
     return c.json(out, 201);
@@ -358,8 +360,11 @@ export function workerRoutes(deps: Deps) {
     const id = c.req.param('id');
     const { token, hash } = newWorkerToken(id);
     // The graph's own workers and the one that stands for its people never sign in with a token.
-    const done = await db.withView(NO_VIEW, (tx) => tx`update worker set token_hash = ${hash} where id = ${id} and token_hash is not null`);
-    if (!done.count) throw notFound(`no worker ${id} with a token`);
+    await db.withView(NO_VIEW, async (tx) => {
+      const done = await tx`update worker set token_hash = ${hash} where id = ${id} and token_hash is not null`;
+      if (!done.count) throw notFound(`no worker ${id} with a token`);
+      await audit.record(tx, c, { action: 'bot.token_made', target: id });
+    });
     return c.json({ token });
   });
 
@@ -369,6 +374,8 @@ export function workerRoutes(deps: Deps) {
     const b = parse(adminPatchBody, await jsonBody(c));
     if (id === PEOPLE_WORKER) throw badRequest('this worker stands for the people of the graph and cannot be changed');
     const w = await db.withView(NO_VIEW, async (tx) => {
+      const [was] = await tx<WorkerRow[]>`select * from worker where id = ${id} for update`;
+      if (!was) throw notFound(`worker ${id} not found`);
       const [row] = await tx<WorkerRow[]>`
         update worker set
           trust = coalesce(${b.trust ?? null}::real, trust),
@@ -378,8 +385,10 @@ export function workerRoutes(deps: Deps) {
           config = config || ${tx.json((b.config ?? {}) as never)}::jsonb
         where id = ${id}
         returning *`;
-      if (!row) throw notFound(`worker ${id} not found`);
-      return row;
+      // A bot's config can hold a password, so only the names of what changed there are kept.
+      const detail = { ...changed(was, row!, ['trust', 'status', 'description', 'layers']), ...(b.config ? { config: Object.keys(b.config) } : {}) };
+      if (Object.keys(detail).length) await audit.record(tx, c, { action: 'bot.changed', target: id, detail });
+      return row!;
     });
     return c.json(workerJson(w));
   });

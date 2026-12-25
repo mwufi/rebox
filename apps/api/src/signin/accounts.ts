@@ -1,6 +1,7 @@
 /** Who gets an account, and with which role (CONTRACTS §18). */
 import { randomBytes } from 'node:crypto';
 import { GRAPH_ROLES, newUserToken, sha256Hex, USER_ID_RE, type GraphRole } from '../auth.js';
+import type { Event } from '../audit.js';
 import type { Tx } from '../db.js';
 import { ApiError, conflict } from '../errors.js';
 import type { Settings } from '../settings.js';
@@ -105,6 +106,8 @@ async function useLink(tx: Tx, invite: Invite & { account_id: string }): Promise
   return invite.account_id;
 }
 
+type Record = (event: Event) => Promise<void>;
+
 const attach = (tx: Tx, who: Identity, accountId: string) =>
   tx`insert into account_identity (issuer, subject, account_id, provider, email)
      values (${who.issuer}, ${who.subject}, ${accountId}, ${who.provider}, ${who.email})`;
@@ -121,7 +124,7 @@ export async function connect(tx: Tx, who: Identity, accountId: string): Promise
 }
 
 /** The account a provider identity opens, made on the first visit if an invite or a rule lets the person in. */
-export async function admit(tx: Tx, who: Identity, inviteHash: string | null, settings: Settings): Promise<string> {
+export async function admit(tx: Tx, who: Identity, inviteHash: string | null, settings: Settings, record: Record): Promise<string> {
   // Two tabs finishing at once must not make two accounts.
   await tx`select pg_advisory_xact_lock(hashtextextended(${`${who.issuer} ${who.subject}`}, 0))`;
   const [known] = await tx<{ id: string; role: GraphRole; status: string }[]>`
@@ -134,6 +137,7 @@ export async function admit(tx: Tx, who: Identity, inviteHash: string | null, se
     if (invite && !invite.account_id && (!invite.email || invite.email === who.email) && higher(invite.role, known.role)) {
       await tx`update account set role = ${invite.role} where id = ${known.id}`;
       await consume(tx, invite);
+      await record({ action: 'account.changed', actor: known.id, target: known.id, detail: { role: [known.role, invite.role], invite: invite.id } });
     }
     await tx`update account set avatar = coalesce(${who.avatar}, avatar) where id = ${known.id}`;
     await tx`
@@ -145,6 +149,7 @@ export async function admit(tx: Tx, who: Identity, inviteHash: string | null, se
   if (inviteHash && !invite) throw badInvite();
   if (invite?.account_id) {
     await connect(tx, who, invite.account_id);
+    await record({ action: 'sign_in.connected', actor: invite.account_id, detail: { how: who.provider } });
     return useLink(tx, { ...invite, account_id: invite.account_id });
   }
   if (invite?.email && invite.email !== who.email) {
@@ -162,16 +167,19 @@ export async function admit(tx: Tx, who: Identity, inviteHash: string | null, se
   const id = await createAccount(tx, who, role);
   await attach(tx, who, id);
   if (invite) await consume(tx, invite);
+  await record({ action: 'account.made', actor: id, target: id, detail: { role, how: who.provider, ...(invite ? { invite: invite.id } : byDomain ? { domain: who.domain } : {}) } });
   return id;
 }
 
 /** Uses an invite without a provider: a sign-in link for an account, or a name on a graph that has none. */
-export async function join(tx: Tx, code: string, name: string | null, hasProviders: boolean): Promise<string> {
+export async function join(tx: Tx, code: string, name: string | null, hasProviders: boolean, record: Record): Promise<string> {
   const invite = await findInvite(tx, sha256Hex(code));
   if (!invite) throw badInvite();
   if (!invite.account_id && hasProviders) throw conflict('this graph has sign-in; continue with one of its providers');
   if (!invite.account_id && !name) throw new ApiError(400, 'name_required', 'tell people here your name');
   if (invite.account_id) return useLink(tx, { ...invite, account_id: invite.account_id });
   await consume(tx, invite);
-  return createAccount(tx, { name }, invite.role);
+  const id = await createAccount(tx, { name }, invite.role);
+  await record({ action: 'account.made', actor: id, target: id, detail: { role: invite.role, how: 'link', invite: invite.id } });
+  return id;
 }

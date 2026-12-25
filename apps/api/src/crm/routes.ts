@@ -4,7 +4,7 @@
  */
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
-import type { AppEnv, Deps } from '../app.js';
+import type { AppEnv, RouteDeps } from '../app.js';
 import type { Tx } from '../db.js';
 import { badRequest } from '../errors.js';
 import { identityOf } from '../identity.js';
@@ -34,7 +34,7 @@ import { entityIdParam, idParam, logEvents, parse } from './util.js';
 const removeBody = z.object({ ids: z.array(entityIdParam).min(1).max(500) }).strict();
 const cardIds = z.object({ ids: z.array(idParam).min(1).max(500) }).strict();
 
-export function crmRoutes({ db, vocab, writer }: Deps) {
+export function crmRoutes({ audit, db, vocab, writer }: RouteDeps) {
   const app = new Hono<AppEnv>();
   type Ctx = Context<AppEnv>;
   const json = (c: Ctx): Promise<unknown> =>
@@ -57,6 +57,10 @@ export function crmRoutes({ db, vocab, writer }: Deps) {
     const s = await open(c);
     return db.withView(s.view, async (tx) => {
       if (sync) await reconcile(tx, s);
+      // What the Team loses for good is in the security log. What is in someone's own space is nobody else's business.
+      if (s.id === 'team' && c.req.method === 'DELETE') {
+        await audit.record(tx, c, { action: 'team.deleted', target: c.req.param('id'), detail: { what: c.req.path.split('/')[4] } });
+      }
       return fn(tx, s);
     });
   }
@@ -215,12 +219,29 @@ export function crmRoutes({ db, vocab, writer }: Deps) {
   app.post('/v0/crm/:space/imports/:id/finish', async (c) => c.json(await within(c, (tx, s) => finishImport(tx, s, id(c)))));
   app.post('/v0/crm/:space/imports/:id/undo', async (c) => c.json(await within(c, (tx, s) => undoImport(tx, s, id(c)))));
 
+  const exported = async (tx: Tx, s: Space, c: Ctx, detail: Record<string, unknown>) => {
+    if (s.id === 'team') await audit.record(tx, c, { action: 'team.exported', detail });
+  };
   app.get('/v0/crm/:space/export.csv', async (c) => {
     const v = await vocab.get();
-    const { filename, csv } = await within(c, (tx, s) => exportCsv(tx, s, v, c.req.query()), true);
+    const { filename, csv } = await within(
+      c,
+      async (tx, s) => {
+        await exported(tx, s, c, { format: 'csv', ...c.req.query() });
+        return exportCsv(tx, s, v, c.req.query());
+      },
+      true,
+    );
     return c.body(csv, 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${filename}"` });
   });
-  app.get('/v0/crm/:space/export.json', async (c) => c.json(await within(c, exportJson)));
+  app.get('/v0/crm/:space/export.json', async (c) =>
+    c.json(
+      await within(c, async (tx, s) => {
+        await exported(tx, s, c, { format: 'json' });
+        return exportJson(tx, s);
+      }),
+    ),
+  );
 
   return app;
 }

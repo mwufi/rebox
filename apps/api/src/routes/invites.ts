@@ -46,7 +46,7 @@ export async function requireEnterable(tx: Tx, p: Principal, id: string): Promis
 }
 
 export function inviteRoutes(deps: RouteDeps) {
-  const { config, db } = deps;
+  const { audit, config, db } = deps;
   const app = new Hono<AppEnv>();
   const link = (code: string) => `${config.origins[0]}/join#${code}`;
   const mailed = config.providers.some((p) => p.domain !== null);
@@ -84,13 +84,24 @@ export function inviteRoutes(deps: RouteDeps) {
     );
     if (!r.success) throw badRequest(r.error.issues.map((i) => [i.path.join('.'), i.message].filter(Boolean).join(': ')).join('; '));
     if (r.data.email && !mailed) throw conflict('no sign-in on this server checks email addresses, so send a link without one');
-    return c.json(await db.withView(NO_VIEW, (tx) => insert(tx, p, r.data)), 201);
+    return c.json(
+      await db.withView(NO_VIEW, async (tx) => {
+        const made = await insert(tx, p, r.data);
+        await audit.record(tx, c, { action: 'invite.made', target: made.id, detail: { role: made.role, email: made.email, uses: made.uses_left, expires_at: made.expires_at } });
+        return made;
+      }),
+      201,
+    );
   });
 
   app.post('/v0/admin/invites/:id/cancel', async (c) => {
     requireCan(c.get('principal'), 'manage');
-    const gone = await db.withView(NO_VIEW, (tx) => tx`update invite set uses_left = 0 where id = ${c.req.param('id')} and uses_left > 0`);
-    if (!gone.count) throw notFound('no such invite');
+    const id = c.req.param('id');
+    await db.withView(NO_VIEW, async (tx) => {
+      const gone = await tx`update invite set uses_left = 0 where id = ${id} and uses_left > 0`;
+      if (!gone.count) throw notFound('no such invite');
+      await audit.record(tx, c, { action: 'invite.cancelled', target: id });
+    });
     return c.json({ ok: true });
   });
 
@@ -103,6 +114,7 @@ export function inviteRoutes(deps: RouteDeps) {
         await requireEnterable(tx, p, id);
         const [account] = await tx<{ role: GraphRole; status: string }[]>`select role, status from account where id = ${id}`;
         if (account!.status !== 'active') throw conflict('this account is revoked; make it active first');
+        await audit.record(tx, c, { action: 'account.link_made', target: id });
         return signInLink(tx, p, id, account!.role);
       }),
       201,
@@ -117,6 +129,7 @@ export function inviteRoutes(deps: RouteDeps) {
         // A session made through a provider ends on its day; a link must not be a way around that.
         const [provider] = await tx`select 1 from account_identity where account_id = ${p.viewer}`;
         if (provider) throw conflict('you sign in with a provider; use it in the other browser too');
+        await audit.record(tx, c, { action: 'account.link_made', target: p.viewer });
         return signInLink(tx, p, p.viewer!, p.graphRole!);
       }),
       201,

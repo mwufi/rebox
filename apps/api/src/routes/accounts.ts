@@ -15,11 +15,12 @@
  */
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppEnv, Deps } from '../app.js';
+import type { AppEnv, RouteDeps } from '../app.js';
 import { actorId, can, GRAPH_ROLES, newUserToken, privateLayers, requireCan, requireRole, teamAccounts, USER_ID_RE, type GraphRole, type Principal } from '../auth.js';
 import { NO_VIEW, type Tx } from '../db.js';
 import { claimStates, recordEdits, type ClaimKey } from '../edits.js';
 import { badRequest, conflict, notFound, validation, type ErrorDetail } from '../errors.js';
+import { changed } from '../audit.js';
 import { endAccess, enteredBy, RESERVED_IDS } from '../signin/accounts.js';
 import { requireEnterable } from './invites.js';
 import { parseLayer, requireLayerWrite, type AccountActor } from '../writer.js';
@@ -80,7 +81,7 @@ const SIGN_INS = (tx: Tx) => tx`(
   select coalesce(jsonb_agg(jsonb_build_object('provider', i.provider, 'email', i.email) order by i.created_at), '[]')
   from account_identity i where i.account_id = account.id) as sign_ins`;
 
-async function accountActor(deps: Deps, p: Principal): Promise<AccountActor> {
+async function accountActor(deps: RouteDeps, p: Principal): Promise<AccountActor> {
   return { kind: 'user', userId: p.viewer!, team: can(p, 'closed').team, visible: await privateLayers(deps.db, p) };
 }
 
@@ -90,8 +91,8 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   return r.data;
 }
 
-export function accountRoutes(deps: Deps) {
-  const { db, writer } = deps;
+export function accountRoutes(deps: RouteDeps) {
+  const { audit, db, writer } = deps;
   const app = new Hono<AppEnv>();
   const json = (c: { req: { json(): Promise<unknown> } }) =>
     c.req.json().catch(() => {
@@ -107,7 +108,10 @@ export function accountRoutes(deps: Deps) {
         insert into account (id, name, role, token_hash) values (${body.id}, ${body.name ?? null}, ${body.role}, ${hash})
         on conflict do nothing
         returning ${COLS(tx)}`;
-      if (made) await tx`insert into account_entry (account_id, made_by, how) values (${body.id}, ${actorId(c.get('principal'))}, 'token')`;
+      if (made) {
+        await tx`insert into account_entry (account_id, made_by, how) values (${body.id}, ${actorId(c.get('principal'))}, 'token')`;
+        await audit.record(tx, c, { action: 'account.made', target: body.id, detail: { role: body.role, how: 'token' } });
+      }
       return made;
     });
     if (!row) throw conflict(`account ${body.id} already exists`);
@@ -129,6 +133,8 @@ export function accountRoutes(deps: Deps) {
       const owners = await tx<{ id: string }[]>`select id from account where role = 'owner' and status = 'active' order by id for update`;
       const leaving = (body.role !== undefined && body.role !== 'owner') || body.status === 'revoked';
       if (leaving && owners.length === 1 && owners[0]!.id === id) throw conflict('this is the only owner; make someone else an owner first');
+      const [was] = await tx<AccountRow[]>`select ${COLS(tx)} from account where id = ${id} for update`;
+      if (!was) return undefined;
       const [updated] = await tx<AccountRow[]>`
         update account
         set name = ${body.name === undefined ? tx`name` : body.name}, role = ${body.role ?? tx`role`}, status = ${body.status ?? tx`status`}
@@ -137,6 +143,8 @@ export function accountRoutes(deps: Deps) {
       if (body.status === 'revoked') {
         await endAccess(tx, id);
       }
+      const detail = changed(was, updated!, ['name', 'role', 'status']);
+      if (detail) await audit.record(tx, c, { action: 'account.changed', target: id, detail });
       return updated;
     });
     if (!row) throw notFound(`account ${id} not found`);
@@ -152,6 +160,7 @@ export function accountRoutes(deps: Deps) {
       await requireEnterable(tx, c.get('principal'), id);
       if (c.get('principal').viewer !== id) await enteredBy(tx, id, actorId(c.get('principal')), 'token');
       await tx`update account set token_hash = ${hash} where id = ${id}`;
+      await audit.record(tx, c, { action: 'account.token_made', target: id });
     });
     return c.json({ id, token });
   });

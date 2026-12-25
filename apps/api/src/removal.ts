@@ -112,7 +112,7 @@ export interface Takedown {
 }
 
 /** Deletes an entity, everything merged into it and every claim about it, in every layer, and blocks its return. */
-export async function takeDown(db: Db, vocab: Vocab, id: string, by: string, reason: string): Promise<Takedown> {
+export async function takeDown(db: Db, vocab: Vocab, id: string, by: string, reason: string, record: (tx: Tx, removalId: string) => Promise<void>): Promise<Takedown> {
   const layers = await db.withView({ visible: [], writable: [] }, async (tx) => (await tx<{ id: string }[]>`select id from layer`).map((l) => l.id));
   return db.withView({ visible: layers, writable: layers }, async (tx) => {
     await tx`select pg_advisory_xact_lock(hashtext(${LOCK}))`;
@@ -157,6 +157,7 @@ export async function takeDown(db: Db, vocab: Vocab, id: string, by: string, rea
     await forgetEverywhere(tx, group);
     const claims = await tx`delete from claim where subject = any(${group}::text[]) or object_id = any(${group}::text[])`;
     const entities = await tx`delete from entity where id = any(${group}::text[])`;
+    await record(tx, removal!.id);
     return { removal_id: Number(removal!.id), entities: entities.count, claims: claims.count };
   });
 }

@@ -209,6 +209,26 @@
   min-height: 52px;
 }
 
+.settings-list.log li {
+  align-items: baseline;
+  min-height: 0;
+  padding: 8px 0;
+}
+
+.settings-list.log b {
+  font-weight: 600;
+}
+
+.settings-list.log .grow {
+  overflow-wrap: anywhere;
+}
+
+.settings-list.log time {
+  flex: none;
+  min-width: 56px;
+  text-align: right;
+}
+
 .settings-list .off .person-pic,
 .settings-list .off .person-name {
   opacity: 0.55;

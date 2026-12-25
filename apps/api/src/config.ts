@@ -10,11 +10,6 @@ export interface WatchConfig {
   sources: string[];
 }
 
-/** Request limits (CONTRACTS §52). `trustProxy`: callers arrive through a proxy that sets X-Forwarded-For. */
-export interface LimitConfig {
-  trustProxy: boolean;
-}
-
 export interface Config {
   databaseUrl: string;
   port: number;
@@ -35,8 +30,12 @@ export interface Config {
   setupToken: string | null;
   sessionDays: number;
   watch?: WatchConfig;
-  /** Null = no limits. */
-  limits?: LimitConfig | null;
+  /** Request limits (CONTRACTS §52). */
+  limits?: boolean;
+  /** Callers arrive through a proxy that sets X-Forwarded-For. */
+  trustProxy?: boolean;
+  /** How long the security log keeps an event (CONTRACTS §53). */
+  logDays?: number;
 }
 
 function token(value: string | undefined): string | null {
@@ -94,6 +93,12 @@ function sessionDays(value: string | undefined): number {
   return days;
 }
 
+function logDays(value: string | undefined): number {
+  const days = Number(value?.trim() || 400);
+  if (!Number.isInteger(days) || days < 90 || days > 3650) throw new Error(`invalid REBOX_LOG_DAYS: ${value} (90 to 3650)`);
+  return days;
+}
+
 function watch(env: NodeJS.ProcessEnv): WatchConfig {
   const hours = Number(env.REBOX_BACKUP_MAX_AGE_HOURS?.trim() || 0);
   if (!Number.isFinite(hours) || hours < 0) throw new Error(`invalid REBOX_BACKUP_MAX_AGE_HOURS: ${env.REBOX_BACKUP_MAX_AGE_HOURS}`);
@@ -129,7 +134,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     setupToken: setupToken(env.REBOX_SETUP_TOKEN),
     sessionDays: sessionDays(env.REBOX_SESSION_DAYS),
     watch: watch(env),
-    limits: env.REBOX_ENV === 'dev' || env.REBOX_RATE_LIMITS === 'off' ? null : { trustProxy: env.REBOX_TRUST_PROXY === 'true' },
+    trustProxy: env.REBOX_TRUST_PROXY === 'true',
+    logDays: logDays(env.REBOX_LOG_DAYS),
+    limits: env.REBOX_ENV !== 'dev' && env.REBOX_RATE_LIMITS !== 'off',
   };
   if (config.env === 'prod') refuseDevSecrets(config);
   return config;

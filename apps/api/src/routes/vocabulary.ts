@@ -1,7 +1,7 @@
 /** Vocabulary admin (CONTRACTS §7): a server defines and names its own kinds and predicates. */
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppEnv, Deps } from '../app.js';
+import type { AppEnv, RouteDeps } from '../app.js';
 import { requireCan } from '../auth.js';
 import { NO_VIEW } from '../db.js';
 import { badRequest, conflict, validation, type ErrorDetail } from '../errors.js';
@@ -66,8 +66,8 @@ function parseBody(raw: unknown): PredicateIn[] {
   return out;
 }
 
-export function vocabularyRoutes(deps: Deps) {
-  const { db, vocab } = deps;
+export function vocabularyRoutes(deps: RouteDeps) {
+  const { audit, db, vocab } = deps;
   const app = new Hono<AppEnv>();
 
   app.post('/v0/admin/predicates', async (c) => {
@@ -100,6 +100,7 @@ export function vocabularyRoutes(deps: Deps) {
           id text, subject_kinds text[], object_kind text, cardinality text, meta jsonb)
         on conflict (id) do update set subject_kinds = excluded.subject_kinds, object_kind = excluded.object_kind,
                                        cardinality = excluded.cardinality, meta = excluded.meta`;
+      await audit.record(tx, c, { action: 'vocabulary.changed', detail: { fields: rows.map((r) => r.id) } });
       return { created: rows.filter((r) => !was.has(r.id)).length, updated: rows.filter((r) => was.has(r.id)).length };
     });
     vocab.invalidate();
@@ -123,6 +124,7 @@ export function vocabularyRoutes(deps: Deps) {
       await tx`
         insert into kind ${tx(k, 'id', 'one', 'many', 'hidden')}
         on conflict (id) do update set one = excluded.one, many = excluded.many, hidden = excluded.hidden`;
+      await audit.record(tx, c, { action: 'vocabulary.changed', detail: { kind: k.id } });
     });
     vocab.invalidate();
     return c.json(k, kinds.has(k.id) ? 200 : 201);

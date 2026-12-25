@@ -6,8 +6,10 @@ const cell = (s: string) => {
 
 export const toCsv = (rows: string[][]) => rows.map((r) => r.map(cell).join(',')).join('\r\n');
 
-export function downloadCsv(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob(['\ufeff', text], { type: 'text/csv;charset=utf-8' }));
+export const downloadCsv = (name: string, text: string) => saveFile(new Blob(['\ufeff', text], { type: 'text/csv;charset=utf-8' }), name);
+
+export function saveFile(file: Blob, name: string) {
+  const url = URL.createObjectURL(file);
   const a = document.createElement('a');
   a.href = url;
   a.download = name.replace(/[/\\]/g, '-');

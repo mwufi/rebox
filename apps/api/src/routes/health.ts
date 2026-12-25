@@ -9,7 +9,7 @@ import { requireCan } from '../auth.js';
 import { conflict } from '../errors.js';
 import { checkHealth, sendAlert } from '../health.js';
 
-export function healthRoutes({ db, config, settings }: RouteDeps) {
+export function healthRoutes({ audit, db, config, settings }: RouteDeps) {
   const app = new Hono<AppEnv>();
 
   app.get('/v0/admin/health', async (c) => {
@@ -26,6 +26,7 @@ export function healthRoutes({ db, config, settings }: RouteDeps) {
     } catch (err) {
       throw conflict(`the test message did not arrive: ${err instanceof Error ? err.message : String(err)}`);
     }
+    await audit.note(c, { action: 'alert.tested' });
     return c.json({ sent: true });
   });
 
