@@ -35,7 +35,7 @@ Usage: ./rebox <command>
   template NAME [--sample]    add a starter template to a running server
   template --remove-sample    delete the sample entries
   setup-link            print the one-time link that makes the first owner
-  sign-in-link ID       print a one-time sign-in link for an account (someone is locked out)
+  sign-in-link [ID]     print a one-time sign-in link for an account; without ID, list them
   status                version, health, last backup, what is wrong, disk space
   alerts ADDRESS        send problems to this web address (Slack, Discord, ...); off to stop
   set KEY=VALUE ...     change a setting in rebox.env and restart
@@ -204,6 +204,15 @@ lines() { # LIST NAME: that field of every object in a list of the JSON on stdin
     });' "$@"
 }
 
+rows() { # FIELD ...: these fields of every object in the JSON list on stdin, as aligned lines
+  compose exec -T api node -e '
+    let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
+      const all = JSON.parse(s).map((x) => process.argv.slice(1).map((f) => String(x[f]).replace(/\p{C}/gu, "")));
+      const widths = process.argv.slice(1).map((_, i) => Math.max(0, ...all.map((r) => r[i].length)));
+      for (const r of all) console.log("  " + r.map((v, i) => v.padEnd(widths[i])).join("  ").trimEnd());
+    });' "$@"
+}
+
 confirm() { # QUESTION
   [ "${yes:-}" != 1 ] || return 0
   [ -t 0 ] || die "$1 Add --yes to go ahead."
@@ -294,7 +303,7 @@ cmd_template() { # NAME [--sample] | --remove-sample
 cmd_setup_link() {
   need_env
   if [ "$(api GET /v0/server | field setup)" != true ]; then
-    say "This server already has an owner. For someone who is locked out: ./rebox sign-in-link <account id>"
+    say "This server already has an owner. For someone who is locked out: ./rebox sign-in-link"
     return
   fi
   say "Open this link to become the owner. It works once:"
@@ -303,7 +312,12 @@ cmd_setup_link() {
 
 cmd_sign_in_link() {
   need_env
-  case "${1:-}" in '' | *[!a-z0-9_.-]*) die "usage: ./rebox sign-in-link <account id>" ;; esac
+  if [ $# -eq 0 ]; then
+    say "Whose? ./rebox sign-in-link <account id>, one of:"
+    api GET /v0/admin/users | rows id role name
+    return
+  fi
+  case "$1" in '' | *[!a-z0-9_.-]*) die "usage: ./rebox sign-in-link <account id>" ;; esac
   local reply url
   reply="$(api POST "/v0/admin/users/$1/sign-in-link" '{}')" || die "$reply"
   url="$(printf '%s' "$reply" | field link)"

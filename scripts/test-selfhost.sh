@@ -73,6 +73,7 @@ install() {
   has "the setup link makes the owner" " 200 201 " " $(status "${setup[@]}" "{\"token\":\"$(secret REBOX_SETUP_TOKEN)\",\"name\":\"Ada\"}") "
   same "the link works once" 409 "$(status "${setup[@]}" "{\"token\":\"$(secret REBOX_SETUP_TOKEN)\",\"name\":\"Mallory\"}")"
   owner="$(call GET /v0/admin/users "$admin" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=JSON.parse(s);console.log((v.users??v).find(u=>u.role==="owner").id)})')"
+  has "sign-in-link lists the accounts" "$("$home/rebox" sign-in-link)" "$owner  owner  Ada"
   has "sign-in-link lets a locked-out owner back in" "$("$home/rebox" sign-in-link "$owner")" "  http://localhost:$port/"
   has "setup-link has nothing more to give" "$("$home/rebox" setup-link)" "already has an owner"
   same "a new graph asks for a template" true "$(card needs_template)"
@@ -134,6 +135,7 @@ empty_machine() {
   place "$home" e2e-one
   "$home/rebox" restore "$file" --yes
   same "facts are there" "Jane Austen" "$(name_of rbx:person:e2e-austen)"
+  same "all of a larger table is there" 100000 "$(docker exec "$(container db)" psql -U postgres -At rebox -c 'select count(*) from e2e_bulk')"
   same "accounts and personal lists are there" Shelf "$(name_of "$list" "$token")"
   same "it is still the same server to everyone who connected" "$id" "$(card id)"
   "$home/rebox" set REBOX_HTTP_PORT=$http_port REBOX_HTTPS_PORT=$https_port >/dev/null
@@ -160,6 +162,8 @@ home="$work/a" port=3900 REBOX_PROJECT=rebox-e2e-a
 install
 id="$(card id)"
 has "status finds no problems on a healthy server" "$("$home/rebox" status)" "no problems found"
+# More data than fits in a pipe, as every real graph has.
+docker exec "$(container db)" psql -q -U postgres rebox -c "create table e2e_bulk as select md5(g::text) as v from generate_series(1, 100000) g"
 docker exec "$(container db)" psql -q -U postgres rebox -c "insert into backup_run (ok, error) values (false, 'no space left on device')"
 if "$home/rebox" status >"$work/status"; then fail "status reported a broken backup as fine"; fi
 has "status says what is wrong" "$(cat "$work/status")" "The last backup failed: no space left on device"
