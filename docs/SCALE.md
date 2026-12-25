@@ -87,3 +87,7 @@ Three tables, all with thousands of matches that have to be checked one by one. 
 - A Team's 10,000 contacts, sorted by name.
 
 A sort that no index serves (a text field other than the name, or a number of links) is refused in a kind with more than 100,000 entries unless a filter narrows it down (CONTRACTS §6).
+
+## Size
+
+A link takes about 1.1 KB: 700 bytes for the claim with its indexes and 440 for its row in the change feed. So 10 million links are 12 GB, and 100 million would be about 115 GB. Kept as pairs of numbers in a table of their own, they would take a tenth of that. We looked at this and left it: reading an entry costs the same however many links there are, the disk is cheap, and every reader (folding, filters, sorting, removal, history, export) would have to know a second place where facts live. Look again when a graph passes 100 million links, or when loading becomes the limit: about 7,000 facts a second go through the write door.

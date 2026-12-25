@@ -16,6 +16,8 @@ import { createVocabCache } from '../src/vocab.js';
 import { createWriter } from '../src/writer.js';
 
 type Sql = postgres.Sql;
+/** A connection or a transaction. */
+type Query = postgres.ISql;
 
 export const LAYER = 'public/scale';
 export const EDITOR = 'scale_editor';
@@ -39,9 +41,9 @@ export function personName(n: number): string {
 export const companyName = (n: number) => `${at(START, n)}${at(MIDDLE, n / 3)}${at(END, n / 5)} ${at(['Labs', 'Systems', 'Health', 'Capital', 'AI', 'Robotics', 'Foods', 'Energy'], n / 2)} ${n}`;
 
 /** Ids look like the writer's, are the same in every run, and are not in the order they were made. */
-const idSql = (sql: Sql, kind: string, n: postgres.Fragment) => sql`${`rbx:${kind}:`}::text || substr(md5(${kind}::text || (${n})::text), 1, 20)`;
+const idSql = (sql: Query, kind: string, n: postgres.Fragment) => sql`${`rbx:${kind}:`}::text || substr(md5(${kind}::text || (${n})::text), 1, 20)`;
 /** The same number in [0, 1) for the same seed in every run. */
-const chance = (sql: Sql, seed: postgres.Fragment) => sql`((hashint8extended((${seed})::int8, 7) & 1073741823) / 1073741824.0::float8)`;
+const chance = (sql: Query, seed: postgres.Fragment) => sql`((hashint8extended((${seed})::int8, 7) & 1073741823) / 1073741824.0::float8)`;
 
 export async function personIds(sql: Sql, ns: number[]): Promise<string[]> {
   const rows = await sql<{ id: string }[]>`select ${idSql(sql, 'person', sql`n`)} as id from unnest(${ns}::int[]) with ordinality as t(n, i) order by i`;
