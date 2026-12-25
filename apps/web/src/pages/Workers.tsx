@@ -3,6 +3,7 @@ import { Bot, ChevronLeft } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { ApiError, type Run, type WorkerDetail, type WorkerSummary } from '../api';
+import { AddBot, BotActions, useBotSteward } from '../components/BotControls';
 import { ErrorBox, SkelRows, Skel, workerPath } from '../components/bits';
 import { Columns, HBars, Sparkline, type ColumnDatum } from '../components/charts';
 import { SourceButton } from '../components/Source';
@@ -57,7 +58,7 @@ const hourLabel = (t: number) => new Date(t).toLocaleString('en-US', { weekday: 
 const columnsOf = (points: { t: number; n: number }[]): ColumnDatum[] => points.map((p) => ({ key: String(p.t), label: hourLabel(p.t), value: p.n }));
 
 function Hours({ points }: { points: { t: number; n: number }[] }) {
-  return <Columns data={columnsOf(points)} unit="facts" over={`last ${HOURS} hours`} ticks={(i) => (i % 12 === 0 && points[i] ? hourLabel(points[i].t) : null)} />;
+  return <Columns data={columnsOf(points)} unit="fact" over={`last ${HOURS} hours`} ticks={(i) => (i % 12 === 0 && points[i] ? hourLabel(points[i].t) : null)} />;
 }
 
 /** Facts written per hour by each bot. */
@@ -84,6 +85,7 @@ function useHourly() {
 export function WorkersPage() {
   const client = useApi();
   useTitle('Bots');
+  const steward = useBotSteward();
   const r = useAsync('workers', (signal) => client.workers({ signal }));
   const hourly = useHourly();
   const [sort, setSort] = useState<TableSort | null>({ id: 'day', order: 'desc' });
@@ -92,7 +94,7 @@ export function WorkersPage() {
     const out: DataRow[] = (r.data ?? []).map((w) => ({
       id: w.id,
       entity: { id: w.id, kind: 'bot', name: botName(w) },
-      values: { does: KINDS[w.kind] ?? w.kind, trust: w.trust, day: w.claims_24h, total: w.claims_total, run: w.last_run?.started_at ?? null },
+      values: { does: (w.kind === 'external' && w.description) || (KINDS[w.kind] ?? w.kind), trust: w.trust, day: w.claims_24h, total: w.claims_total, run: w.last_run?.started_at ?? null },
     }));
     const by = sort?.id ?? 'day';
     const keyOf = (x: DataRow) => (by === 'name' ? x.entity.name : x.values[by]) as string | number | null;
@@ -139,7 +141,7 @@ export function WorkersPage() {
 
   return (
     <div className="table-page bots-page">
-      <PageHeader title="Bots" count={r.data?.length} />
+      <PageHeader title="Bots" count={r.data?.length} actions={steward && r.data && <AddBot bots={r.data} />} />
       {r.error ? (
         <div className="wrap bots-error">
           <ErrorBox error={r.error} />
@@ -274,6 +276,7 @@ function WorkerBody({ w }: { w: WorkerDetail }) {
             <h1>{botName(w)}</h1>
             <p className={w.description ? undefined : 'muted'}>{w.description ?? KINDS[w.kind] ?? w.kind}</p>
           </div>
+          <BotActions bot={w} />
         </div>
       </header>
       <div className="entry-body">

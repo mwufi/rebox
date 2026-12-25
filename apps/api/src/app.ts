@@ -185,6 +185,11 @@ export function createApp(given: Deps) {
     }
     // Postgres keeps no NUL character in text or jsonb.
     if (e.code === '22021' || e.code === '22P05') return c.json(badRequest('text has a character that cannot be stored').body(), 400);
+    // Stopped by statement_timeout.
+    if (e.code === '57014') {
+      log({ at: new Date().toISOString(), level: 'warn', req_id: c.get('requestId'), error: 'statement timeout', path: c.req.path });
+      return c.json({ error: 'timeout', message: 'this took too long and was stopped; narrow it down and try again' }, 503);
+    }
     log({ at: new Date().toISOString(), level: 'error', req_id: c.get('requestId'), error: String(err), stack: (err as Error).stack });
     return c.json({ error: 'internal', message: 'internal error', request_id: c.get('requestId') }, 500);
   });

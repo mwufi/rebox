@@ -33,6 +33,8 @@ const PUBLIC_LAYERS_TTL_MS = 30_000;
 
 export interface DbOptions {
   max?: number;
+  /** Postgres stops a statement that runs longer than this (CONTRACTS §6). */
+  statementTimeoutMs?: number;
   /** Called with every statement's SQL and parameters (tests use it to EXPLAIN real queries). */
   onQuery?: (query: string, params: unknown[]) => void;
 }
@@ -46,7 +48,7 @@ export function createDb(url: string, opts: DbOptions = {}): Db {
     // Date-only valid_from values must mean UTC midnight regardless of the server's TimeZone.
     // jit off: compiling a query takes 300 ms or more here, and row security makes the estimated cost
     // of small reads high enough to trigger it on a large graph.
-    connection: { TimeZone: 'UTC', application_name: 'rebox-api', jit: 'off' },
+    connection: { TimeZone: 'UTC', application_name: 'rebox-api', jit: 'off', ...(opts.statementTimeoutMs ? { statement_timeout: opts.statementTimeoutMs } : {}) },
   });
 
   async function withView<T>(view: View, fn: (tx: Tx) => Promise<T>): Promise<T> {

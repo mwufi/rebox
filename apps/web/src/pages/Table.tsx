@@ -15,6 +15,7 @@ import { MAX_FIELDS, defaultKeys, defaultSort, fieldsFor, tableQuery, toColumn, 
 import { OWN_KINDS } from '../lib/kinds';
 import { decodeRow, encodeRow, type Row } from '../lib/queryState';
 import { useSession } from '../lib/session';
+import { sentence } from '../lib/signin';
 import { usePhone } from '../lib/useMedia';
 import { findView, useViews, viewHref } from '../lib/views';
 import { Button, ButtonLink, DataTable, Dialog, EmptyState, IconButton, Input, Menu, PageHeader, Popover, cellPhrase, cellText, toast, type DataRow, type MenuItem, type TableSort } from '../ui';
@@ -272,7 +273,9 @@ function KindTable({ kind }: { kind: string }) {
         </div>
       </div>
       {error ? (
-        <EmptyState title="This table did not load">{error.message}</EmptyState>
+        <EmptyState title="This table did not load" action={sort.id !== 'name' && <Button onClick={() => set({ s: 'name~asc' })}>Sort by name</Button>}>
+          {sentence(error)}
+        </EmptyState>
       ) : gallery && rows.length > 0 ? (
         <Gallery
           label={title}

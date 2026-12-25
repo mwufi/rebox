@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, inject, it } from 'vitest';
+import { createApp } from '../src/app.js';
+import { loadConfig } from '../src/config.js';
+import { createDb } from '../src/db.js';
+import { createVocabCache } from '../src/vocab.js';
+import { createWriter } from '../src/writer.js';
 import { nameClaim, setupApp, uid } from './helpers.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'rebox-public-'));
@@ -98,5 +103,23 @@ describe('ops and static', () => {
     expect((await t.app.request('/v0/stats', { headers: { authorization: 'Bearer test-admin-token' } })).headers.get('cache-control')).toBe('no-store');
     const refused = await t.app.request('/v0/stats', { headers: { authorization: 'Bearer nope' } });
     expect(refused.status).toBe(401);
+  });
+
+  it('stops a statement that takes too long, and answers with something to show', async () => {
+    const url = inject('appUrl');
+    const db = createDb(url, { statementTimeoutMs: 200 });
+    const vocab = createVocabCache(db);
+    const app = createApp({ config: loadConfig({ DATABASE_URL: url, REBOX_ENV: 'dev' }), db, vocab, writer: createWriter(db, vocab), log: () => {} });
+    try {
+      expect((await app.request('/v0/workers')).status).toBe(200);
+      await t.owner.begin(async (tx) => {
+        await tx`lock table worker in access exclusive mode`;
+        const stopped = await app.request('/v0/workers');
+        expect([stopped.status, await stopped.json()]).toEqual([503, { error: 'timeout', message: expect.stringContaining('took too long') }]);
+      });
+      expect((await app.request('/v0/workers')).status).toBe(200);
+    } finally {
+      await db.close();
+    }
   });
 });

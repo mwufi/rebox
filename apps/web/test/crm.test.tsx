@@ -231,7 +231,7 @@ describe('the board', () => {
     expect(t.sent('POST', '/entries')).toEqual([{ kind: 'company', keys: { domain: 'orchardsys.example' } }]);
     expect(t.sent('POST', '/pipelines/deals/cards')).toEqual([{ entity: 'local:company:t-1', stage: 's2', owner: 'ada', value: 2_500_000 }]);
     expect(t.sent('POST', '/notes')).toEqual([{ body: 'Intro from Ruth', entries: ['local:company:t-1'] }]);
-    expect(url()).toContain('card=c3');
+    await waitFor(() => expect(url()).toContain('card=c3'));
   });
 });
 

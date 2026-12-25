@@ -12,7 +12,7 @@ import { useKinds } from '../lib/session';
 import { Button, ButtonLink, Checkbox, EntityChip, Menu, PageHeader, Select, toast, type MenuItem } from '../ui';
 import type { BatchResult, Field, ImportSpec, ImportTarget, Pipeline, PreviewRow } from './client';
 import { batches, parseCsv } from './csv';
-import { choicesFor, dateOrder, fittingKind, guessMapping, guessType, hasKey, hasName, targetKey, type Choice, type Column } from './mapping';
+import { choicesFor, dateOrder, fittingKind, fittingPipeline, guessMapping, guessType, hasKey, hasName, targetKey, type Choice, type Column } from './mapping';
 import { attempt, spacePath, useCrm } from './space';
 import { keptPath } from './table';
 import { FIELD_TYPES } from './Settings';
@@ -281,9 +281,8 @@ export function Import({ to }: { to: ImportInto }) {
   const named = useMemo(() => new Set(predicates.byId.get('name')?.subject_kinds ?? []), [predicates]);
   const kinds = useKinds(['company', 'person']).filter((k) => named.has(k));
   const [sheet, setSheet] = useState<Sheet | null>(null);
-  const [into, setInto] = useState(params.get('pipeline') ?? '');
+  const [chosen, setInto] = useState(params.get('pipeline'));
   const [plainKind, setKind] = useState(params.get('kind') ?? '');
-  const pipeline = pipelines.find((p) => p.id === into) ?? null;
   const [mapping, setMapping] = useState<(ImportTarget | null)[]>([]);
   const [replace, setReplace] = useState(false);
   const [byName, setByName] = useState(false);
@@ -295,7 +294,10 @@ export function Import({ to }: { to: ImportInto }) {
 
   const columns = useMemo<Column[]>(() => (sheet ? sheet.header.map((name, i) => ({ name, cells: sheet.rows.slice(0, 500).map((r) => r[i]!.trim()).filter(Boolean) })) : []), [sheet]);
   const fitting = useMemo(() => fittingKind(columns, kinds, predicates.list), [columns, kinds.join(), predicates.list]); // eslint-disable-line react-hooks/exhaustive-deps
-  const kind = pipeline?.kind ?? (kinds.includes(plainKind) ? plainKind : fitting);
+  const rowKind = kinds.includes(plainKind) ? plainKind : fitting;
+  const into = useMemo(() => chosen ?? fittingPipeline(columns, pipelines.filter((p) => p.kind === rowKind))?.id ?? '', [chosen, columns, pipelines, rowKind]);
+  const pipeline = pipelines.find((p) => p.id === into) ?? null;
+  const kind = pipeline?.kind ?? rowKind;
   const choices = useMemo(() => choicesFor(kind, pipeline, fields, predicates.list, to.publishes), [kind, pipeline, fields, predicates.list, to.publishes]);
   const dates = useMemo(() => dateOrder(columns), [columns]);
 

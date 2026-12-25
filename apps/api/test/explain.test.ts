@@ -88,14 +88,14 @@ describe('indexes under RLS (rebox_app)', () => {
     const plans = await plansFor('POST', '/v0/query', {
       find: 'company', where: [{ attr: { predicate: 'yc_batch', eq: 'W7' } }], limit: 5,
     });
-    const plan = plans.find((p) => p.includes('cand_0'))!;
+    const plan = plans.find((p) => p.includes('Limit'))!;
     expect(plan, plans.join('\n----\n')).toMatch(/Scan (using|on) claim_value_text_idx/);
     expect(plan).toMatch(/Index Cond: \(\(predicate = 'yc_batch'::text\) AND \(value_text = 'W7'::text\)\)/);
   });
 
   it('name filter in /v0/query uses search_name_trgm_idx', async () => {
     const plans = await plansFor('POST', '/v0/query', { find: 'company', where: [{ name: 'c4ca4' }], limit: 5 });
-    const plan = plans.find((p) => p.includes('cand_0'))!;
+    const plan = plans.find((p) => p.includes('Limit'))!;
     expect(plan, plans.join('\n----\n')).toMatch(/Bitmap Index Scan on search_name_trgm_idx/);
     expect(plan).not.toMatch(/Seq Scan on search_name/);
   });
@@ -144,8 +144,8 @@ describe('S10 plans under RLS (rebox_app)', () => {
 
   it('an edge-only query is driven by its candidate set, not a hash join over every entity', async () => {
     const plans = await plansFor('POST', '/v0/query', { find: 'company', where: [{ attr: { predicate: 'yc_batch', gte: 'W30' } }], limit: 5 });
-    const plan = plans.find((p) => p.includes('cand_0'))!;
-    expect(plan, plans.join('\n----\n')).toMatch(/CTE cand_0/);
+    const plan = plans.find((p) => p.includes('Limit'))!;
+    expect(plan, plans.join('\n----\n')).toMatch(/Scan (using|on) claim_value_text_idx/);
     expect(plan).toMatch(/Index Scan using entity_pkey on entity/);
     expect(plan).not.toMatch(/Seq Scan on entity\b/);
   });
