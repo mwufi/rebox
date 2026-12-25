@@ -39,6 +39,7 @@ const ROUTES: Walk[] = [
   { route: 'GET /health', allowed: everyone },
   { route: 'GET /v0/server', allowed: everyone },
   { route: 'GET /v0/server/proof', allowed: everyone },
+  { route: 'GET /v0/templates', allowed: everyone },
   { route: 'GET /v0/stats', allowed: everyone },
   { route: 'GET /v0/predicates', allowed: everyone },
   { route: 'GET /v0/search', allowed: everyone, path: `/v0/search?q=${TEAM_WORD}` },
@@ -62,6 +63,11 @@ const ROUTES: Walk[] = [
   { route: 'POST /v0/suggestions/:id/accept', allowed: stewards, path: '/v0/suggestions/0/accept' },
   { route: 'POST /v0/suggestions/:id/decline', allowed: stewards, path: '/v0/suggestions/0/decline' },
   { route: 'POST /v0/suggestions/:id/withdraw', allowed: signedIn, path: '/v0/suggestions/0/withdraw' },
+  { route: 'POST /v0/entities/:id/removal-request', allowed: signedIn, path: `/v0/entities/${person}/removal-request` },
+  { route: 'GET /v0/removals', allowed: stewards },
+  { route: 'POST /v0/removals/:id/dismiss', allowed: stewards, path: '/v0/removals/0/dismiss' },
+  { route: 'POST /v0/entities/:id/remove', allowed: owners, path: `/v0/entities/${person}/remove` },
+  { route: 'POST /v0/removals/:id/lift', allowed: owners, path: '/v0/removals/0/lift' },
   { route: 'GET /v0/team', allowed: team },
   { route: 'POST /v0/me/claims', allowed: signedIn },
   { route: 'POST /v0/me/forget', allowed: signedIn },
@@ -89,6 +95,8 @@ const ROUTES: Walk[] = [
   { route: 'POST /v0/admin/users/:id/sign-in-link', allowed: owners, path: '/v0/admin/users/NONE/sign-in-link' },
   { route: 'GET /v0/settings', allowed: owners },
   { route: 'PATCH /v0/settings', allowed: owners },
+  { route: 'POST /v0/admin/template', allowed: owners },
+  { route: 'DELETE /v0/admin/sample', allowed: owners },
   { route: 'GET /v0/admin/users', allowed: owners },
   { route: 'POST /v0/admin/users', allowed: owners },
   { route: 'PATCH /v0/admin/users/:id', allowed: owners, path: '/v0/admin/users/none' },
@@ -111,6 +119,7 @@ function call(app: typeof t, w: Walk, caller: Caller) {
   const [method, path] = w.route.split(' ') as [string, string];
   const url = w.path ?? path;
   if (method === 'GET') return app.get(url, headers[caller]);
+  if (method === 'DELETE') return app.del(url, headers[caller]);
   return (method === 'PATCH' ? app.patch : app.post)(url, w.body ?? { nonsense: true }, headers[caller]);
 }
 

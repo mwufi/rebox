@@ -17,9 +17,11 @@ import { editRoutes } from './routes/edits.js';
 import { internalRoutes } from './routes/internal.js';
 import { inviteRoutes } from './routes/invites.js';
 import { readRoutes } from './routes/read.js';
+import { removalRoutes } from './routes/removals.js';
 import { PROOF_PATH, SERVER_PATH, serverRoutes } from './routes/server.js';
 import { settingsRoutes } from './routes/settings.js';
 import { signInRoutes } from './routes/signin.js';
+import { templateRoutes } from './routes/templates.js';
 import { timelineRoutes } from './routes/timeline.js';
 import { vocabularyRoutes } from './routes/vocabulary.js';
 import { wikiRoutes } from './routes/wiki.js';
@@ -73,7 +75,7 @@ export function createApp(given: Deps) {
     });
   });
   // CORS * for /v0/* (CONTRACTS §15).
-  app.use('/v0/*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'PATCH'], maxAge: 600 }));
+  app.use('/v0/*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'PATCH', 'DELETE'], maxAge: 600 }));
   app.use('/auth/*', bodyLimit({ maxSize: 16 * 1024 }));
   app.use('/internal/*', bodyLimit({ maxSize: 16 * 1024 * 1024 }));
   app.use('/v0/*', bodyLimit({ maxSize: 256 * 1024 }));
@@ -101,10 +103,12 @@ export function createApp(given: Deps) {
   app.route('/', readRoutes(deps));
   app.route('/', timelineRoutes(deps));
   app.route('/', editRoutes(deps));
+  app.route('/', removalRoutes(deps));
   app.route('/', wikiRoutes({ ...deps, log }));
   app.route('/', internalRoutes(deps));
   app.route('/', adminRoutes(deps));
   app.route('/', vocabularyRoutes(deps));
+  app.route('/', templateRoutes(deps));
   app.route('/', accountRoutes(deps));
   app.route('/', workerRoutes(deps));
 

@@ -6,7 +6,7 @@
  */
 import type { Tx } from './db.js';
 import { entityRefs } from './entities.js';
-import { canonCte, likeEscape, privateVisibleLayers } from './sqlfrag.js';
+import { likeEscape, privateVisibleLayers } from './sqlfrag.js';
 
 export interface SearchHit {
   id: string;
@@ -30,8 +30,7 @@ export async function search(
   // Rank: exact (case-insensitive) match first, then plain similarity (penalizes extra words, so
   // "stripe" beats "stripe press"), then word similarity.
   const rows = await tx<{ id: string; kind: string; score: number }[]>`
-    with recursive ${canonCte(tx)},
-    hits(entity_id, name) as materialized (
+    with hits(entity_id, name) as materialized (
       select s.entity_id, s.name from search_name s
       where (${q} <% s.name or s.name ilike ${pattern}) and s.layer_id = any(rebox_visible())
       union all
@@ -44,7 +43,7 @@ export async function search(
       select coalesce(cn.root, h.entity_id) as id,
              max(case when lower(h.name) = lower(${q}) then 1.0 else 0 end
                  + similarity(h.name, ${q}) * 0.7 + word_similarity(${q}, h.name) * 0.3) as score
-      from hits h left join canon cn on cn.member = h.entity_id
+      from hits h left join entity_merge cn on cn.member = h.entity_id
       group by 1
     )
     select e.id, e.kind, s.score::float8 as score

@@ -27,32 +27,21 @@ export async function getEntity(tx: Tx, id: string): Promise<EntityRow | null> {
 }
 
 /**
- * Follows merged_into to the final (un-merged) entity for each id. Unknown or invisible ids are
- * absent from the result; chains are capped so a corrupt cycle cannot loop.
+ * Follows merges to the final (un-merged) entity for each id (stored merge map, migration 0011).
+ * Unknown or invisible ids are absent from the result.
  */
 export async function canonicalIds(tx: Tx, ids: readonly string[]): Promise<Map<string, string>> {
   if (ids.length === 0) return new Map();
   const rows = await tx<{ start: string; id: string }[]>`
-    with recursive chain(start, id, depth) as (
-      select id, id, 0 from entity where id = any(${[...ids]}::text[])
-      union all
-      select ch.start, e.merged_into, ch.depth + 1
-      from chain ch join entity e on e.id = ch.id
-      where e.merged_into is not null and ch.depth < 32
-    )
-    select distinct on (start) start, id from chain order by start, depth desc`;
+    select e.id as start, coalesce(m.root, e.id) as id
+    from entity e left join entity_merge m on m.member = e.id
+    where e.id = any(${[...ids]}::text[])`;
   return new Map(rows.map((r) => [r.start, r.id]));
 }
 
 /** Ids of every entity whose merged_into chain leads to `id` (excluding `id`). */
 export async function mergedFrom(tx: Tx, id: string): Promise<string[]> {
-  const rows = await tx<{ id: string }[]>`
-    with recursive grp(id) as (
-      select id from entity where merged_into = ${id}
-      union
-      select e.id from entity e join grp g on e.merged_into = g.id
-    )
-    select id from grp where id <> ${id} order by id`;
+  const rows = await tx<{ id: string }[]>`select member as id from entity_merge where root = ${id} order by member`;
   return rows.map((r) => r.id);
 }
 

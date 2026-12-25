@@ -16,7 +16,7 @@ These are the interfaces between services. Every slice builds against this file.
 - Every entity has a `name` claim (predicate `name`, value a JSON string). Search uses it.
 - `cardinality = 'one'`: the fold keeps one winner per subject+predicate. `'many'`: keeps every distinct object/value.
 
-Schema: `db/migrations/0001_core.sql` (+ `0004_rls_indexes.sql`, see §2a). Operational tables (change feed, jobs, connector state, raw index, resolution log, review queue, merge log): `db/migrations/0002_ops.sql`. Vocabulary: `db/seed/0001_vocabulary.sql`.
+Schema: `db/migrations/0001_core.sql` (+ `0004_rls_indexes.sql`, see §2a). Operational tables (change feed, jobs, connector state, raw index, resolution log, review queue, merge log): `db/migrations/0002_ops.sql`. Vocabulary: the starter templates in `db/templates/` (§50); a development database starts with the people one, `db/seed/0001_vocabulary.sql`.
 
 ## 2. Layers and access
 
@@ -162,6 +162,11 @@ Columns and sorting (all optional), so one request fills a page of a table:
 | `POST /v0/admin/predicates {"predicates": [{id, subject_kinds, object_kind, cardinality, meta}]}` | adds or replaces up to 200 predicates → `{"created", "updated"}`. A kind exists once a predicate names it. An attribute cannot become an edge or the reverse (409) |
 
 Reads follow `merged_into` chains: facts of merged-away entities appear on the target; search and query return only un-merged entities.
+
+**Merge map** (migration 0011). `entity_merge(member, root)` stores, for every merged-away entity, the un-merged entity its chain ends at. Triggers on `entity` keep it in step in the same transaction, whoever sets `merged_into`; nothing else writes it.
+- Any read that needs a canonical id does `left join entity_merge m on m.member = x.id` and takes `coalesce(m.root, x.id)`; a root's group is `where m.root = <root>` plus the root itself. Never walk `merged_into` over the whole graph.
+- A viewer sees a row only when both ends are visible, so a private entity merged into a public one is invisible to everybody else.
+- A merge that would make a cycle, or whose target the session cannot see, is refused. Merges wait for each other until commit, so keep transactions that set `merged_into` short.
 
 ## 8. Worker contracts
 
@@ -409,4 +414,35 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 - `current` on each change of a suggestion is what the public graph says at that moment.
 - **History** events have a `type`: `edit` (`id`, `by`, `approved_by`, `note`, `layer`, `undoes`, `undone`, `changes: [{subject, predicate, object, before, after}]`), `merge` / `split` (`from`, `into`, `by`), and `bot` (`worker`, `source`, `layer`, `facts` first written that day). Row-level security applies: Team edits show only to the Team.
 - **Undo** puts back every fact the action changed, as a new action. It is refused while a newer change to any of them stands. On the public graph a steward may undo anything, and a person who may publish their own; in the Team space anyone in the Team. Undoing the change that created a page removes the page if nothing else mentions it.
-- `you.waiting` on the card of a steward counts open suggestions and open review items.
+- `you.waiting` on the card of a steward counts open suggestions, review items and removal requests.
+
+## 20. Removal on request (migration 0023)
+
+| Method + path | Effect |
+| --- | --- |
+| `POST /v0/entities/:id/removal-request {"reason"}` | anyone signed in: asks for an entry to be taken down → 201 `{id}`. People without an account use the card's `contact` |
+| `GET /v0/removals?status=open` | stewards: `[{id, entity, status, requested_by, requested_at, reason, decided_by, decided_at}]`; `status` is `open`, `done`, `dismissed` or `lifted` |
+| `POST /v0/removals/:id/dismiss` | steward |
+| `POST /v0/entities/:id/remove {"reason"}` | owner: takes the entry down → `{removal_id, entities, claims}`. It cannot be undone |
+| `POST /v0/removals/:id/lift` | owner: allows it to be added again. It does not bring anything back |
+
+- A takedown deletes the entity, everything merged into it and every claim about it in **every** layer, the Team's and people's own included. It also clears what other tables say about it: edits, suggestions, review items, the merge and resolution logs, the frontier, and generated articles about it and its neighbours. The change feed carries the deletes, so copies can follow.
+- It stays down. `removed_key` holds the entity's ids and a sha256 of each identity it had (handle, domain, email…), except a website, which people share with their employer, and any value another entity also has. A write to `public/*` or `firm/*` that names one is left out: a bot gets `removed: n` next to `written`, a person a 409 `removed`. A new entity that arrives with a removed identity is blocked whatever its id.
+- The reason an owner gives is kept with the opaque id. Do not write the person's name in it.
+- What it does not reach: files in the raw store (`RAW_STORE`), backups, copies on other servers, and the text of other entries' facts, such as a milestone that names the person. Someone known only by name, with no handle or site, can be collected again under a new id.
+
+
+## 50. Starter templates (migration 0051)
+
+A server set up with `./rebox up` has no vocabulary until its owner picks a template. `GET /v0/server` then carries `needs_template: true`.
+
+| Method + path | Effect |
+| --- | --- |
+| `GET /v0/templates` | `[{id, name, description, kinds, access, writes, sample}]`; `sample` counts the sample entries |
+| `POST /v0/admin/template {"id", "sample?"}` | owner: adds the template's kinds and predicates, and its sample entries when `sample` is true → `{sample_facts}` |
+| `DELETE /v0/admin/sample` | owner: → `{removed, kept}` |
+
+- A template is `db/templates/<id>.sql` plus an entry in `apps/api/src/templates/`. The SQL only adds: on a predicate the graph already has it adds subject kinds and changes nothing else. A change to an existing predicate needs a migration.
+- The first template also sets `access` and `writes`. A later one leaves them alone.
+- Table `template` lists the templates in use. An upgrade runs their SQL again, so new predicates arrive without a migration.
+- Sample entries live in `public/sample`, written by `sample-connector-000000` with trust 0.1. Removing the sample deletes them, except an entry that anyone has written about in another layer, private ones included: that one stays with its sample facts and counts as `kept`.

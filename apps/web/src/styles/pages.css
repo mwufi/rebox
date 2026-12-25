@@ -1530,3 +1530,8 @@ a.elink:hover .elink-name {
   line-height: 1.2;
   color: var(--ink);
 }
+
+.missed-shelves {
+  list-style: none;
+  margin: 0 0 18px;
+}

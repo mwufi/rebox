@@ -28,7 +28,6 @@
  * tested in test/fold-paged.test.ts.
  */
 import type { Frag, Tx } from './db.js';
-import { canonCte } from './sqlfrag.js';
 
 export type Dir = 'out' | 'in';
 
@@ -87,20 +86,20 @@ const rankCols = (tx: Tx, direct: Frag) =>
   tx`l.scope, coalesce(wk.trust, ${UNATTRIBUTED_TRUST}::real) as trust, c.updated_at, (${direct}) as direct, c.id`;
 
 /**
- * `with recursive` prelude: canon (merge map), roots, and grp(root, member) = each root's merge
- * group. A single root is a plain parameter rather than `unnest($1)`, so generic plans estimate
- * one root as custom plans do (see `preferGenericPlans`).
+ * CTE prelude: roots, and grp(root, member) = each root's merge group, from the stored merge map
+ * (`entity_merge`, migration 0011: member -> the end of its merged_into chain). A single root is a
+ * plain parameter rather than `unnest($1)`, so generic plans estimate one root as custom plans do
+ * (see `preferGenericPlans`).
  */
 function prelude(tx: Tx, roots: readonly string[]) {
   const rootRows =
     roots.length === 1 ? tx`select ${roots[0]!}::text` : tx`select distinct unnest(${[...roots]}::text[])`;
   return tx`
-    ${canonCte(tx)},
     roots(root) as (${rootRows}),
     grp(root, member) as (
       select root, root from roots
       union all
-      select r.root, c.member from roots r join canon c on c.root = r.root
+      select r.root, m.member from roots r join entity_merge m on m.root = r.root
     )`;
 }
 
@@ -126,7 +125,7 @@ function candidates(tx: Tx, dir: Dir, from: Frag, root: Frag, direct: Frag) {
     join layer l on l.id = c.layer_id
     join predicate p on p.id = c.predicate
     left join worker wk on wk.id = c.worker_id
-    left join canon oc on oc.member = ${otherCol}`;
+    left join entity_merge oc on oc.member = ${otherCol}`;
 }
 
 /**
@@ -185,7 +184,7 @@ export async function foldFacts(tx: Tx, opts: FoldOptions): Promise<FoldedRow[]>
     : tx`order by w.root, w.predicate, w.other nulls first, w.value::text`;
 
   return tx<FoldedRow[]>`
-    with recursive ${prelude(tx, opts.roots)},
+    with ${prelude(tx, opts.roots)},
     cand as (
       ${candidates(
         tx,
@@ -214,7 +213,7 @@ function edgeKeys(tx: Tx, root: string, dir: Dir, predicates: readonly string[] 
              array_agg(c.id) as ids
       from grp g
       join claim c on ${anchorCol} = g.member
-      left join canon oc on oc.member = ${otherCol}
+      left join entity_merge oc on oc.member = ${otherCol}
       where c.object_id is not null ${predicateFilter}
       group by 1, 2
     ),
@@ -290,7 +289,7 @@ export async function foldEdgePage(tx: Tx, opts: EdgePageOptions): Promise<Folde
   // about `limit` keys rather than all of them. `offset 0` keeps the alive check from being pushed
   // below the sort; the outer `order by` is then satisfied by the sorted subquery (no re-sort).
   return tx<FoldedRow[]>`
-    with recursive ${edgeKeys(tx, opts.root, opts.dir, opts.predicates)},
+    with ${edgeKeys(tx, opts.root, opts.dir, opts.predicates)},
     picked as (
       select k.predicate, k.other, k.ids
       from (select * from keys k ${after} order by k.predicate, k.other offset 0) k
@@ -318,7 +317,7 @@ export async function foldEdgeGroups(
   opts: { root: string; dir: Dir; perPredicate: number; predicates?: readonly string[] | undefined },
 ): Promise<EdgeGroups> {
   const rows = await tx<(FoldedRow & { total: number })[]>`
-    with recursive ${edgeKeys(tx, opts.root, opts.dir, opts.predicates)},
+    with ${edgeKeys(tx, opts.root, opts.dir, opts.predicates)},
     numbered as (
       select k.predicate, k.other, k.ids,
              row_number() over (partition by k.predicate order by k.other) as rn,
