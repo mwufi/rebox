@@ -267,7 +267,7 @@ cmd_sign_in_link() {
   case "${1:-}" in '' | *[!a-z0-9_.-]*) die "usage: ./rebox sign-in-link <account id>" ;; esac
   local reply url
   reply="$(api POST "/v0/admin/users/$1/sign-in-link" '{}')" || die "$reply"
-  url="$(printf '%s' "$reply" | field url)"
+  url="$(printf '%s' "$reply" | field link)"
   say "A sign-in link for $1. It works once:"
   say "  $url"
 }
