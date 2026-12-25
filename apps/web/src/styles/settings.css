@@ -36,6 +36,10 @@
   color: var(--ink);
 }
 
+.full-sheet:has(.templates) {
+  width: min(720px, 100%);
+}
+
 .full-sheet h1 {
   font-size: var(--t-xl);
   line-height: 1.15;
@@ -64,6 +68,7 @@
 
 .templates {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 8px;
   margin: 0;
   padding: 0;
@@ -73,6 +78,7 @@
 .template {
   display: grid;
   gap: 2px;
+  align-content: start;
   padding: 12px 14px;
   border: 1px solid var(--rule);
   border-radius: var(--radius-lg);
