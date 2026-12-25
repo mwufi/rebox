@@ -1,11 +1,19 @@
 /** Custom field values: reading what a person typed (or a CSV cell holds) into the stored form. */
 import type { Tx } from '../db.js';
+import { canonicalIds } from '../entities.js';
 import { badRequest } from '../errors.js';
+import type { PredicateMeta } from '../vocab.js';
 import type { Space } from './access.js';
 import { oneLine } from './util.js';
 
-export const FIELD_TYPES = ['text', 'number', 'currency', 'date', 'checkbox', 'select', 'multi_select', 'member', 'entry', 'url'] as const;
+export const FIELD_TYPES = [
+  'text', 'number', 'currency', 'percent', 'rating', 'date', 'checkbox', 'select', 'multi_select', 'member', 'entry', 'entries', 'url', 'email', 'phone',
+] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
+export const isNumeric = (t: FieldType) => t === 'number' || t === 'currency' || t === 'percent' || t === 'rating';
+export const holdsEntries = (t: FieldType) => t === 'entry' || t === 'entries';
+export const MAX_RATING = 5;
+const MAX_ENTRIES = 500;
 export const COLORS = ['slate', 'red', 'orange', 'amber', 'green', 'teal', 'blue', 'violet', 'pink'] as const;
 
 export interface Option {
@@ -21,8 +29,14 @@ export interface Field {
   name: string;
   type: FieldType;
   options: Option[];
+  /** `entry` and `entries` only: the kind they are limited to, and what the field is called on their side. */
+  target_kind: string | null;
+  inverse_name: string | null;
   position: number;
 }
+
+/** The entries a value holds, whichever of the two types it has. */
+export const entriesIn = (value: unknown): string[] => (Array.isArray(value) ? (value as string[]) : typeof value === 'string' ? [value] : []);
 
 export type DateOrder = 'mdy' | 'dmy';
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -92,9 +106,13 @@ export interface ParseContext {
   dateOrder?: DateOrder;
   /** The space's currency: an amount in another one is an error, since nothing here converts it. */
   currency?: string;
+  /** Entries that can be meant by name, as `entryKey(kind, name)` → id. */
+  entries?: ReadonlyMap<string, string>;
   /** Called for a select label that is not an option yet; without it an unknown label is an error. */
   addOption?: (field: Field, label: string) => string;
 }
+
+export const entryKey = (kind: string, name: string) => `${kind} ${oneLine(name).toLowerCase()}`;
 
 const findOption = (f: Field, v: string) => f.options.find((o) => o.id === v) ?? f.options.find((o) => o.label.toLowerCase() === oneLine(v).toLowerCase());
 
@@ -104,10 +122,15 @@ export function parseValue(field: Field, raw: unknown, ctx: ParseContext = {}): 
   if (typeof raw === 'string' && oneLine(raw) === '') return ok(null);
   switch (field.type) {
     case 'number':
+    case 'percent':
     case 'currency': {
       if (field.type === 'currency' && ctx.currency && typeof raw === 'string' && inOtherCurrency(raw, ctx.currency)) return bad(`${field.name}: ${show(raw)} is not in ${ctx.currency}`);
       const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? parseNumber(raw) : null;
       return n !== null && Number.isFinite(n) ? ok(n) : bad(`${field.name}: ${show(raw)} is not a number`);
+    }
+    case 'rating': {
+      const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? readRating(raw) : null;
+      return n !== null && Number.isInteger(n) && n >= 1 && n <= MAX_RATING ? ok(n) : bad(`${field.name}: ${show(raw)} is not a rating from 1 to ${MAX_RATING}`);
     }
     case 'checkbox': {
       if (typeof raw === 'boolean') return ok(raw);
@@ -142,7 +165,29 @@ export function parseValue(field: Field, raw: unknown, ctx: ParseContext = {}): 
       return id ? ok(id) : bad(`${field.name}: ${show(raw)} is not someone in this space`);
     }
     case 'entry':
-      return typeof raw === 'string' && /^(rbx|local):[a-z]+:[a-z0-9-]+$/.test(raw) ? ok(raw) : bad(`${field.name}: must be an entry`);
+      return typeof raw === 'string' ? parseEntry(field, raw, ctx) : bad(`${field.name}: must be an entry`);
+    case 'entries': {
+      const parts = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(';') : null;
+      if (!parts || parts.length > MAX_ENTRIES) return bad(`${field.name}: must be a list of up to ${MAX_ENTRIES} entries`);
+      const ids: string[] = [];
+      for (const part of parts) {
+        if (typeof part !== 'string') return bad(`${field.name}: must be a list of entries`);
+        if (!part.trim()) continue;
+        const entry = parseEntry(field, part, ctx);
+        if (!entry.ok) return entry;
+        ids.push(entry.value);
+      }
+      return ok(ids.length ? [...new Set(ids)] : null);
+    }
+    case 'email': {
+      const s = typeof raw === 'string' ? raw.trim().replace(/^mailto:/i, '').toLowerCase() : '';
+      return s.length <= 254 && /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;.]+$/.test(s) ? ok(s) : bad(`${field.name}: ${show(raw)} is not an email address`);
+    }
+    case 'phone': {
+      const s = typeof raw === 'string' ? oneLine(raw).replace(/^tel:/i, '') : typeof raw === 'number' ? String(raw) : '';
+      const digits = s.replace(/\D/g, '').length;
+      return digits >= 5 && digits <= 20 && /^\+?[\d\s().\-/]+(?:(?:,|;|x|ext\.?|extension)\s*\d+)?$/i.test(s) ? ok(s) : bad(`${field.name}: ${show(raw)} is not a phone number`);
+    }
     case 'url': {
       const s = typeof raw === 'string' ? raw.trim() : '';
       const url = /^https?:\/\//i.test(s) ? s : `https://${s}`;
@@ -156,12 +201,48 @@ export function parseValue(field: Field, raw: unknown, ctx: ParseContext = {}): 
   }
 }
 
+/** A public field's value in the stored form of its format. */
+export const parseFormat = (meta: PredicateMeta, name: string, raw: unknown): Parsed<unknown> =>
+  parseValue({ id: '', kind: null, pipeline_id: null, name, type: meta.format!, options: [], target_kind: null, inverse_name: null, position: 0 }, raw, { currency: meta.currency });
+
+/** An entry by its id, or by name where `ctx.entries` knows it. */
+function parseEntry(field: Field, raw: string, ctx: ParseContext): Parsed<string> {
+  const s = raw.trim();
+  const id = /^(rbx|local):[a-z]+:[a-z0-9-]+$/.test(s) ? s : field.target_kind && ctx.entries?.get(entryKey(field.target_kind, s));
+  if (!id) return bad(ctx.entries ? `${field.name}: ${show(raw)} is not the name of exactly one entry` : `${field.name}: must be an entry`);
+  if (field.target_kind && id.split(':')[1] !== field.target_kind) return bad(`${field.name}: takes a ${field.target_kind}`);
+  return ok(id);
+}
+
+/** "4", "4/5" and "★★★★☆". */
+function readRating(raw: string): number | null {
+  const stars = /^(★+)☆*$/.exec(raw.trim())?.[1];
+  const n = /^(\d+)(?:\s*\/\s*5)?$/.exec(raw.trim())?.[1];
+  return stars ? stars.length : n ? Number(n) : null;
+}
+
 const show = (v: unknown) => JSON.stringify(typeof v === 'string' && v.length > 40 ? `${v.slice(0, 40)}…` : v);
 
 export interface ValueChange {
   field: Field;
   subject: string;
   value: unknown;
+}
+
+/** Values hold the entry something was merged into, and only what this space can see or already held. */
+async function withCanonicalEntries<T extends ValueChange & { before: unknown }>(tx: Tx, changes: T[]): Promise<T[]> {
+  const held = changes.flatMap((c) => (holdsEntries(c.field.type) ? entriesIn(c.value) : []));
+  if (held.length === 0) return changes;
+  const canon = await canonicalIds(tx, held);
+  return changes.map((c) => {
+    if (c.value === null || !holdsEntries(c.field.type)) return c;
+    const ids = entriesIn(c.value).map((id) => {
+      const found = canon.get(id) ?? (entriesIn(c.before).includes(id) ? id : undefined);
+      if (!found) throw badRequest(`no such entry ${id}`);
+      return found;
+    });
+    return { ...c, value: c.field.type === 'entry' ? ids[0] : [...new Set(ids)] };
+  });
 }
 
 /** Stores changed values (null deletes) and returns the ones that differ from what was there. */
@@ -172,7 +253,8 @@ export async function saveValues(tx: Tx, s: Space, changes: ValueChange[], impor
     select x.i, v.value from jsonb_to_recordset(${tx.json(rows as never)}::jsonb) as x(i int, field_id text, subject text)
     join crm_value v on v.field_id = x.field_id and v.subject = x.subject and v.layer_id = ${s.layer}`;
   const was = new Map(before.map((r) => [r.i, r.value]));
-  const changed = changes.map((c, i) => ({ ...c, before: was.get(i) ?? null })).filter((c) => JSON.stringify(c.before) !== JSON.stringify(c.value));
+  const next = await withCanonicalEntries(tx, changes.map((c, i) => ({ ...c, before: was.get(i) ?? null })));
+  const changed = next.filter((c) => JSON.stringify(c.before) !== JSON.stringify(c.value));
   const set = changed.filter((c) => c.value !== null).map((c) => ({ field_id: c.field.id, subject: c.subject, value: c.value, prev: importId ? c.before : null }));
   const cleared = changed.filter((c) => c.value === null).map((c) => ({ field_id: c.field.id, subject: c.subject }));
   if (set.length) {

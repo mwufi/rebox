@@ -1,22 +1,36 @@
 /** Turning what an owner types about a kind or a field into the vocabulary the server keeps. Pure. */
-import type { Predicate } from '../api';
+import type { Format, Predicate } from '../api';
 import { labelOf } from './facts';
 
-export type FieldType = 'text' | 'options' | 'number' | 'date' | 'bool' | 'url' | 'link';
+export type FieldType = 'text' | 'options' | 'many' | 'number' | Format | 'date' | 'bool' | 'url' | 'link';
 
 export const FIELD_TYPES: { value: FieldType; label: string }[] = [
   { value: 'text', label: 'Text' },
   { value: 'options', label: 'One of a list' },
+  { value: 'many', label: 'Several of a list' },
   { value: 'number', label: 'Number' },
+  { value: 'currency', label: 'Money' },
+  { value: 'percent', label: 'Percentage' },
+  { value: 'rating', label: 'Rating, one to five stars' },
   { value: 'date', label: 'Date' },
   { value: 'bool', label: 'Yes or no' },
   { value: 'url', label: 'Web address' },
+  { value: 'email', label: 'Email address' },
+  { value: 'phone', label: 'Phone number' },
   { value: 'link', label: 'Link to another entry' },
 ];
 
+const FORMATS: Record<Format, 'number' | 'text'> = { currency: 'number', percent: 'number', rating: 'number', email: 'text', phone: 'text' };
+const isFormat = (t: FieldType): t is Format => t in FORMATS;
+export const hasOptions = (t: FieldType) => t === 'options' || t === 'many';
+
+/** What a new field can hold on a server that knows these formats. */
+export const fieldTypes = (formats: readonly Format[] = []) => FIELD_TYPES.filter(({ value }) => !isFormat(value) || formats.includes(value));
+
 export function fieldType(p: Predicate): FieldType {
   if (p.object_kind) return 'link';
-  if (p.meta.options) return 'options';
+  if (p.meta.options) return p.cardinality === 'many' ? 'many' : 'options';
+  if (p.meta.format) return p.meta.format;
   const t = p.meta.value_type;
   return t === 'int' || t === 'number' ? 'number' : t === 'date' || t === 'bool' || t === 'url' ? t : 'text';
 }
@@ -42,8 +56,15 @@ export function kindIdFor(name: string, taken: Iterable<string>): string {
   return out;
 }
 
+function holding(type: FieldType, options: string[], currency = 'USD'): Predicate['meta'] {
+  if (type === 'link') return {};
+  if (type === 'options' || type === 'many') return { value_type: 'text', options };
+  if (isFormat(type)) return { value_type: FORMATS[type], format: type, ...(type === 'currency' ? { currency } : {}) };
+  return { value_type: type };
+}
+
 /** A field that is already on another kind, under the same name and holding the same thing, is shared with it. */
-export function newField({ kind, label, type, options, to }: { kind: string; label: string; type: FieldType; options: string[]; to: string }, preds: Predicate[]): Predicate {
+export function newField({ kind, label, type, options, to, currency }: { kind: string; label: string; type: FieldType; options: string[]; to: string; currency?: string }, preds: Predicate[]): Predicate {
   const byId = new Map(preds.map((p) => [p.id, p]));
   const object = type === 'link' ? to : null;
   const twin = preds.find(
@@ -53,14 +74,15 @@ export function newField({ kind, label, type, options, to }: { kind: string; lab
       !p.meta.private &&
       fieldType(p) === type &&
       p.object_kind === object &&
-      (type !== 'options' || p.meta.options!.join('\n') === options.join('\n')),
+      (!hasOptions(type) || p.meta.options!.join('\n') === options.join('\n')) &&
+      (type !== 'currency' || p.meta.currency === currency),
   );
   if (twin) return { ...twin, subject_kinds: [...new Set([...twin.subject_kinds, kind])] };
   return {
     id: idFor(label, byId.keys()),
     subject_kinds: [kind],
     object_kind: object,
-    cardinality: type === 'link' ? 'many' : 'one',
-    meta: { label, filterable: true, ...(type === 'link' ? {} : { value_type: type === 'options' ? 'text' : type }), ...(type === 'options' ? { options } : {}) },
+    cardinality: type === 'link' || type === 'many' ? 'many' : 'one',
+    meta: { label, filterable: true, ...holding(type, options, currency) },
   };
 }

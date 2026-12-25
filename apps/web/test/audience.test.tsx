@@ -1,8 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient, type EntityView, type ServerCard } from '../src/api';
+import { EditFact, NewEntry } from '../src/components/EditFact';
 import { LensNotice, LensSwitch } from '../src/components/Lens';
 import { privateCounts, spaceOfId, spaceOfLayer } from '../src/lib/audience';
 import { clearCache, useApi, useAsync } from '../src/lib/hooks';
@@ -211,5 +213,76 @@ describe('the lens', () => {
     keepLens(HOME, lens);
     const client = createClient({ fetch: mockFetch({}).fetch });
     expect(await openAll([{ key: HOME, url: '', token: 'x' }, { key: 'b.example.com', url: 'https://b.example.com', token: 'y' }], { key: HOME, client, card: FIRM })).toEqual({ shelves: [], missed: [] });
+  });
+});
+
+describe('adding for some and not for others', () => {
+  const spaces = (...s: ('team' | 'me')[]): ServerCard => ({ ...FIRM, you: { ...FIRM.you, spaces: s } });
+  const done = () => ({ published: true, entities: { it: 'local:company:t-new' }, action: 'a1' });
+  function show(card: ServerCard, ui: ReactNode) {
+    const m = mockFetch({ 'GET /v0/server': () => card, 'GET /v0/predicates': () => PREDICATES, 'POST /v0/edits': done, 'POST /v0/crm/team/edits': done, 'POST /v0/crm/me/edits': done });
+    render(
+      <ServerProvider serverKey={HOME} client={createClient({ fetch: m.fetch })}>
+        <MemoryRouter>{ui}</MemoryRouter>
+        <Toaster />
+      </ServerProvider>,
+    );
+    return () => m.calls.filter((c) => c.method === 'POST').map((c) => [c.url, c.body]);
+  }
+  const choices = () => within(screen.getByRole('radiogroup', { name: 'Who can see it' })).getAllByRole('radio').map((r) => (r as HTMLInputElement).closest('label')!.textContent);
+
+  it('starts with everyone, says on the button who will see it, and keeps the choice for the next one', async () => {
+    const sent = show(spaces('team', 'me'), <EditFact entity={HALYARD} predicate="domain" />);
+    await userEvent.type(await screen.findByLabelText('Domain'), 'halyard.example');
+    expect(choices()).toEqual(['All members', 'Team', 'Only me']);
+    expect(screen.getByRole('button', { name: 'Add for all members' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('radio', { name: 'Only me' }));
+    expect(screen.getByRole('button', { name: 'Add for only me' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('radio', { name: 'Team' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add for the team' }));
+    expect(await screen.findByText('Only your team can see it')).toBeTruthy();
+    expect(sent()).toEqual([['/v0/crm/team/edits', { changes: [{ op: 'set', subject: { id: HALYARD.id }, predicate: 'domain', value: 'halyard.example' }] }]]);
+
+    cleanup();
+    show(spaces('team', 'me'), <NewEntry open kind="company" onClose={() => {}} />);
+    expect(await screen.findByRole('button', { name: 'Add for the team' })).toBeTruthy();
+    // Back to where a new tab starts, for the tests after this one.
+    await userEvent.click(screen.getByRole('radio', { name: 'All members' }));
+  });
+
+  it('never offers more eyes than the entry itself has', async () => {
+    show(spaces('team', 'me'), <EditFact entity={FUND} predicate="domain" />);
+    await screen.findByLabelText('Domain');
+    expect(choices()).toEqual(['Team', 'Only me']);
+    cleanup();
+    show(spaces('team', 'me'), <EditFact entity={ref('local:company:uaaaaaaaaaa-1', 'Mine')} predicate="domain" />);
+    expect(await screen.findByRole('button', { name: 'Save' })).toBeTruthy();
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+  });
+
+  it('changes and removes a private fact where it is kept', async () => {
+    const fact = VIEW.facts[2]!;
+    const sent = show(spaces('team', 'me'), <EditFact entity={HALYARD} fact={fact} />);
+    const field = await screen.findByRole('textbox', { name: 'Founded' });
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    await userEvent.clear(field);
+    await userEvent.type(field, '2022');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent().map(([path]) => path)).toEqual(['/v0/crm/team/edits']));
+  });
+
+  it('lets a member who may only suggest add for themself', async () => {
+    const you = { ...FIRM.you, can: { suggest: true }, spaces: ['me' as const] };
+    show({ ...FIRM, you }, <EditFact entity={HALYARD} predicate="domain" />);
+    expect(await screen.findByRole('button', { name: 'Suggest' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('radio', { name: 'Only me' }));
+    expect(screen.getByRole('button', { name: 'Add for only me' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('radio', { name: 'All members' }));
+  });
+
+  it('stays as it was on a server from before this', async () => {
+    show(FIRM, <EditFact entity={HALYARD} predicate="domain" />);
+    expect(await screen.findByRole('button', { name: 'Save' })).toBeTruthy();
+    expect(screen.queryByRole('radiogroup')).toBeNull();
   });
 });

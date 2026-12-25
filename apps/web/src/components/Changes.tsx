@@ -1,7 +1,7 @@
 /** What a change does to the graph, one line per fact: the old value struck out, the new one after it. */
-import type { EntityRef, FactState, NewRef } from '../api';
+import type { EntityRef, FactState, NewRef, Predicate } from '../api';
 import { labelOf } from '../lib/facts';
-import { factWhen, isUrlLike, kindLabel, oneKind, valueText } from '../lib/format';
+import { factWhen, formatText, isUrlLike, kindLabel, oneKind, valueText } from '../lib/format';
 import { usePredicates } from '../lib/hooks';
 import { EntityChip } from '../ui';
 
@@ -36,17 +36,17 @@ function plain(value: unknown): string {
 }
 
 /** The words of a fact beside what it links to: its details and dates. */
-function words(state: FactState, line: ChangeLine): string {
-  const details = state.value === null || state.value === undefined ? '' : plain(state.value);
+function words(state: FactState, line: ChangeLine, meta?: Predicate['meta']): string {
+  const details = state.value === null || state.value === undefined ? '' : (formatText(meta, state.value) ?? plain(state.value));
   const when = line.object || state.valid_from ? factWhen({ predicate: line.predicate, valid_from: state.valid_from, valid_to: state.valid_to }).text : '';
   return [details, when].filter((t) => t && t !== '—').join(', ');
 }
 
-function Line({ line, label }: { line: ChangeLine; label: string }) {
+function Line({ line, label, meta }: { line: ChangeLine; label: string; meta?: Predicate['meta'] }) {
   const live = (s: FactState | null) => (s && !s.retract ? s : null);
   const before = live(line.before);
   const after = live(line.after);
-  const [was, now] = [before && words(before, line), after && words(after, line)];
+  const [was, now] = [before && words(before, line, meta), after && words(after, line, meta)];
   return (
     <div className="change-line">
       <span className="muted">{label}</span>
@@ -78,7 +78,7 @@ export function Changes({ lines, about }: { lines: ChangeLine[]; about?: string 
               </div>
             )}
             {rest.map((l, i) => (
-              <Line key={i} line={l} label={labelOf(l.predicate, byId)} />
+              <Line key={i} line={l} label={labelOf(l.predicate, byId)} meta={byId.get(l.predicate)?.meta} />
             ))}
           </div>
         );

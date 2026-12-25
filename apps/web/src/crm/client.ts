@@ -16,7 +16,9 @@ export interface FieldOption {
   color: OptionColor;
 }
 
-export type FieldType = 'text' | 'number' | 'currency' | 'date' | 'checkbox' | 'select' | 'multi_select' | 'member' | 'entry' | 'url';
+export type FieldType = 'text' | 'number' | 'currency' | 'percent' | 'rating' | 'date' | 'checkbox' | 'select' | 'multi_select' | 'member' | 'entry' | 'entries' | 'url' | 'email' | 'phone';
+/** What a server that does not list its field types can keep. */
+export const FIRST_FIELD_TYPES: readonly FieldType[] = ['text', 'number', 'currency', 'date', 'checkbox', 'select', 'multi_select', 'member', 'entry', 'url'];
 
 export interface Field {
   id: string;
@@ -26,6 +28,9 @@ export interface Field {
   name: string;
   type: FieldType;
   options: FieldOption[];
+  /** For a field that holds entries: the only kind it takes, and its name on their pages. */
+  target_kind?: string | null;
+  inverse_name?: string | null;
   position: number;
 }
 
@@ -49,6 +54,7 @@ export interface Pipeline {
 export interface Settings {
   space: SpaceId;
   can_manage: boolean;
+  field_types?: FieldType[];
   currency: string;
   fields: Field[];
   pipelines: Pipeline[];
@@ -134,6 +140,8 @@ export interface EntryPanel {
   added_at: string | null;
   last_touch: { at: string; by: string | null } | null;
   values: Values;
+  /** What points here through fields that have a name for this side, by field; with its card when the field is on cards. */
+  linked?: Record<string, { entity: EntityRef; card: string | null }[]>;
   cards: Card[];
   notes: Note[];
   tasks: Task[];
@@ -209,8 +217,8 @@ export function crmClient(client: Client, space: SpaceId) {
     setCurrency: (currency: string) => send('PATCH', '', { currency }),
     applyTemplate: (template: string) => send<{ pipelines: Pipeline[] }>('POST', '/templates', { template }),
 
-    addField: (field: { kind?: string; pipeline_id?: string; name: string; type: FieldType; options?: Omit<FieldOption, 'id'>[] }) => send<Field>('POST', '/fields', field),
-    updateField: (id: string, patch: { name?: string; options?: (Omit<FieldOption, 'id'> & { id?: string })[]; position?: number }) => send<Field>('PATCH', `/fields/${id}`, patch),
+    addField: (field: { kind?: string; pipeline_id?: string; name: string; type: FieldType; options?: Omit<FieldOption, 'id'>[]; target_kind?: string | null; inverse_name?: string | null }) => send<Field>('POST', '/fields', field),
+    updateField: (id: string, patch: { name?: string; options?: (Omit<FieldOption, 'id'> & { id?: string })[]; inverse_name?: string | null; position?: number }) => send<Field>('PATCH', `/fields/${id}`, patch),
     removeField: (id: string) => send('DELETE', `/fields/${id}`),
     addPipeline: (pipeline: { name: string; kind: string; stages?: StageInput[] }) => send<Pipeline>('POST', '/pipelines', pipeline),
     updatePipeline: (id: string, patch: { name?: string; stages?: StageInput[]; position?: number }) => send<Pipeline>('PATCH', `/pipelines/${id}`, patch),
@@ -224,7 +232,7 @@ export function crmClient(client: Client, space: SpaceId) {
 
     addEntry: (entry: NewEntry) => send<{ id: string; created: boolean; added: boolean }>('POST', '/entries', entry),
     entry: (id: string, signal?: AbortSignal) => get<EntryPanel>(`/entries/${enc(id)}`, signal),
-    updateEntry: (id: string, patch: { owner?: string | null; values?: Values }) => send<EntryPanel>('PATCH', `/entries/${enc(id)}`, patch),
+    updateEntry: (id: string, patch: { owner?: string | null; values?: Values; linked?: Record<string, { add?: string[]; remove?: string[] }> }) => send<EntryPanel>('PATCH', `/entries/${enc(id)}`, patch),
     removeEntries: (ids: string[]) => send<{ deleted: number }>('POST', '/entries/remove', { ids }),
     setTie: (id: string, strength: number, context?: string | null) => send<{ known_by: Tie[] }>('PUT', `/entries/${enc(id)}/tie`, { strength, context }),
 

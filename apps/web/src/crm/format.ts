@@ -39,6 +39,8 @@ export function ageText(iso: string, now = Date.now()): string {
   return `${Math.floor(days / 365)}y`;
 }
 
+export const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'CHF', 'INR', 'JPY', 'SGD', 'BRL', 'ILS', 'SEK'];
+
 export function moneyText(n: number, currency: string, compact = false): string {
   const small = !compact || Math.abs(n) < 10_000;
   const cents = Number.isInteger(n) ? 0 : 2;
@@ -52,9 +54,9 @@ export function moneyText(n: number, currency: string, compact = false): string 
 
 const UNIT: Record<string, number> = { k: 1e3, m: 1e6, mm: 1e6, b: 1e9, bn: 1e9 };
 
-/** "$1.2M", "250k", "1,500" as a number; null when it is not one. */
-export function parseMoney(text: string): number | null {
-  const m = /^[^\d.-]*(-?[\d,]*\.?\d+)\s*(k|mm?|bn?)?(?:\s*[a-z]{3})?$/i.exec(text.trim());
+/** "$1.2M", "250k", "1,500", "12%" as a number; null when it is not one. */
+export function parseAmount(text: string): number | null {
+  const m = /^[^\d.-]*(-?[\d,]*\.?\d+)\s*(k|mm?|bn?|%)?(?:\s*[a-z]{3})?$/i.exec(text.trim());
   if (!m) return null;
   const n = Number(m[1]!.replace(/,/g, '')) * (UNIT[m[2]?.toLowerCase() ?? ''] ?? 1);
   return Number.isFinite(n) ? Number(n.toPrecision(15)) : null;

@@ -3,8 +3,9 @@ import { ListFilter, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Predicate } from '../api';
 import { incomingLabel, labelOf } from '../lib/facts';
-import { displayName, kindLabel } from '../lib/format';
+import { displayName, formatText, kindLabel } from '../lib/format';
 import { useApi, useAsync } from '../lib/hooks';
+import { parseAmount } from '../crm/format';
 import { blankFilter, CrmFilterForm, filterChoices, filterText } from '../crm/table';
 import { SPACE_NAME, type ReadySpace } from '../crm/space';
 import { attrPredicatesFor, edgePredicatesFor, rowComplete, type AttrOp, type CrmRow, type Row } from '../lib/queryState';
@@ -18,7 +19,7 @@ const TEXT_OPS: Partial<Record<AttrOp, string>> = { contains: 'contains', eq: 'i
 const isNumeric = (p: Predicate | undefined) => p?.meta.value_type === 'int' || p?.meta.value_type === 'number' || p?.meta.value_type === 'date';
 
 const isBool = (p: Predicate | undefined) => p?.meta.value_type === 'bool';
-const shownValue = (v: string, p: Predicate | undefined) => (isBool(p) ? (v === 'true' ? 'Yes' : 'No') : v);
+const shownValue = (v: string, p: Predicate | undefined) => (isBool(p) ? (v === 'true' ? 'Yes' : 'No') : (formatText(p?.meta, Number(v)) ?? v));
 
 type FactRow = Exclude<Row, CrmRow>;
 const fieldLabel = (r: FactRow, preds: Preds) => (r.type === 'name' ? 'Name' : r.type === 'edge' && r.dir === 'in' ? incomingLabel(r.predicate, preds) : labelOf(r.predicate, preds));
@@ -155,7 +156,8 @@ function FilterForm({ row, byId, values, onChange, onDone }: { row: FactRow; byI
   const choices = isBool(p) ? ['true', 'false'] : p?.meta.options;
 
   const apply = (value: string, how = op) => {
-    const t = value.trim();
+    const typed = value.trim();
+    const t = numeric && p?.meta.format ? String(parseAmount(typed) ?? typed) : typed;
     if (p?.meta.value_type !== 'date' && numeric && Number.isNaN(Number(t))) return;
     if (row.type === 'name') onChange({ type: 'name', text: t });
     if (row.type === 'attr') onChange({ ...row, op: how, value: t });

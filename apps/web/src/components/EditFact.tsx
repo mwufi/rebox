@@ -5,14 +5,14 @@
  */
 import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ApiError, type EditBody, type EntityRef, type Fact, type Predicate, type ServerCard } from '../api';
+import { ApiError, type EditBody, type EntityRef, type Fact, type Format, type Predicate, type ServerCard } from '../api';
 import { spaceKeeping, spaceOfId, type AddTo } from '../lib/audience';
 import { labelOf } from '../lib/facts';
 import { KINDS, POINT_IN_TIME, isUrlLike, kindLabel, oneKind, titled } from '../lib/format';
 import { clearCache, useApi, usePredicates } from '../lib/hooks';
 import { useKinds, useSession } from '../lib/session';
 import { sentence } from '../lib/signin';
-import { Button, Dialog, Input, Labeled, Select, TextArea, toast } from '../ui';
+import { Button, Dialog, Input, Labeled, Rating, Select, TextArea, toast } from '../ui';
 import { AudiencePicker } from './Audience';
 import { EntityPicker } from './EntityPicker';
 
@@ -48,6 +48,7 @@ const YES_NO = [
   { value: 'true', label: 'Yes' },
   { value: 'false', label: 'No' },
 ];
+const INPUT_MODES: Partial<Record<Format, 'decimal' | 'email' | 'tel'>> = { percent: 'decimal', email: 'email', phone: 'tel' };
 const LONG = new Set(['description']);
 /** Only a bot has these. */
 export const MACHINE_MADE = new Set(['x_id', 'x_followers', 'points', 'hn_story']);
@@ -174,6 +175,7 @@ function FactForm({ entity, predicate, fact, options, onDone }: { entity: EditFa
   const [removing, setRemoving] = useState(false);
   const number = predicate.meta.value_type === 'int' || predicate.meta.value_type === 'number';
   const bool = predicate.meta.value_type === 'bool';
+  const { format, currency } = predicate.meta;
   const choices = bool ? YES_NO : predicate.meta.options?.map((o) => ({ value: o, label: o }));
   const structured = !edge && details.length > 0;
   const dated = edge || structured;
@@ -191,7 +193,7 @@ function FactForm({ entity, predicate, fact, options, onDone }: { entity: EditFa
     const filled = Object.fromEntries(Object.entries(props).flatMap(([k, v]) => (v.trim() ? [[k, v.trim()]] : [])));
     const extra = { ...(record ?? {}), ...Object.fromEntries(details.map(([k]) => [k, filled[k]])) };
     const kept = Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined));
-    const said = structured || edge ? (Object.keys(kept).length ? kept : null) : number ? Number(value) : bool ? value === 'true' : value.trim();
+    const said = structured || edge ? (Object.keys(kept).length ? kept : null) : number && !format ? Number(value) : bool ? value === 'true' : value.trim();
     const target = fresh !== null ? { new: 'it' } : { id: object };
     const same = JSON.stringify(said) === JSON.stringify(fact?.value ?? null);
     await send(
@@ -206,7 +208,7 @@ function FactForm({ entity, predicate, fact, options, onDone }: { entity: EditFa
       source,
     );
   };
-  const ready = removing || (edge ? !!object || !!fresh?.trim() : structured ? Object.values(props).some((v) => v.trim()) : value.trim() !== '' && (!number || Number.isFinite(Number(value))));
+  const ready = removing || (edge ? !!object || !!fresh?.trim() : structured ? Object.values(props).some((v) => v.trim()) : value.trim() !== '' && (!number || !!format || Number.isFinite(Number(value))));
   const kind = predicate.object_kind === '*' ? undefined : (predicate.object_kind ?? undefined);
 
   return (
@@ -236,10 +238,12 @@ function FactForm({ entity, predicate, fact, options, onDone }: { entity: EditFa
               {(id) =>
                 choices ? (
                   <Select id={id} label={label} placeholder="Choose one" value={value || null} onChange={setValue} options={choices} />
+                ) : format === 'rating' ? (
+                  <Rating value={Number(value) || null} label={label} onChange={(n) => setValue(n ? String(n) : '')} />
                 ) : LONG.has(predicate.id) ? (
                   <TextArea id={id} autoFocus rows={4} maxLength={2000} value={value} onChange={(e) => setValue(e.target.value)} />
                 ) : (
-                  <Input id={id} autoFocus inputMode={number ? 'numeric' : undefined} placeholder={predicate.meta.value_type === 'date' ? '2023-05-01' : undefined} maxLength={1000} value={value} onChange={(e) => setValue(e.target.value)} />
+                  <Input id={id} autoFocus inputMode={INPUT_MODES[format!] ?? (number ? 'numeric' : undefined)} placeholder={predicate.meta.value_type === 'date' ? '2023-05-01' : format === 'percent' ? '12.5%' : currency} maxLength={1000} value={value} onChange={(e) => setValue(e.target.value)} />
                 )
               }
             </Labeled>

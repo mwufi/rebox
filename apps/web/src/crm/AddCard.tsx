@@ -4,7 +4,7 @@ import type { EntityRef } from '../api';
 import { displayName, kindLabel, oneKind } from '../lib/format';
 import { Avatar, Button, ButtonLink, Dialog, Input, Labeled, Select, TextArea, toast } from '../ui';
 import { FindEntry, readNew } from './FindEntry';
-import { parseMoney } from './format';
+import { parseAmount } from './format';
 import { attempt, personName, spacePath, useCrm, useLoaded, useMe } from './space';
 import { DuePicker } from './Tasks';
 
@@ -31,7 +31,7 @@ export function AddCard({ pipeline: id, stage: startStage, entity: given, onClos
   const known = useLoaded(entity && `${space}:entry:${entity.id}`, (signal) => crm.entry(entity!.id, signal)).data;
   /** Its card here already: a second one is for another round, not a mistake. */
   const there = known?.cards.find((c) => c.pipeline_id === id);
-  const amount = value.trim() ? parseMoney(value) : undefined;
+  const amount = value.trim() ? parseAmount(value) : undefined;
 
   const add = async () => {
     let target = entity?.id;

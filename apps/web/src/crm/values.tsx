@@ -1,13 +1,14 @@
 /** A custom field's value: how it reads, and how it is changed in place. */
-import { ArrowUpRight, X } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import type { EntityRef } from '../api';
+import type { Client, EntityRef } from '../api';
 import { useApi, useAsync } from '../lib/hooks';
-import { Avatar, Checkbox, EntityChip, IconButton, Input, Menu, OptionTag, Popover, type MenuItem } from '../ui';
+import { Avatar, Checkbox, EntityChip, Input, ListEditor, Menu, OptionTag, Popover, Rating, type DataColumn, type MenuItem } from '../ui';
+import { contactHref } from '../lib/format';
 import type { Field, Person } from './client';
-import { FindEntry } from './FindEntry';
-import { dayText, moneyText, parseMoney } from './format';
-import { personName, useCrm, usePeople } from './space';
+import { readNew } from './FindEntry';
+import { dayText, moneyText, parseAmount } from './format';
+import { attempt, personName, useCrm, usePeople, type ReadySpace } from './space';
 
 export function PersonPic({ person, size = 20 }: { person: Person; size?: number }) {
   return <Avatar entity={{ id: person.id, kind: 'person', name: personName(person, person.id), avatar: person.avatar }} size={size} />;
@@ -23,12 +24,73 @@ export function PersonLabel({ id }: { id: string }) {
   );
 }
 
-/** The entry an id stands for, by name. */
-function EntryById({ id }: { id: string }) {
+const idsIn = (value: unknown): string[] => (Array.isArray(value) ? (value as string[]) : typeof value === 'string' ? [value] : []);
+
+/** The entries that ids stand for, by name once it is known. */
+function useEntries(ids: string[]): EntityRef[] {
   const client = useApi();
-  const { data } = useAsync(`crm-ref:${id}`, async (signal) => (await client.entities([id], { signal }))[0] ?? null);
-  const ref: EntityRef = data ?? { id, kind: id.split(':')[1]!, name: null };
-  return <EntityChip entity={ref} />;
+  const { data } = useAsync(ids.length ? `crm-refs:${ids.join()}` : null, (signal) => client.entities(ids, { signal }));
+  return ids.map((id) => data?.find((e) => e.id === id) ?? { id, kind: id.split(':')[1]!, name: null });
+}
+
+/** How to look for entries of a kind, or of any, and add one that is not there: to a space, not to the graph. */
+export const finderFor = (client: Client, { crm }: Pick<ReadySpace, 'crm'>, kind?: string | null): Pick<DataColumn, 'search' | 'create'> => ({
+  search: (text) => (text ? client.search(text, { kind: kind ?? undefined, limit: 8 }) : Promise.resolve([])),
+  ...(kind && {
+    create: async (text) => {
+      const entry = readNew(text, kind);
+      const made = await attempt(() => crm.addEntry({ kind, ...entry }));
+      return made && { id: made.id, kind, name: entry.name ?? text };
+    },
+  }),
+});
+
+/** Entries as chips, with a search to add and remove them. */
+export function EditEntries({ label, entries, kind, single, onSave }: { label: string; entries: EntityRef[]; kind?: string | null; single?: boolean; onSave: (entries: EntityRef[]) => void }) {
+  const client = useApi();
+  const column: DataColumn = { id: 'entries', label, type: 'record', single, ...finderFor(client, useCrm(), kind) };
+  return (
+    <span className="crm-entries">
+      {entries.map((e) => (
+        <EntityChip key={e.id} entity={e} />
+      ))}
+      <Popover
+        label={label}
+        className="list-editor-pop"
+        trigger={
+          <button type="button" className="crm-value" aria-label={`${label}: change`}>
+            <span className="crm-empty">{entries.length ? 'Edit' : 'Add'}</span>
+          </button>
+        }
+      >
+        {(close) => (
+          <ListEditor
+            column={column}
+            value={{ items: entries }}
+            label={label}
+            onCancel={close}
+            onCommit={(v) => {
+              onSave((v as { items: EntityRef[] } | null)?.items ?? []);
+              if (single) close();
+            }}
+          />
+        )}
+      </Popover>
+    </span>
+  );
+}
+
+function EntriesField({ field, value, onSave }: { field: Field; value: unknown; onSave: (value: unknown) => void }) {
+  const single = field.type === 'entry';
+  return (
+    <EditEntries
+      label={field.name}
+      entries={useEntries(idsIn(value))}
+      kind={field.target_kind}
+      single={single}
+      onSave={(entries) => onSave(!entries.length ? null : single ? entries[0]!.id : entries.map((e) => e.id))}
+    />
+  );
 }
 
 /** A value as text, a tag, a person or a link; nothing when it is empty. */
@@ -39,7 +101,8 @@ export function FieldValue({ field, value }: { field: Field; value: unknown }): 
     case 'currency':
       return moneyText(Number(value), currency);
     case 'number':
-      return Number(value).toLocaleString('en-US');
+    case 'percent':
+      return Number(value).toLocaleString('en-US') + (field.type === 'percent' ? '%' : '');
     case 'date':
       return dayText(String(value));
     case 'checkbox':
@@ -57,10 +120,9 @@ export function FieldValue({ field, value }: { field: Field; value: unknown }): 
     }
     case 'member':
       return <PersonLabel id={String(value)} />;
-    case 'entry':
-      return <EntryById id={String(value)} />;
     case 'url':
-      return String(value).replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+    case 'email':
+      return <span className="crm-line">{String(value).replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')}</span>;
     default:
       return String(value);
   }
@@ -179,49 +241,35 @@ export function FieldEditor({ field, value, onSave }: { field: Field; value: unk
       return <Menu label={field.name} trigger={open} items={field.options.map((o) => ({ label: <OptionTag option={o} />, checked: ids.includes(o.id), onSelect: () => flip(o.id) }))} />;
     }
     case 'entry':
+    case 'entries':
+      return <EntriesField field={field} value={value} onSave={onSave} />;
+    case 'rating':
       return (
-        <span className="crm-entry-value">
-          {has && shown}
-          <Popover label={field.name} trigger={has ? <IconButton size="sm" label={`Change ${field.name}`} icon={<ArrowUpRight size={14} />} /> : open}>
-            {(close) => (
-              <>
-                <FindEntry
-                  label={field.name}
-                  onPick={(e) => {
-                    onSave(e.id);
-                    close();
-                  }}
-                />
-                {has && (
-                  <button
-                    type="button"
-                    className="btn ghost sm"
-                    onClick={() => {
-                      onSave(null);
-                      close();
-                    }}
-                  >
-                    <X size={14} /> Clear
-                  </button>
-                )}
-              </>
-            )}
-          </Popover>
+        <span className="crm-value">
+          <Rating value={(value as number) ?? null} label={field.name} onChange={onSave} />
         </span>
       );
     case 'date':
       return <EditText type="date" label={field.name} value={(value as string) ?? ''} shown={has && shown} onSave={(v) => onSave(v || null)} />;
     case 'url':
+    case 'email':
+    case 'phone': {
+      const href = field.type === 'url' ? String(value) : contactHref(field.type, String(value));
       return (
         <span className="crm-entry-value">
           <EditText label={field.name} value={(value as string) ?? ''} shown={has && shown} onSave={(v) => onSave(v || null)} />
           {has && (
-            <a className="icon-btn sm" href={String(value)} target="_blank" rel="noopener noreferrer nofollow" aria-label={`Open ${field.name}`}>
+            <a className="icon-btn sm" href={href} {...(field.type === 'url' ? { target: '_blank', rel: 'noopener noreferrer nofollow' } : {})} aria-label={`Open ${field.name}`}>
               <ArrowUpRight size={14} />
             </a>
           )}
         </span>
       );
+    }
+    case 'number':
+    case 'currency':
+    case 'percent':
+      return <EditText label={field.name} value={has ? String(value) : ''} shown={has && shown} onSave={(v) => onSave(v ? (parseAmount(v) ?? v) : null)} />;
     default:
       return <EditText label={field.name} multiline={field.type === 'text'} value={has ? String(value) : ''} shown={has && shown} onSave={(v) => onSave(v || null)} />;
   }
@@ -236,7 +284,7 @@ export function EditMoney({ label, value, onSave }: { label: string; value: numb
       value={value === null ? '' : String(value)}
       shown={value !== null && moneyText(value, currency)}
       onSave={(v) => {
-        const n = v ? parseMoney(v) : null;
+        const n = v ? parseAmount(v) : null;
         if (!v || n !== null) onSave(n);
       }}
     />

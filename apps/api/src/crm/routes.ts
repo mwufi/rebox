@@ -31,6 +31,7 @@ import {
 import { TEMPLATES } from './templates.js';
 import { checkRoom } from './room.js';
 import { entityIdParam, idParam, logEvents, parse } from './util.js';
+import { FIELD_TYPES } from './values.js';
 
 const removeBody = z.object({ ids: z.array(entityIdParam).min(1).max(500) }).strict();
 const cardIds = z.object({ ids: z.array(idParam).min(1).max(500) }).strict();
@@ -76,6 +77,7 @@ export function crmRoutes({ audit, db, vocab, writer }: RouteDeps) {
           return {
             space: s.id,
             can_manage: s.canManage,
+            field_types: FIELD_TYPES,
             ...(await loadSettings(tx, s)),
             has_tasks: (await tx`select 1 from crm_task where layer_id = ${s.layer} limit 1`).length > 0,
             people,
