@@ -1,7 +1,10 @@
 /** Starter templates: a vocabulary (db/templates/<id>.sql) and, on request, sample entries. */
 import { readFile } from 'node:fs/promises';
 import type { RouteDeps } from '../app.js';
+import { serverSpace } from '../crm/access.js';
+import { applyTemplate as applyTeamTemplate } from '../crm/settings.js';
 import { NO_VIEW, type Db } from '../db.js';
+import { identityOf } from '../identity.js';
 import type { VocabCache } from '../vocab.js';
 import { books } from './books.js';
 import { people } from './people.js';
@@ -15,6 +18,8 @@ export interface Template {
   /** Who can read and who can write, when this is the graph's first template. */
   access: 'public' | 'private';
   writes: 'open' | 'reviewed' | 'closed';
+  /** The pipelines and fields Team starts with, when this is the first template of a members-only graph. */
+  team?: string;
   sample: SampleEntry[];
 }
 
@@ -26,6 +31,7 @@ export const TEMPLATES: Template[] = [
     kinds: ['person', 'company', 'launch', 'event', 'place'],
     access: 'private',
     writes: 'closed',
+    team: 'deal-flow',
     sample: people,
   },
   {
@@ -57,7 +63,8 @@ export const needsTemplate = async (vocab: VocabCache): Promise<boolean> => !(aw
 
 /**
  * Adds a template's kinds and fields. The first template of a graph also sets who can write, and who
- * can read unless the owner has said so already. On a graph in use both stay as they are.
+ * can read unless the owner has said so already, and gives a members-only graph its first pipelines.
+ * On a graph in use all of that stays as it is.
  */
 export async function applyTemplate(deps: RouteDeps, t: Template, withSample: boolean, actor: string) {
   const { db, vocab, writer, settings } = deps;
@@ -76,6 +83,10 @@ export async function applyTemplate(deps: RouteDeps, t: Template, withSample: bo
   });
   vocab.invalidate();
   settings.invalidate();
+  if (first && t.team && (await settings.get()).access === 'private') {
+    const [space, v] = [serverSpace(await identityOf(db)(), actor), await vocab.get()];
+    await db.withView(space.view, (tx) => applyTeamTemplate(tx, space, v, { template: t.team }));
+  }
   if (!withSample || t.sample.length === 0) return { sample_facts: 0 };
   const { written } = await writer.write({ layer: SAMPLE_LAYER, worker: SAMPLE_WORKER, claims: sampleClaims(t.sample) });
   return { sample_facts: written };

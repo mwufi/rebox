@@ -17,7 +17,7 @@ export function templateRoutes(deps: RouteDeps) {
   const app = new Hono<AppEnv>();
 
   app.get('/v0/templates', (c) =>
-    c.json(TEMPLATES.map(({ sample, ...t }) => ({ ...t, sample: sample.length }))),
+    c.json(TEMPLATES.map(({ sample, team, ...t }) => ({ ...t, sample: sample.length }))),
   );
 
   app.post('/v0/admin/template', async (c) => {
