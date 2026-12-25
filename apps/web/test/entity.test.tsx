@@ -98,30 +98,30 @@ function renderEntity(path: string, routes: Parameters<typeof mockFetch>[0]) {
 }
 
 describe('EntityPage', () => {
-  it('renders grouped facts with linked refs, date ranges and source badges', async () => {
+  it('lists each tied entry once with its roles and dates, and names every source', async () => {
     renderEntity('/e/rbx%3Aperson%3Aodile', { 'GET /v0/entities/rbx%3Aperson%3Aodile': () => ODILE });
-    expect(screen.getByLabelText('Loading entity')).toBeTruthy();
+    expect(screen.getByLabelText('Loading entry')).toBeTruthy();
     expect(await screen.findByRole('heading', { level: 1, name: 'Odile Fernsby' })).toBeTruthy();
-
-    const worked = screen.getByRole('region', { name: 'Worked at' });
-    const links = within(worked).getAllByRole('link');
-    expect(links.map((a) => a.textContent)).toEqual(['Quillwork', 'Tidewater Labs', 'Halyard Data']);
-    expect(links[0]!.getAttribute('href')).toBe('/e/rbx%3Acompany%3Aquillwork');
-    expect(within(worked).getByText('Mar 2017 – Aug 2021')).toBeTruthy();
-    expect(within(worked).getByText('CEO')).toBeTruthy();
-    // Each fact has a source badge naming its layer and source_ref.
-    const badge = within(worked).getByLabelText('source public/wikidata, ref wikidata:Q1:P108');
-    expect(badge.textContent).toContain('WD');
-
-    // Incoming edges are grouped too.
-    const known = screen.getByRole('region', { name: 'Known by' });
-    expect(within(known).getByRole('link').textContent).toBe('Tomás Reyes-Oduya');
-
-    // Merged-from note and graph link.
-    expect(screen.getByRole('note').textContent).toContain('rbx:person:odile-hn');
-    expect(screen.getAllByRole('link', { name: /graph/i })[0]!.getAttribute('href')).toBe('/e/rbx%3Aperson%3Aodile/graph');
-    // Key attributes: headline is the description line, with its badge.
     expect(screen.getByText('CEO at Quillwork')).toBeTruthy();
+
+    const companies = screen.getByRole('region', { name: 'Companies' });
+    const rows = within(companies).getAllByRole('listitem');
+    expect(within(companies).getAllByRole('link').map((a) => a.lastChild!.textContent)).toEqual(['Quillwork', 'Tidewater Labs', 'Halyard Data']);
+    expect(within(rows[0]!).getByRole('link').getAttribute('href')).toBe('/e/rbx%3Acompany%3Aquillwork');
+    expect(within(rows[0]!).getByText('CEO · Founded')).toBeTruthy();
+    expect(within(rows[0]!).getByText('Since Jun 2023')).toBeTruthy();
+    expect(within(rows[2]!).getByText('Mar 2017 – Aug 2021')).toBeTruthy();
+
+    // The source panel says where each of the row's facts comes from.
+    await userEvent.click(within(rows[0]!).getByRole('button', { name: /^Source:/ }));
+    const panel = await screen.findByRole('dialog', { name: /^Source:/ });
+    expect(within(panel).getByRole('region', { name: 'Worked at' }).textContent).toContain('Wikidata');
+    expect(within(panel).getByRole('region', { name: 'Founded' }).textContent).toContain('By hand');
+
+    // One group of a kind keeps the link's own name.
+    expect(within(screen.getByRole('region', { name: 'Known by' })).getByRole('link').lastChild!.textContent).toBe('Tomás Reyes-Oduya');
+    expect(screen.getByRole('note').textContent).toContain('rbx:person:odile-hn');
+    expect(screen.getByRole('link', { name: 'Graph' }).getAttribute('href')).toBe('/e/rbx%3Aperson%3Aodile/graph');
   });
 
   it('follows merge redirects to the canonical URL', async () => {
@@ -131,7 +131,7 @@ describe('EntityPage', () => {
     });
     expect(await screen.findByRole('heading', { level: 1, name: 'Odile Fernsby' })).toBeTruthy();
     await waitFor(() => expect(decodeURIComponent(screen.getByTestId('where').textContent!)).toBe('/e/rbx:person:odile'));
-    expect(screen.getByText(/was merged into this entity/).textContent).toContain('rbx:person:odile-hn');
+    expect(screen.getByText(/was merged into this entry/).textContent).toContain('rbx:person:odile-hn');
     // The target view was primed from the redirect body: no second fetch.
     expect(m.calls.filter((c) => /^\/v0\/entities\/[^/]+$/.test(c.url)).length).toBe(1);
   });
@@ -153,15 +153,17 @@ describe('EntityPage', () => {
     expect(within(group).getByText('30')).toBeTruthy();
     expect(within(group).getAllByRole('link')).toHaveLength(8);
     // Expanding fetches the first page (the 12 carried edges dedupe).
-    await userEvent.click(within(group).getByRole('button', { name: '+22 more' }));
+    await userEvent.click(within(group).getByRole('button', { name: '22 more' }));
     await waitFor(() => expect(within(group).getAllByRole('link')).toHaveLength(20));
-    await userEvent.click(within(group).getByRole('button', { name: '+10 more' }));
+    await userEvent.click(within(group).getByRole('button', { name: '10 more' }));
     await waitFor(() => expect(within(group).getAllByRole('link')).toHaveLength(30));
-    expect(within(group).getAllByRole('link').map((a) => a.textContent)).toEqual(TENANTS.map((t) => t.name));
+    expect(within(group).getAllByRole('link').map((a) => a.lastChild!.textContent)).toEqual(TENANTS.map((t) => t.name));
     expect(within(group).getByRole('button', { name: 'Show fewer' })).toBeTruthy();
     expect(m.calls.filter((c) => c.url.includes('/edges')).length).toBe(2);
-    // The neighborhood thumbnail counts every connection.
-    expect(screen.getByText(/30 connections/)).toBeTruthy();
+    // The picture of the graph counts every link, and a long list opens as a table.
+    expect(screen.getByRole('link', { name: '30 links, open the graph' })).toBeTruthy();
+    await userEvent.click(within(group).getByRole('button', { name: 'Open as a table' }));
+    expect(screen.getByTestId('where').textContent).toMatch(/^\/t\//);
   });
 
   it('shows a not-found page for unknown ids', async () => {
@@ -203,26 +205,20 @@ describe('EntityPage attributes sidebar (S19)', () => {
     incoming: [],
   };
 
-  it('counts milestones with a link to the timeline and never shows raw JSON', async () => {
+  it('leaves milestones to the timeline and never shows raw JSON', async () => {
     const enc = encodeURIComponent(ACME.id);
     renderEntity(`/e/${enc}`, {
       'GET /v0/predicates': () => preds,
       [`GET /v0/entities/${enc}`]: () => VIEW,
       [`GET /v0/entities/${enc}/timeline*`]: () => ({ events: [] }),
     });
-    const container = document.body;
     expect(await screen.findByRole('heading', { level: 1, name: 'Acme' })).toBeTruthy();
-    const side = screen.getByRole('heading', { level: 3, name: 'Attributes' }).closest('.side-block') as HTMLElement;
-    // No milestone row and no JSON anywhere in the sidebar.
-    expect(within(side).queryByText('Milestone')).toBeNull();
-    expect(side.textContent).not.toMatch(/[{}"]/);
-    const link = within(side).getByRole('link', { name: '3 milestones — see Timeline' });
-    expect(link.getAttribute('href')).toBe('#timeline');
-    expect(container.querySelector('#timeline')).toBeTruthy();
-    await userEvent.click(link); // scrolls (no-op in jsdom), never navigates
+    const facts = screen.getByRole('region', { name: 'Facts' });
+    expect(within(facts).queryByText('Milestone')).toBeNull();
+    expect(facts.textContent).not.toMatch(/[{}"]/);
     // Other JSON-valued attributes read as compact key: value text.
-    expect(within(side).getByText('amount: $5M · lead: Lux · url: lux.example/acme')).toBeTruthy();
-    expect(within(side).getByText('X followers')).toBeTruthy();
-    expect(container.textContent).not.toContain('{"title"');
+    expect(within(facts).getByText('amount: $5M · lead: Lux · url: lux.example/acme')).toBeTruthy();
+    expect(within(facts).getByText('1,234')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('{"title"');
   });
 });

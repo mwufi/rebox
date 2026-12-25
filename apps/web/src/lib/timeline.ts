@@ -75,11 +75,3 @@ export function sourceCount(e: SourcedEvent): number {
 /** A milestone several sources reported: shown once, with "N sources". */
 export const isCluster = (e: SourcedEvent): boolean => e.kind === 'milestone' && sourceCount(e) > 1;
 
-/** "techcrunch.com" for a source link label. */
-export function hostOf(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '');
-  } catch {
-    return url;
-  }
-}
