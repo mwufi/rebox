@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { EntityRef } from '../api';
 import { displayName } from '../lib/format';
 import { useApi, useDebounced } from '../lib/hooks';
-import { Avatar, Input } from '../ui';
+import { Avatar, Input, PrivateMark } from '../ui';
 
 const DOMAIN = /^(?:https?:\/\/)?(?:www\.)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:[/?#].*)?$/i;
 const LINKEDIN = /linkedin\.com\/(?:in|company|school|pub)\//i;
@@ -49,7 +49,7 @@ export function FindEntry({ label, kind, placeholder = 'Search', onPick, onNew, 
 
   const hits = text.trim() ? found.hits : [];
   const rows = [
-    ...hits.map((h) => ({ key: h.id, body: <><Avatar entity={h} size={20} /><span className="menu-label">{displayName(h)}</span></>, pick: () => onPick(h) })),
+    ...hits.map((h) => ({ key: h.id, body: <><Avatar entity={h} size={20} /><span className="menu-label">{displayName(h)}</span><PrivateMark id={h.id} /></>, pick: () => onPick(h) })),
     ...(onNew && text.trim() ? [{ key: 'new', body: <><Plus size={16} aria-hidden /><span className="menu-label">Add “{text.trim()}”</span></>, pick: () => onNew(text.trim()) }] : []),
   ];
   // Enter before the search is back waits for it: picking "Add" too early would make a second Acme.

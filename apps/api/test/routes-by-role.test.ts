@@ -12,7 +12,8 @@ const closed = setupApp({ env: 'prod', config: { access: 'private' } });
 const admin = { authorization: `Bearer ${ADMIN}` };
 const tag = `${process.pid}`;
 
-const CALLERS = ['visitor', 'member', 'editor', 'steward', 'owner', 'admin', 'ingest', 'bot'] as const;
+/** `seeing` is the owner asking to be answered as everyone is (X-Rebox-See): a visitor, except that a members-only graph lets them in. */
+const CALLERS = ['visitor', 'seeing', 'member', 'editor', 'steward', 'owner', 'admin', 'ingest', 'bot'] as const;
 type Caller = (typeof CALLERS)[number];
 const headers = {} as Record<Caller, Record<string, string> | undefined>;
 
@@ -183,6 +184,7 @@ beforeAll(async () => {
     const r = await t.post('/v0/admin/users', { id: `walk_${role}_${tag}`, role }, admin);
     headers[role] = { authorization: `Bearer ${r.body.token}` };
   }
+  headers.seeing = { ...headers.owner, 'x-rebox-see': 'everyone' };
   const bot = await t.post('/v0/admin/workers', { name: 'walk', owner: 'us', source: 'walk', layers: ['public/walk'] }, admin);
   headers.bot = { authorization: `Bearer ${bot.body.token}` };
 
@@ -236,10 +238,11 @@ describe('every route, every caller', () => {
     for (const caller of CALLERS) {
       const { status } = await call(t, w, caller);
       const refused = status === 401 || status === 403;
-      expect([caller, refused ? status : 'allowed']).toEqual([caller, w.allowed.includes(caller) ? 'allowed' : caller === 'visitor' ? 401 : 403]);
+      expect([caller, refused ? status : 'allowed']).toEqual([caller, w.allowed.includes(caller) ? 'allowed' : caller === 'visitor' || caller === 'seeing' ? 401 : 403]);
       expect(status).not.toBe(500);
     }
     expect([w.route, (await call(closed, w, 'visitor')).status === 401]).toEqual([w.route, !OPEN.includes(w.route)]);
+    expect([w.route, (await call(closed, w, 'seeing')).status === 401]).toEqual([w.route, !w.allowed.includes('seeing')]);
   });
 
   it('nothing private reaches a caller outside it', async () => {

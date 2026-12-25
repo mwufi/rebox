@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, createClient, type Client, type Fact, type MyClaim, type ServerCard } from '../api';
 import { useApi } from './hooks';
+import { seeingAsEveryone } from './see';
 import { HOME, parseServerUrl, readServers, serverOfItem, type ServerEntry } from './servers';
 import { useSession } from './session';
 import { checkServer, followMove } from './trust';
@@ -73,6 +74,8 @@ export interface Missed {
 /** Every server with a saved token that answers as an account, and the ones that should have but did not. */
 export async function openAll(servers: ServerEntry[], current: { key: string; client: Client; card?: ServerCard }): Promise<{ shelves: Shelf[]; missed: Missed[] }> {
   const missed: Missed[] = [];
+  // Someone looking as everyone does is shown nobody's lists, their own on other graphs included.
+  if (seeingAsEveryone(current.key)) return { shelves: [], missed };
   const found = await Promise.all(
     servers.map(async (server) => {
       if (server.key === current.key) return current.card ? shelfOf(server, current.client, current.card) : null;

@@ -32,6 +32,12 @@
   --warn: light-dark(#955c0a, #e6b25a);
   --bad: light-dark(#c0301d, #ff8a75);
   --chart: var(--accent);
+
+  /* The paper of what only some can see (lib/audience.ts). Shared things have none. */
+  --team-paper: light-dark(#fff3c4, #37300f);
+  --team-ink: light-dark(#76580a, #e8c75c);
+  --me-paper: light-dark(#f6e4f3, #392237);
+  --me-ink: light-dark(#8b2f78, #eba9dc);
   --shadow: 0 0 0 1px light-dark(rgb(20 20 30 / 0.07), rgb(255 255 255 / 0.09)), 0 12px 32px -8px rgb(10 10 20 / 0.24), 0 2px 6px rgb(10 10 20 / 0.07);
 
   --k-person: light-dark(#2a5fc4, #8fb4ff);

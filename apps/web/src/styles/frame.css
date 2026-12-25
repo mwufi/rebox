@@ -102,6 +102,19 @@
   line-height: 1;
 }
 
+.rail-lock {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  color: #17171b;
+}
+
 .rail .graph-tile {
   box-shadow: 0 0 0 1px rgb(255 255 255 / 0.2);
 }
@@ -126,7 +139,7 @@
   gap: 6px;
   flex: 1;
   min-width: 0;
-  height: 36px;
+  min-height: 44px;
   padding: 0 8px;
   border: 0;
   border-radius: var(--radius);
@@ -138,13 +151,29 @@
   text-align: left;
 }
 
-.graph-name > span {
+.graph-name-text {
+  display: grid;
+  min-width: 0;
+  text-align: left;
+  line-height: 1.25;
+}
+
+.graph-name-text > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.graph-name svg:last-child {
+.graph-name-access {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--on-frame-2);
+  font-size: var(--t-xs);
+  font-weight: 400;
+}
+
+.graph-name > svg {
   margin-left: auto;
   color: var(--on-frame-3);
 }
@@ -173,6 +202,7 @@
 .side-heading {
   display: flex;
   align-items: center;
+  gap: 6px;
   height: 28px;
   padding: 0 8px;
   font-size: var(--t-xs);
@@ -351,6 +381,9 @@
 }
 
 .server-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   flex: none;
   font-size: var(--t-xs);
   color: var(--ink-3);
@@ -510,6 +543,38 @@
   width: 44px;
   height: 44px;
   color: #fff;
+}
+
+.topbar-name svg {
+  vertical-align: -0.05em;
+}
+
+/* Over the page while it is shown as everyone sees it. */
+.seeing {
+  position: sticky;
+  z-index: 5;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px var(--gutter);
+  background: var(--ink);
+  color: var(--paper);
+  font-size: var(--t-sm);
+}
+
+.seeing svg {
+  flex: none;
+}
+
+.seeing > span {
+  flex: 1;
+}
+
+.seeing-stop,
+.seeing-stop:hover {
+  background: var(--paper);
+  color: var(--ink);
 }
 
 .topbar-name {

@@ -5,7 +5,7 @@ import { displayName, relativeTime } from '../lib/format';
 import { useApi, useAsync } from '../lib/hooks';
 import { OWN_KINDS } from '../lib/kinds';
 import { useStats } from '../lib/stats';
-import { Avatar } from '../ui';
+import { Avatar, PrivateMark } from '../ui';
 import { Skel, entityPath } from './bits';
 
 const RECENT = 12;
@@ -54,7 +54,9 @@ export function RecentChanges() {
               <li key={entity.id}>
                 <Link to={entityPath(entity.id)}>
                   <Avatar entity={entity} size={32} />
-                  <span className="home-recent-name">{displayName(entity)}</span>
+                  <span className="home-recent-name">
+                    {displayName(entity)} <PrivateMark id={entity.id} />
+                  </span>
                   <span className="muted small">{relativeTime(at)}</span>
                 </Link>
               </li>

@@ -11,7 +11,7 @@ import { useGraphSearch } from '../lib/graphSearch';
 import { useDebounced, useTitle } from '../lib/hooks';
 import { serverHref } from '../lib/servers';
 import { useSession } from '../lib/session';
-import { Avatar, Button, EmptyState } from '../ui';
+import { Avatar, Button, EmptyState, PrivateMark } from '../ui';
 
 const LIMITS = { here: 60, elsewhere: 12 };
 
@@ -125,6 +125,7 @@ function Hit({ hit, away }: { hit: SearchHit; away?: string }) {
     <>
       <Avatar entity={hit} size={32} />
       <span className="hit-name">{displayName(hit)}</span>
+      <PrivateMark id={hit.id} />
       <span className="muted">{titled(kindLabel(hit.kind, 1))}</span>
     </>
   );

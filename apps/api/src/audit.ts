@@ -30,7 +30,7 @@ type Log = (line: Record<string, unknown>) => void;
 
 /** Who a request came from, in the words the logs use. */
 export function actorOf(p: Principal | undefined): string | null {
-  if (!p || p.role === 'anonymous') return null;
+  if (!p || p.role === 'anonymous') return p?.seenBy ?? null;
   if (p.role === 'user') return p.viewer;
   return p.role === 'worker' ? p.workerId! : p.role;
 }

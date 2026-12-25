@@ -29,6 +29,8 @@ export interface Fact {
   /** CONTRACTS §12: who wrote the winning claim (null for claims from before workers existed). */
   worker?: string | null;
   evidence?: Evidence[] | null;
+  /** The person who wrote it, when one did. */
+  by?: { id: string; name: string | null } | null;
   /** Distinct (layer, source_ref) rows backing this fact: corroboration. */
   support?: number;
 }
@@ -269,6 +271,8 @@ export interface CellItem {
   from?: string;
   to?: string;
   source: string;
+  /** The private layer it is in; absent for what is shared. */
+  layer?: string;
 }
 
 /** `n` is present when there are more items than the cell carries. */
@@ -336,6 +340,8 @@ export interface ClientOptions {
   fetch?: typeof fetch;
   /** Sent as the Bearer token on every call that does not bring its own. */
   token?: string;
+  /** Asks for what everyone who can open the graph sees, and nothing private to the token's owner (CONTRACTS §15). */
+  asEveryone?: boolean;
 }
 
 /** GET /v0/server (CONTRACTS §15). */
@@ -583,6 +589,7 @@ export function createClient(opts: ClientOptions = {}) {
     if (init.body !== undefined) headers['content-type'] = 'application/json';
     const token = init.token || opts.token;
     if (token) headers.authorization = `Bearer ${token}`;
+    if (token && opts.asEveryone) headers['x-rebox-see'] = 'everyone';
     return f(`${base}${path}`, {
       method,
       headers,

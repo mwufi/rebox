@@ -12,7 +12,7 @@ import { displayName, kindLabel, plural, valueText } from '../lib/format';
 import { FIRST, STEP, buildGraph, withoutKinds, type GNode, type More } from '../lib/graph';
 import { primeCache, useApi, useAsync, usePredicates, useTitle } from '../lib/hooks';
 import { usePhone } from '../lib/useMedia';
-import { Avatar, Button, ButtonLink, IconButton, toast } from '../ui';
+import { Avatar, Button, ButtonLink, IconButton, PrivateMark, toast } from '../ui';
 import { EntrySkeleton } from './Entity';
 import { NotFound } from './NotFound';
 
@@ -66,7 +66,7 @@ function Peek({ node, view, preds, open, onToggle, onClose }: { node: GNode; vie
         <Avatar key={node.id} entity={node.entity} size={40} />
         <div>
           <h2>
-            <Link to={entityPath(node.id)}>{displayName(node.entity)}</Link>
+            <Link to={entityPath(node.id)}>{displayName(node.entity)}</Link> <PrivateMark id={node.id} />
           </h2>
           <p className="muted">
             {kind.charAt(0).toUpperCase() + kind.slice(1)}

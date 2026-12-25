@@ -6,7 +6,7 @@ import { displayName, kindLabel } from '../lib/format';
 import type { GNode, Graph } from '../lib/graph';
 import { settle, type Places, type Point } from '../lib/graphLayout';
 import { useMedia } from '../lib/useMedia';
-import { Avatar, IconButton } from '../ui';
+import { Avatar, IconButton, PrivateMark } from '../ui';
 
 interface Camera extends Point {
   k: number;
@@ -259,7 +259,7 @@ export function GraphCanvas({
                   onBlur={() => setHover(null)}
                 >
                   {n.more ? <span className="node-more">{rest}</span> : <Avatar entity={n.entity} size={size} />}
-                  {!n.more && <span className="node-name">{displayName(n.entity)}</span>}
+                  {!n.more && <span className="node-name">{displayName(n.entity)} <PrivateMark id={n.entity.id} /></span>}
                 </button>
               );
             })}

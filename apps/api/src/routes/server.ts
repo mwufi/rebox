@@ -1,7 +1,7 @@
 /** The server card (CONTRACTS §15). */
 import { Hono } from 'hono';
 import type { AppEnv, RouteDeps } from '../app.js';
-import { can, localIdPrefix, privateLayers, TEAM_ID_PREFIX } from '../auth.js';
+import { can, isMember, localIdPrefix, privateLayers, TEAM_ID_PREFIX } from '../auth.js';
 import { NO_VIEW } from '../db.js';
 import { badRequest, conflict } from '../errors.js';
 import { identityOf, proofText } from '../identity.js';
@@ -22,7 +22,7 @@ export function serverRoutes(deps: RouteDeps) {
     const p = c.get('principal');
     const { kinds, names } = await vocab.get();
     const s = await settings.get();
-    const canRead = s.access === 'public' || p.role !== 'anonymous';
+    const canRead = s.access === 'public' || isMember(p);
     const you: Record<string, unknown> = { role: p.role, can_read: canRead, can: can(p, s.writes) };
     if (p.role === 'user') {
       const [account] = await db.withView(NO_VIEW, (tx) => tx<{ name: string | null; avatar: string | null }[]>`select name, avatar from account where id = ${p.viewer}`);
