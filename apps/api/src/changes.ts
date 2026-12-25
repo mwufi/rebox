@@ -40,12 +40,15 @@ const httpUrl = z
   .refine((u) => URL.canParse(u) && /^https?:$/.test(new URL(u).protocol), 'must be an http(s) address');
 export const noteText = z.string().trim().min(1).max(1000);
 
+/** Enough for one entry of another graph with everything said about it. */
+const MAX_CHANGES = 200;
+
 const bodyOf = (id: typeof publicId) =>
   z
     .object({
       /** Things that do not exist yet; changes name them as {"new": key}. */
       new: z.record(newKey, z.object({ kind: z.string().regex(/^[a-z]+$/) }).strict()).default({}),
-      changes: z.array(changeOf(id)).min(1).max(50),
+      changes: z.array(changeOf(id)).min(1).max(MAX_CHANGES),
       note: noteText.nullish(),
       source: httpUrl.nullish(),
       /** The person knows that a new thing has the name of one that was taken down. */

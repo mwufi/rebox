@@ -53,6 +53,7 @@ const ROUTES: Walk[] = [
   { route: 'GET /v0/entities/:id/wiki', allowed: everyone, path: `/v0/entities/${person}/wiki` },
   { route: 'POST /v0/entities/:id/wiki', allowed: [...team, 'admin'], path: `/v0/entities/${person}/wiki` },
   { route: 'POST /v0/query', allowed: everyone, body: { find: 'company', where: [{ name: TEAM_WORD }] } },
+  { route: 'POST /v0/match', allowed: everyone, body: { entries: [{ kind: 'company', name: TEAM_WORD }] } },
   { route: 'GET /v0/changes', allowed: everyone },
   { route: 'GET /v0/workers', allowed: everyone },
   { route: 'GET /v0/workers/:id', allowed: everyone, path: '/v0/workers/people-external-000000' },
@@ -131,6 +132,7 @@ const ROUTES: Walk[] = [
   { route: 'PATCH /v0/crm/:space/cards', allowed: team },
   { route: 'POST /v0/crm/:space/cards/remove', allowed: team },
   { route: 'POST /v0/crm/:space/edits', allowed: team },
+  { route: 'POST /v0/crm/:space/match', allowed: team, body: { entries: [{ kind: 'company', name: TEAM_WORD }] } },
   { route: 'POST /v0/crm/:space/entries', allowed: team },
   { route: 'POST /v0/crm/:space/entries/remove', allowed: team },
   { route: 'GET /v0/crm/:space/entries/:id', allowed: team },
@@ -249,7 +251,7 @@ describe('every route, every caller', () => {
 
   it('nothing private reaches a caller outside it', async () => {
     const seen = { [TEAM_WORD]: new Set<Caller>(), [OWN_WORD]: new Set<Caller>(), [firm]: new Set<Caller>() };
-    for (const w of ROUTES.filter((r) => r.route.startsWith('GET ') || r.route === 'POST /v0/query')) {
+    for (const w of ROUTES.filter((r) => r.route.startsWith('GET ') || ['POST /v0/query', 'POST /v0/match', 'POST /v0/crm/:space/match'].includes(r.route))) {
       for (const caller of CALLERS) {
         const text = JSON.stringify([(await call(t, w, caller)).body, (await call(t, w, caller, 'me')).body]);
         for (const word of Object.keys(seen)) if (text.includes(word)) seen[word]!.add(caller);

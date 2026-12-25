@@ -488,6 +488,23 @@ describe('facts only a space can see', () => {
     expect((await t.post(`${T}/edits`, { changes: [set({ id: known }, 'headcount', 1)] }, mia.auth)).status).toBe(403);
   });
 
+  it('says what is here already, to each caller as far as they can see', async () => {
+    const domain = `petrel-${tag}.example`;
+    const { entities } = await ok(t.post(`${T}/edits`, { new: { it: { kind: 'company' } }, changes: [set({ new: 'it' }, 'name', `Petrel ${tag}`), set({ new: 'it' }, 'domain', domain)] }, ben.auth));
+    const entries = [
+      { kind: 'company', name: 'Another name', keys: { domain: [`https://www.${domain}/about`], not_a_field: ['x'] } },
+      { kind: 'company', name: `petrel ${tag}` },
+      { kind: 'company', name: 'Halyard', keys: { domain: [`halyard-${tag}.example`] } },
+      { kind: 'person', name: `Petrel ${tag}` },
+    ];
+    const seen = async (path: string, who?: Auth) => (await ok(t.post(path, { entries }, who))).entries.map((e: any) => [e.same?.id ?? null, e.named.map((n: any) => n.id)]);
+    const none = [null, []];
+    expect(await seen(`${T}/match`, ana.auth)).toEqual([[entities.it, []], [null, [entities.it]], [known, []], none]);
+    // The public question answers about the public graph, for the Team too.
+    for (const who of [ana.auth, mia.auth, undefined]) expect(await seen('/v0/match', who)).toEqual([none, none, [known, []], none]);
+    expect(await seen(`${M}/match`, mia.auth)).toEqual([none, none, [known, []], none]);
+  });
+
   it('is offered on the card', async () => {
     const spaces = async (who: Auth) => (await ok(t.get('/v0/server', who))).you.spaces;
     expect([await spaces(ana.auth), await spaces(mia.auth), await spaces({ ...ana.auth, 'x-rebox-see': 'team' })]).toEqual([['team', 'me'], ['me'], ['team']]);

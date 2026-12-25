@@ -14,6 +14,7 @@ import { checkServer, followMove } from './trust';
 export interface Shelf {
   server: ServerEntry;
   client: Client;
+  card: ServerCard;
   name: string;
   layer: string;
   idPrefix: string;
@@ -52,7 +53,7 @@ const originOf = (key: string, servers: ServerEntry[], homeOrigin: string) =>
 
 const shelfOf = (server: ServerEntry, client: Client, card: ServerCard): Shelf | null =>
   card.you.role === 'user' && card.you.id && card.you.local_ids
-    ? { server, client, name: card.name, layer: `user/${card.you.id}/lists`, idPrefix: `local:list:${card.you.local_ids}` }
+    ? { server, client, card, name: card.name, layer: `user/${card.you.id}/lists`, idPrefix: `local:list:${card.you.local_ids}` }
     : null;
 
 /** A server that says it moved is read at its new address once that address proves it is the same server. */

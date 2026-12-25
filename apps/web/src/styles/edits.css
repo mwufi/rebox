@@ -334,3 +334,58 @@ a.note {
     display: none;
   }
 }
+
+/* What a copy to another graph would bring. */
+.copy-rows {
+  display: grid;
+  max-height: 320px;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.copy-rows > li {
+  display: grid;
+  grid-template-columns: 16px 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  border-top: 1px solid var(--rule);
+  font-size: var(--t-sm);
+}
+
+.copy-rows > li:first-child {
+  border-top: 0;
+}
+
+.copy-rows > li[data-off] .copy-name {
+  opacity: 0.5;
+}
+
+.copy-name {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.copy-name b {
+  overflow: hidden;
+  font-weight: 550;
+  text-overflow: ellipsis;
+}
+
+.copy-note {
+  font-size: var(--t-sm);
+}
+
+.copy-problems {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  font-size: var(--t-sm);
+  list-style: none;
+}
