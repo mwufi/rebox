@@ -58,9 +58,9 @@ const INCOMING_LABELS: Record<string, string> = {
 
 /** Without a label of its own the other side is named by who is on it: "wrote" on a book reads "Authors". */
 export function incomingLabel(predicate: string, preds?: PredicateIndex): string {
-  const known = INCOMING_LABELS[predicate];
-  if (known) return known;
   const p = preds?.get(predicate);
+  const known = p?.meta.inverse ?? INCOMING_LABELS[predicate];
+  if (known) return known;
   const from = p?.subject_kinds ?? [];
   const s = from.length === 1 && from[0] !== p?.object_kind ? kindLabel(from[0]!) : `${labelOf(predicate, preds)} by`;
   return s.charAt(0).toUpperCase() + s.slice(1);
@@ -178,7 +178,13 @@ const ROLES: Record<string, string> = {
   based_in: 'Based here',
 };
 
-export const roleOf = (predicate: string, preds?: PredicateIndex) => ROLES[predicate] ?? labelOf(predicate, preds);
+export function roleOf(predicate: string, preds?: PredicateIndex): string {
+  const p = preds?.get(predicate);
+  if (p?.meta.inverse) return p.meta.inverse;
+  // "Cites" would say the same of both papers.
+  const sameKind = p?.object_kind && p.subject_kinds.includes(p.object_kind);
+  return ROLES[predicate] ?? (sameKind ? incomingLabel(predicate, preds) : labelOf(predicate, preds));
+}
 
 export interface Tie {
   entity: EntityRef;
