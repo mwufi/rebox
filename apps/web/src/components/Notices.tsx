@@ -39,7 +39,7 @@ export function StaleNotice() {
   return (
     <div className="wrap">
       <p className="notice moved-notice" role="status">
-        <span>{name} no longer accepts your sign-in, so you are reading it as a visitor. Sign in again from the menu at the top.</span>
+        <span>{name} no longer accepts your sign-in, so you are reading it as a visitor. Sign in again to see what your account can see.</span>
         <button type="button" className="btn ghost sm" onClick={signOut}>
           Forget the sign-in
         </button>

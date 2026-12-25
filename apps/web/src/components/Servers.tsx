@@ -210,8 +210,8 @@ export function ServerGate() {
         <>
           <h1 className="page-title">No answer from {name}</h1>
           <p className="lede">
-            It is down, or it has moved to a new address. If you know the new address, add it from the menu: a graph that proves it is the same one keeps your sign-in and saved
-            items.
+            It is down, or it has moved to a new address. If you know the new address, add it: when it proves it is the same graph, your sign-in and saved items carry
+            over.
           </p>
         </>
       ) : problem === 'changed' ? (
