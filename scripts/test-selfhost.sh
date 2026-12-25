@@ -134,6 +134,7 @@ empty_machine() {
   place "$home" e2e-one
   "$home/rebox" restore "$file" --yes
   same "facts are there" "Jane Austen" "$(name_of rbx:person:e2e-austen)"
+  same "all of a larger table is there" 100000 "$(docker exec "$(container db)" psql -U postgres -At rebox -c 'select count(*) from e2e_bulk')"
   same "accounts and personal lists are there" Shelf "$(name_of "$list" "$token")"
   same "it is still the same server to everyone who connected" "$id" "$(card id)"
   "$home/rebox" set REBOX_HTTP_PORT=$http_port REBOX_HTTPS_PORT=$https_port >/dev/null
@@ -160,6 +161,8 @@ home="$work/a" port=3900 REBOX_PROJECT=rebox-e2e-a
 install
 id="$(card id)"
 has "status finds no problems on a healthy server" "$("$home/rebox" status)" "no problems found"
+# More data than fits in a pipe, as every real graph has.
+docker exec "$(container db)" psql -q -U postgres rebox -c "create table e2e_bulk as select md5(g::text) as v from generate_series(1, 100000) g"
 docker exec "$(container db)" psql -q -U postgres rebox -c "insert into backup_run (ok, error) values (false, 'no space left on device')"
 if "$home/rebox" status >"$work/status"; then fail "status reported a broken backup as fine"; fi
 has "status says what is wrong" "$(cat "$work/status")" "The last backup failed: no space left on device"
