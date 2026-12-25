@@ -12,11 +12,11 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, RouteDeps } from '../app.js';
 import { actorId, can, forbidden, readView, requireCan, requireRole, type Principal } from '../auth.js';
-import { alreadyHere, changesBody, findExisting, noteText, prepare, publish, rehearse, showChanges, type Changes } from '../changes.js';
+import { alreadyHere, changesBody, findExisting, noteText, prepare, publish, rehearse, showChanges, takenDownNames, type Changes } from '../changes.js';
 import { NO_VIEW, type Tx, type View } from '../db.js';
 import { PEOPLE_LAYER, type Author } from '../edits.js';
 import { canonicalIds, entityRefs } from '../entities.js';
-import { badRequest, conflict, notFound } from '../errors.js';
+import { ApiError, badRequest, conflict, notFound } from '../errors.js';
 import { entityHistory, findAction, recentEdits, undo } from '../history.js';
 
 const STATUSES = ['open', 'accepted', 'declined', 'withdrawn'] as const;
@@ -96,6 +96,11 @@ export function editRoutes(deps: RouteDeps) {
     const change = prepare(await body(c, changesBody), v);
     const found = await db.withView(PUBLIC, (tx) => findExisting(tx, change, v));
     if (found.size) throw alreadyHere(found);
+    // Members are not told: they could use it to find out who was taken down.
+    if (allowed.team && !change.taken_down) {
+      const names = await db.withView(PUBLIC, (tx) => takenDownNames(tx, change, v));
+      if (names.length) throw new ApiError(409, 'taken_down', `${names.join(', ')}: an entry with this name was removed for good. Add it only if you know this is not the same one`);
+    }
     if (allowed.publish) return c.json({ published: true, ...(await publish(deps, v, change, { userId: p.viewer! })) });
 
     if (!change.note && !change.source) throw badRequest('say where this comes from: a source address or a note');

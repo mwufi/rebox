@@ -437,6 +437,8 @@ export interface EditBody {
   changes: { op: 'set' | 'remove'; subject: Target; predicate: string; value?: unknown; object?: Target; valid_from?: string | null; valid_to?: string | null }[];
   note?: string;
   source?: string;
+  /** Adds something new although something with its name was taken down. */
+  taken_down?: boolean;
 }
 
 export interface Suggestion {

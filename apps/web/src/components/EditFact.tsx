@@ -47,6 +47,8 @@ function useSend(onDone?: () => void) {
   const { refresh } = useSession();
   const [error, setError] = useState<ReactNode>(null);
   const [busy, setBusy] = useState(false);
+  /** What the person was warned about: sending the same once more means yes. */
+  const warned = useRef('');
   const send = async (body: EditBody, from: string) => {
     const source = from.trim();
     if (may === 'suggest' && !source) {
@@ -55,14 +57,20 @@ function useSend(onDone?: () => void) {
     }
     setBusy(true);
     setError(null);
+    const asked = JSON.stringify(body);
     try {
-      const done = await client.edit({ ...body, ...(source ? (/^https?:\/\/\S+$/.test(source) ? { source } : { note: source }) : {}) });
+      const done = await client.edit({ ...body, ...(warned.current === asked && { taken_down: true }), ...(source ? (/^https?:\/\/\S+$/.test(source) ? { source } : { note: source }) : {}) });
       clearCache();
       refresh();
       toast(done.published ? 'Published' : 'Sent to the stewards');
       onDone?.();
       return done;
     } catch (err) {
+      if (err instanceof ApiError && err.body?.error === 'taken_down') {
+        warned.current = asked;
+        setError(`${sentence(err).replace(/\.?$/, '.')} To add it anyway, press the button again.`);
+        return null;
+      }
       const there = err instanceof ApiError && err.body?.error === 'exists' ? Object.values(err.body.entities ?? {})[0] : undefined;
       setError(there ? <>That is already here: <Link to={`/e/${encodeURIComponent(there.id)}`}>{there.name ?? there.id}</Link></> : sentence(err));
       return null;
