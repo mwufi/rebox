@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import type { SearchHit } from '../api';
 import { Avatar, EntityName, KindGlyph, KindTag, SkelRows, entityPath } from '../components/bits';
-import { KINDS, avatarOf, handleOf, kindLabel } from '../lib/format';
+import { KINDS, avatarOf, handleOf, kindLabel, kindPhrase } from '../lib/format';
+import { useKinds } from '../lib/session';
 import { useApi, useAsync, useTitle } from '../lib/hooks';
 
 const LIMIT = 60;
@@ -23,6 +24,7 @@ export function SearchPage() {
   const q = params.get('q') ?? '';
   const kind = params.get('kind') ?? '';
   const client = useApi();
+  const kinds = useKinds(KINDS);
   const navigate = useNavigate();
   const [draft, setDraft] = useState(q);
   const [active, setActive] = useState(0);
@@ -101,7 +103,7 @@ export function SearchPage() {
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             aria-label="Search query"
-            placeholder="Name of a person, company, launch…"
+            placeholder={`Name of ${kindPhrase(kinds, 'or')}…`}
             data-search-input="true"
             autoFocus={!q}
           />
@@ -113,7 +115,7 @@ export function SearchPage() {
           <button type="button" aria-pressed={!kind} onClick={() => setKind('')}>
             All <span className="c">{all.length}</span>
           </button>
-          {KINDS.map((k) => (
+          {kinds.map((k) => (
             <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} disabled={!counts[k] && kind !== k}>
               <KindGlyph kind={k} />
               {kindLabel(k)} <span className="c">{counts[k] ?? 0}</span>

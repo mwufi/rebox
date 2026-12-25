@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { Change, EntityRef } from '../api';
+import type { Change, EntityRef, Predicate } from '../api';
 import { EntityLink, Icon, KindTag, Skel, SkelRows, entityPath } from '../components/bits';
 import { Suggest } from '../components/EntityPicker';
-import { KINDS, kindLabel, plural, relativeTime } from '../lib/format';
-import { useApi, useAsync, useTitle } from '../lib/hooks';
+import { KINDS, kindLabel, kindPhrase, plural, relativeTime } from '../lib/format';
+import { useApi, useAsync, usePredicates, useTitle } from '../lib/hooks';
+import { useKinds, useSession } from '../lib/session';
 import { encodeRow, type Row } from '../lib/queryState';
 
 const RECENT = 12;
@@ -37,6 +38,26 @@ export const EXAMPLES: { q: string; href: string; code: string }[] = [
     code: 'find company · launched → *',
   },
 ];
+
+const EXAMPLE_PREDICATES = ['founded', 'founded_year', 'worked_at', 'launched'];
+
+/** The hand-written examples when the server speaks that vocabulary; otherwise one per edge predicate. */
+export function examplesFor(preds: Predicate[]): typeof EXAMPLES {
+  const ids = new Set(preds.map((p) => p.id));
+  if (preds.length === 0 || EXAMPLE_PREDICATES.every((id) => ids.has(id))) return EXAMPLES;
+  return preds
+    .filter((p) => p.object_kind && p.object_kind !== '*' && !p.meta.private)
+    .slice(0, 4)
+    .map((p) => {
+      const find = p.subject_kinds[0]!;
+      const label = (p.meta.label ?? p.id).toLowerCase();
+      return {
+        q: `Every ${find} with ${/^[aeiou]/.test(label) ? 'an' : 'a'} “${label}” ${p.object_kind}`,
+        href: queryHref(find, [{ type: 'edge', predicate: p.id, dir: 'out', to: '', from: '', until: '' }]),
+        code: `find ${find} · ${p.id} → *`,
+      };
+    });
+}
 
 interface Recent {
   entity: EntityRef;
@@ -87,6 +108,7 @@ function useRecent() {
 }
 
 function BigSearch() {
+  const kinds = useKinds(KINDS);
   const [q, setQ] = useState('');
   const [kind, setKind] = useState('');
   const [open, setOpen] = useState(false);
@@ -121,7 +143,7 @@ function BigSearch() {
               onFocus={() => setOpen(true)}
               onBlur={() => setTimeout(() => setOpen(false), 120)}
               onKeyDown={onKeyDown}
-              placeholder="Search a founder, a company, a launch…"
+              placeholder={kinds.includes('launch') ? 'Search a founder, a company, a launch…' : `Search ${kindPhrase(kinds, 'or')}…`}
               aria-label="Search the graph"
               role="combobox"
               aria-controls={listId}
@@ -133,7 +155,7 @@ function BigSearch() {
         </Suggest>
         <select className="field" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Kind">
           <option value="">All kinds</option>
-          {KINDS.map((k) => (
+          {kinds.map((k) => (
             <option key={k} value={k}>
               {kindLabel(k)}
             </option>
@@ -150,18 +172,32 @@ export function HomePage() {
   const r = useRecent();
   const stats = r.data?.stats;
   const total = stats ? Object.values(stats.entities).reduce((a, b) => a + b, 0) : 0;
+  const { card } = useSession();
+  const kinds = useKinds(KINDS);
+  const preds = usePredicates();
+  const examples = examplesFor(preds.list);
+  const described = card?.description ? card : null;
+  const topKinds = stats
+    ? [...kinds].sort((a, b) => (stats.entities[b] ?? 0) - (stats.entities[a] ?? 0) || kinds.indexOf(a) - kinds.indexOf(b)).slice(0, 3)
+    : kinds.slice(0, 3);
 
   return (
     <div className="wrap">
       <section className="hero">
         <div className="hero-kicker">
-          <span className="eyebrow">An open graph · San Francisco startups</span>
+          <span className="eyebrow">{described ? `${described.access === 'private' ? 'A private graph' : 'An open graph'} · ${kindPhrase(kinds, 'and')}` : 'An open graph · San Francisco startups'}</span>
         </div>
-        <h1>
-          Who built what, <em>with whom,</em> and when.
-        </h1>
+        {described ? (
+          <h1>{described.name}</h1>
+        ) : (
+          <h1>
+            Who built what, <em>with whom,</em> and when.
+          </h1>
+        )}
         <p className="lede">
-          People, companies and launches, assembled from public sources. Each fact is a claim you can trace back to where it came from.
+          {described
+            ? `${described.description} Each fact is a claim you can trace back to where it came from.`
+            : 'People, companies and launches, assembled from public sources. Each fact is a claim you can trace back to where it came from.'}
         </p>
         <BigSearch />
       </section>
@@ -172,7 +208,7 @@ export function HomePage() {
             {stats ? <span className="n">{total.toLocaleString('en-US')}</span> : <Skel w={72} h={34} />}
             <span className="l eyebrow">entities</span>
           </div>
-          {(['person', 'company', 'launch'] as const).map((k) => (
+          {topKinds.map((k) => (
             <div key={k}>
               {stats ? <span className="n">{(stats.entities[k] ?? 0).toLocaleString('en-US')}</span> : <Skel w={56} h={34} />}
               <span className="l eyebrow" data-kind={k}>
@@ -233,7 +269,7 @@ export function HomePage() {
             </Link>
           </div>
           <ol className="examples">
-            {EXAMPLES.map((ex) => (
+            {examples.map((ex) => (
               <li key={ex.href}>
                 <Link to={ex.href}>
                   <span className="q">{ex.q}</span>

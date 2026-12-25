@@ -124,7 +124,15 @@ export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocal
 export const KINDS = ['person', 'company', 'launch', 'event', 'place'] as const;
 
 export const kindLabel = (k: string, n = 2) =>
-  n === 1 ? k : ({ person: 'people', company: 'companies', launch: 'launches' } as Record<string, string>)[k] ?? `${k}s`;
+  n === 1 ? k : ({ person: 'people', company: 'companies', launch: 'launches', series: 'series' } as Record<string, string>)[k] ?? (/[^aeiou]y$/.test(k) ? `${k.slice(0, -1)}ies` : `${k}s`);
+
+/** "a person, company or launch" / "people, companies and launches" from the first three kinds. */
+export function kindPhrase(kinds: readonly string[], join: 'or' | 'and'): string {
+  const words = kinds.slice(0, 3).map((k) => (join === 'or' ? k : kindLabel(k)));
+  if (words.length === 0) return join === 'or' ? 'an entity' : 'entities';
+  const list = words.length > 1 ? `${words.slice(0, -1).join(', ')} ${join} ${words[words.length - 1]}` : words[0]!;
+  return join === 'or' ? `${/^[aeiou]/.test(list) ? 'an' : 'a'} ${list}` : list;
+}
 
 /** Fallback when an entity has no name. */
 export const displayName = (ref: { id: string; name: string | null }) => ref.name ?? ref.id.split(':').slice(2).join(':');

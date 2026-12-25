@@ -2,7 +2,11 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, Route, Routes, useLocation, useNavigate, Link } from 'react-router-dom';
 import { Icon, entityPath, Skel } from './components/bits';
 import { Suggest } from './components/EntityPicker';
+import { ServerGate, ServerSwitcher } from './components/Servers';
 import { useTheme } from './lib/hooks';
+import { kindLooks, kindStyles } from './lib/kinds';
+import { KINDS, kindPhrase } from './lib/format';
+import { useKinds, useSession } from './lib/session';
 import { HomePage } from './pages/Home';
 import { SearchPage } from './pages/Search';
 import { EntityPage } from './pages/Entity';
@@ -16,6 +20,7 @@ import { WorkerPage, WorkersPage } from './pages/Workers';
 const GraphPage = lazy(() => import('./pages/Graph'));
 
 function TopSearch() {
+  const kinds = useKinds(KINDS);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
@@ -68,7 +73,7 @@ function TopSearch() {
           <input
             ref={input}
             value={q}
-            placeholder="Search people, companies…"
+            placeholder={`Search ${kindPhrase(kinds.slice(0, 2), 'and').replace(' and ', ', ')}…`}
             aria-label="Search"
             role="combobox"
             aria-controls={listId}
@@ -95,12 +100,16 @@ export function Layout() {
   const dark =
     theme === 'dark' || (theme === 'system' && typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
   const loc = useLocation();
+  const { problem, card } = useSession();
+  const kinds = useKinds(KINDS);
+  const kindCss = kindStyles(kindLooks(card?.kinds ?? []));
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [loc.pathname]);
 
   return (
     <>
+      {kindCss && <style>{kindCss}</style>}
       <a href="#main" className="sr-only">
         Skip to content
       </a>
@@ -109,9 +118,9 @@ export function Layout() {
           <Link to="/" className="brand" aria-label="Rebox home">
             <span className="brand-mark" aria-hidden="true" />
             Rebox
-            <small>v0 · SF</small>
           </Link>
-          <TopSearch />
+          <ServerSwitcher />
+          {problem ? <div className="top-search" aria-hidden="true" style={{ visibility: 'hidden' }} /> : <TopSearch />}
           <nav className="nav" aria-label="Main">
             <NavLink to="/query">Query</NavLink>
             <NavLink to="/review" className="hide-sm">
@@ -127,12 +136,12 @@ export function Layout() {
           </nav>
         </div>
       </header>
-      <main id="main">
-        <Outlet />
-      </main>
+      <main id="main">{problem ? <ServerGate /> : <Outlet />}</main>
       <footer className="foot">
         <div className="wrap">
-          <span>Rebox — an open graph of people, companies and launches. Every fact carries its source.</span>
+          <span>
+            {card?.description ? `${card.name}, a Rebox graph of ${kindPhrase(kinds, 'and')}.` : 'Rebox — an open graph of people, companies and launches.'} Every fact carries its source.
+          </span>
           <span>
             <Link to="/api">API</Link> · <Link to="/review">Review queue</Link>
           </span>

@@ -6,8 +6,9 @@ import { KindTag, Skel, SourceBadge, entityPath } from '../components/bits';
 import { KEY_ATTRS, edgeTotal, labelOf } from '../lib/facts';
 import { clearCache, useApi, usePredicates, useTitle } from '../lib/hooks';
 import { displayName, plural, relativeTime, valueText } from '../lib/format';
+import { adminTokenKey, locate } from '../lib/servers';
 
-export const TOKEN_KEY = 'rebox.adminToken';
+export const TOKEN_KEY = adminTokenKey(locate(window.location.pathname).key);
 
 function readToken(): string {
   try {

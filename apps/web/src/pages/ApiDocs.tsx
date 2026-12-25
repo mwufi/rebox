@@ -1,6 +1,6 @@
 /** /api — endpoint list with copyable curl examples against the current host. */
 import { CopyButton } from '../components/bits';
-import { useTitle } from '../lib/hooks';
+import { useApi, useTitle } from '../lib/hooks';
 
 interface Endpoint {
   method: 'GET' | 'POST';
@@ -77,7 +77,7 @@ export const ENDPOINTS: Endpoint[] = [
 
 export function ApiPage() {
   useTitle('API');
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+  const origin = useApi().base || (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000');
   return (
     <div className="wrap">
       <header style={{ paddingTop: 34 }}>
@@ -86,7 +86,7 @@ export function ApiPage() {
           The graph, as JSON
         </h1>
         <p className="lede" style={{ marginTop: 10 }}>
-          Everything this explorer shows comes from these endpoints. Reads are public and anonymous, with CORS open for GET. Entities appear as{' '}
+          Everything this explorer shows comes from these endpoints. Reads are public and anonymous unless the server is private, with CORS open to any page. Entities appear as{' '}
           <code className="mono">{'{id, kind, name}'}</code>; every fact carries <code className="mono">layer</code>, <code className="mono">source</code> and{' '}
           <code className="mono">source_ref</code>.
         </p>

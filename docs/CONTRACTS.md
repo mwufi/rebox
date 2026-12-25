@@ -274,6 +274,7 @@ A Rebox server holds one graph with its own vocabulary. An explorer served from 
 - `GET /v0/server` and `/health` answer without a token on every server, so an explorer can tell a private server from a missing one. A token that is not valid is still a 401.
 - `kinds` is every entity kind the vocabulary mentions, and empty for a caller who cannot read. `you.role` is `anonymous`, `ingest`, `admin`, `worker` or `user`. For `user`, `you` also carries `id`, `name`, `layers` (the layers only this account sees) and `local_ids` (§16).
 - CORS: `/v0/*` answers any origin for every method. Callers authenticate with a `Bearer` token and never a cookie, so a page on another origin can do nothing a script outside a browser cannot. `/internal/*` sends no CORS headers.
+- The explorer browses the server that served it at `/` and any other server under `/s/<host[:port]>/…`, with the same pages, so a link carries its server. It reaches other servers over https (plain http only for `localhost`). The list of servers and one account token per server live in the browser's `localStorage`; a token is sent only to the server it was entered for. Kind colours and the home page's examples come from that server's card and predicates.
 
 ## 16. Accounts and personal layers (migration 0009)
 

@@ -1,0 +1,106 @@
+/**
+ * The Rebox servers this explorer knows (CONTRACTS §15). The server that serves the explorer is
+ * "home" and lives at /; any other server is browsed under /s/<host>/, so a link carries its server.
+ */
+
+export interface ServerEntry {
+  key: string;
+  url: string;
+  name?: string;
+  token?: string;
+}
+
+export const HOME = '@home';
+const STORE = 'rebox.servers';
+const KEY_RE = /^[a-z0-9.-]+(:\d{1,5})?$/;
+const LOCAL_RE = /^(localhost|127\.0\.0\.1|\[::1\]|[a-z0-9-]+\.localhost)(:\d+)?$/;
+
+export const isKey = (key: string) => KEY_RE.test(key);
+
+/** The origin a key stands for: plain http only for a server on this machine. */
+export const urlOfKey = (key: string) => `${LOCAL_RE.test(key) ? 'http' : 'https'}://${key}`;
+
+/** Parses what a person typed into {key, url}; null when it is not a server address. */
+export function parseServerUrl(input: string, homeOrigin: string): { key: string; url: string } | null {
+  const text = input.trim();
+  if (!text) return null;
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : urlOfKey(text.replace(/\/.*$/, ''));
+  let u: URL;
+  try {
+    u = new URL(withScheme);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  if (u.origin === homeOrigin) return { key: HOME, url: '' };
+  return isKey(u.host) ? { key: u.host, url: u.origin } : null;
+}
+
+export function readServers(): ServerEntry[] {
+  let saved: ServerEntry[] = [];
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORE) ?? '[]') as unknown;
+    if (Array.isArray(raw)) {
+      saved = raw.filter(
+        (e): e is ServerEntry => typeof e?.key === 'string' && typeof e?.url === 'string' && (e.key === HOME || isKey(e.key)),
+      );
+    }
+  } catch {
+    saved = [];
+  }
+  const home = saved.find((e) => e.key === HOME) ?? { key: HOME, url: '' };
+  return [{ ...home, url: '' }, ...saved.filter((e) => e.key !== HOME)];
+}
+
+function writeServers(list: ServerEntry[]) {
+  try {
+    localStorage.setItem(STORE, JSON.stringify(list));
+  } catch {
+    // storage unavailable: the list lasts for this page view
+  }
+}
+
+/** Adds a server or updates the one with the same key; `token: undefined` forgets its token. */
+export function saveServer(entry: ServerEntry): ServerEntry[] {
+  const list = readServers();
+  const i = list.findIndex((e) => e.key === entry.key);
+  const clean: ServerEntry = { key: entry.key, url: entry.key === HOME ? '' : entry.url };
+  if (entry.name) clean.name = entry.name;
+  if (entry.token) clean.token = entry.token;
+  if (i >= 0) list[i] = clean;
+  else list.push(clean);
+  writeServers(list);
+  return list;
+}
+
+export function removeServer(key: string): ServerEntry[] {
+  const list = readServers().filter((e) => e.key === HOME || e.key !== key);
+  writeServers(list);
+  return list;
+}
+
+export interface Located {
+  key: string;
+  /** Router basename: '' at home, '/s/<host>' elsewhere. */
+  basename: string;
+}
+
+/** Which server a page path belongs to. */
+export function locate(pathname: string): Located {
+  const m = /^\/s\/([^/]+)(?:\/|$)/.exec(pathname);
+  const key = m ? decodeURIComponent(m[1]!).toLowerCase() : '';
+  return m && isKey(key) ? { key, basename: `/s/${key}` } : { key: HOME, basename: '' };
+}
+
+/** The address of a page on a server, for a full page load. */
+export const serverHref = (key: string, path = '/') => (key === HOME ? path : `/s/${key}${path}`);
+
+/** The entry for a located key: the saved one, or a fresh one for a server first met through a link. */
+export function entryFor(key: string, list: ServerEntry[] = readServers()): ServerEntry {
+  return list.find((e) => e.key === key) ?? { key, url: key === HOME ? '' : urlOfKey(key) };
+}
+
+export const hostLabel = (e: ServerEntry, homeHost: string) => (e.key === HOME ? homeHost : e.key);
+
+/** The admin token (Review page) is kept per server, so it is never sent to another one. */
+export const adminTokenKey = (key: string) => (key === HOME ? 'rebox.adminToken' : `rebox.adminToken:${key}`);
