@@ -158,43 +158,47 @@ export function GraphTile({ server, name, size = 28 }: { server: ServerEntry; na
   );
 }
 
-/** Shown in place of the page when the current server is private, refused the token, or is down. */
+/** Shown in place of the page when the current graph is private, refused the token, or is down. */
 export function ServerGate() {
   const session = useSession();
   const { server, card, problem } = session;
   const host = hostLabel(server, homeHost());
   const name = (problem === 'changed' ? undefined : card?.name) ?? server.name ?? host;
   return (
-    <div className="wrap server-gate">
-      <span className="muted">{host}</span>
-      {problem === 'unreachable' ? (
-        <>
-          <h1 className="page-title">No answer from {name}</h1>
-          <p className="lede">
-            It is down, or it has moved to a new address. If you know the new address, add it: when it proves it is the same graph, your sign-in and saved items carry
-            over.
-          </p>
-        </>
-      ) : problem === 'changed' ? (
-        <>
-          <h1 className="page-title">This address no longer proves it is {name}</h1>
-          <p className="lede">
-            Your token was not sent. Whoever answers at {host} now does not hold the key {name} had when you signed in. It may have moved or been rebuilt, or the address may
-            belong to someone else.
-          </p>
-          <p className="lede">Sign in again only if whoever runs {name} told you about the change. Otherwise forget the token and browse it as a visitor.</p>
-          <SignIn />
-          <Button variant="ghost" size="sm" onClick={session.signOut}>
-            Forget the saved token
-          </Button>
-        </>
-      ) : (
-        <>
-          <h1 className="page-title">{problem === 'denied' ? `Your sign-in to ${name} has ended` : `${name} is private`}</h1>
-          {card?.description && <p className="lede">{card.description}</p>}
-          <SignIn />
-        </>
-      )}
+    <div className="server-gate">
+      <div className="full-sheet">
+        {problem === 'unreachable' ? (
+          <>
+            <h1>No answer from {name}</h1>
+            <p>
+              It is down, or it has moved to a new address. If you know the new address, add it: when it proves it is the same graph, your sign-in and saved items carry
+              over.
+            </p>
+            <Button size="lg" onClick={session.refresh}>
+              Try again
+            </Button>
+          </>
+        ) : problem === 'changed' ? (
+          <>
+            <h1>This address no longer proves it is {name}</h1>
+            <p>
+              Your token was not sent. Whoever answers at {host} now does not hold the key {name} had when you signed in. It may have moved or been rebuilt, or the address
+              may belong to someone else.
+            </p>
+            <p>Sign in again only if whoever runs {name} told you about the change. Otherwise forget the token and browse it as a visitor.</p>
+            <SignIn />
+            <Button variant="ghost" size="sm" onClick={session.signOut}>
+              Forget the saved token
+            </Button>
+          </>
+        ) : (
+          <>
+            <h1>{problem === 'denied' ? `Your sign-in to ${name} has ended` : `${name} is private`}</h1>
+            {card?.description && <p>{card.description}</p>}
+            <SignIn />
+          </>
+        )}
+      </div>
     </div>
   );
 }

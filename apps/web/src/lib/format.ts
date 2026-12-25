@@ -64,7 +64,7 @@ export function edgeProps(v: unknown): string {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return '';
   return Object.entries(v as Record<string, unknown>)
     .filter(([, x]) => x !== null && x !== undefined && x !== '')
-    .map(([k, x]) => (k === 'title' || k === 'role' ? valueText(x) : `${k} ${valueText(x)}`))
+    .map(([k, x]) => (k === 'title' || k === 'role' || k === 'note' ? valueText(x) : `${k} ${valueText(x)}`))
     .join(' · ');
 }
 
@@ -127,6 +127,11 @@ export const KINDS = ['person', 'company', 'launch', 'event', 'place'] as const;
 
 export const kindLabel = (k: string, n = 2) =>
   n === 1 ? k : ({ person: 'people', company: 'companies', launch: 'launches', series: 'series' } as Record<string, string>)[k] ?? (/[^aeiou]y$/.test(k) ? `${k.slice(0, -1)}ies` : `${k}s`);
+
+export const titled = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** "a company", "an author" */
+export const oneKind = (k: string) => `${/^[aeiou]/.test(k) ? 'an' : 'a'} ${kindLabel(k, 1)}`;
 
 /** "a person, company or launch" / "people, companies and launches" from the first three kinds. */
 export function kindPhrase(kinds: readonly string[], join: 'or' | 'and'): string {

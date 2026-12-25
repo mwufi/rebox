@@ -59,12 +59,12 @@
   margin-top: 16px;
 }
 
-.search-results h2 {
+.search-results section > h2 {
   margin: 24px 0 4px;
   font-size: var(--t-md);
 }
 
-.search-results ul {
+.search-results section > ul:not(.home-recent) {
   margin: 0 -10px;
   padding: 0;
   list-style: none;
