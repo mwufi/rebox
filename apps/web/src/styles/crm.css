@@ -471,7 +471,15 @@ li:hover > .crm-reveal,
 /* The private side of an entry, on its page. */
 
 .crm-panel {
-  margin: 0 0 32px;
+  margin: 0 -16px 8px;
+  padding: 4px 16px 16px;
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--space-paper) 45%, var(--paper));
+}
+
+/* The row controls keep the colours they have on white, mixed into the paper. */
+.crm-panel .tabs-bar {
+  border-color: color-mix(in srgb, var(--space-ink) 22%, transparent);
 }
 
 .crm-panel > .tabs {
@@ -482,7 +490,7 @@ li:hover > .crm-reveal,
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--ink-3);
+  color: var(--space-ink, var(--ink-3));
   font-size: var(--t-sm);
 }
 

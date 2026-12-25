@@ -1,5 +1,5 @@
 /** Every entry of one kind, as a table or a gallery. All of its state is in the address, so a link reopens it. */
-import { Columns3, Download, Ellipsis, LayoutGrid, Link2, Lock, Pencil, Plus, Rows3, Save, Trash2, Upload, Users } from 'lucide-react';
+import { Columns3, Download, Ellipsis, LayoutGrid, Link2, Pencil, Plus, Rows3, Save, Trash2, Upload, User, Users } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Filters, canFilter } from '../components/Filters';
@@ -188,7 +188,7 @@ function KindTable({ kind }: { kind: string }) {
             ? [
                 {
                   label: view.shared ? 'Keep to myself' : 'Share with the team',
-                  icon: view.shared ? <Lock size={15} /> : <Users size={15} />,
+                  icon: view.shared ? <User size={15} /> : <Users size={15} />,
                   onSelect: () =>
                     void attempt(async () => {
                       const next = await share(view, !view.shared);

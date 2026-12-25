@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { EntityRef } from '../../api';
+import type { PrivateSpace } from '../../lib/audience';
 import type { Option } from '../Entity';
 import type { MenuItem } from '../Menu';
 
@@ -52,6 +53,8 @@ export interface DataRow {
   /** What the row is about: gives the first column its picture, name and link. */
   entity: EntityRef;
   values: Record<string, unknown>;
+  /** Columns whose value here only some can see. */
+  spaces?: Record<string, PrivateSpace>;
 }
 
 export interface TableSort {

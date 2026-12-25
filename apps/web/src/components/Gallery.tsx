@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { avatarOf, displayName } from '../lib/format';
-import { isBlank, type DataRow } from '../ui';
+import { PrivateMark, isBlank, type DataRow } from '../ui';
 
 export function Gallery({ label, rows, subtitle, hasMore, loading, onLoadMore, hrefOf }: { label: string; rows: DataRow[]; subtitle: (row: DataRow) => string; hasMore: boolean; loading: boolean; onLoadMore: () => void; hrefOf: (row: DataRow) => string }) {
   const [tall, setTall] = useState(false);
@@ -30,7 +30,9 @@ export function Gallery({ label, rows, subtitle, hasMore, loading, onLoadMore, h
                   setTall(isTall);
                 }}
               />
-              <span className="gallery-name">{displayName(row.entity)}</span>
+              <span className="gallery-name">
+                {displayName(row.entity)} <PrivateMark id={row.entity.id} />
+              </span>
               <span className="gallery-sub">{subtitle(row)}</span>
             </Link>
           </li>

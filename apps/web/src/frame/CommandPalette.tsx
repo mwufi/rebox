@@ -9,12 +9,14 @@ import { useGraphSearch } from '../lib/graphSearch';
 import { serverHref } from '../lib/servers';
 import { useSession } from '../lib/session';
 import { useKindCounts } from '../lib/stats';
-import { Avatar } from '../ui';
+import { Avatar, PrivateMark } from '../ui';
 
 interface Entry {
   key: string;
   icon: ReactNode;
   label: string;
+  /** The entry it opens, to mark one that not everyone can see. */
+  id?: string;
   hint?: string;
   go: () => void;
 }
@@ -64,6 +66,7 @@ function Results({ close }: { close: () => void }) {
         key: `${g.server.key}|${h.id}`,
         icon: <Avatar entity={h} size={24} />,
         label: displayName(h),
+        id: h.id,
         hint: kindLabel(h.kind, 1),
         go: () => {
           const path = `/e/${encodeURIComponent(h.id)}`;
@@ -138,6 +141,7 @@ function Results({ close }: { close: () => void }) {
                 <div key={entry.key} id={`${listId}-${index}`} role="option" aria-selected={index === at} className="palette-row" onMouseMove={() => setActive(index)} onClick={entry.go}>
                   <span className="palette-icon">{entry.icon}</span>
                   <span className="menu-label">{entry.label}</span>
+                  {entry.id && <PrivateMark id={entry.id} />}
                   {entry.hint && <span className="menu-hint">{entry.hint}</span>}
                 </div>
               );

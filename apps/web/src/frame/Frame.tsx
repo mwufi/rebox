@@ -3,6 +3,7 @@ import { Dialog as Base } from '@base-ui/react/dialog';
 import { Menu as MenuIcon, Search } from 'lucide-react';
 import { Suspense, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
+import { AccessIcon, SeeingNotice } from '../components/Audience';
 import { AddContext } from '../components/AddEntry';
 import { Boundary } from '../components/Boundary';
 import { NewEntry, type Asked } from '../components/EditFact';
@@ -77,6 +78,7 @@ export function Layout() {
   const rail = servers.length > 1;
   const page = (
     <main id="main" ref={sheet} className={`sheet${pathname === '/' || problem ? ' on-frame' : ''}`}>
+      <SeeingNotice />
       <MovedNotice />
       <StaleNotice />
       {problem ? (
@@ -113,7 +115,9 @@ export function Layout() {
                     </Base.Popup>
                   </Base.Portal>
                 </Base.Root>
-                <span className="topbar-name">{card?.name ?? server.name ?? hostLabel(server, window.location.host)}</span>
+                <span className="topbar-name">
+                  {card?.name ?? server.name ?? hostLabel(server, window.location.host)} <AccessIcon access={card?.access} />
+                </span>
                 {!problem && <IconButton variant="frame" label="Search" icon={<Search size={20} />} onClick={openSearch} tooltip={false} />}
               </header>
               {page}

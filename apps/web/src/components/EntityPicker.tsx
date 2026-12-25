@@ -4,6 +4,7 @@ import type { EntityRef, SearchHit } from '../api';
 import { useApi, useDebounced } from '../lib/hooks';
 import { KindTag } from './bits';
 import { displayName } from '../lib/format';
+import { PrivateMark } from '../ui';
 
 export interface SuggestProps {
   q: string;
@@ -80,6 +81,7 @@ export function Suggest({ q, kind, open, onPick, onClose, children, limit = 8, e
                 onClick={(e) => e.preventDefault()}
               >
                 <span className={`elink-name${h.name ? '' : ' unnamed'}`}>{displayName(h)}</span>
+                <PrivateMark id={h.id} />
                 <KindTag kind={h.kind} />
               </a>
             </li>

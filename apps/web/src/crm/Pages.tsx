@@ -1,7 +1,6 @@
 /** The pages under /crm/:space. */
-import { Lock, Users } from 'lucide-react';
 import { Navigate, Route, Routes, useParams } from 'react-router-dom';
-import { ButtonLink, EmptyState } from '../ui';
+import { ButtonLink, EmptyState, SpaceIcon } from '../ui';
 import { PipelinePage } from './Board';
 import type { SpaceId } from './client';
 import { ImportPage } from './Import';
@@ -22,7 +21,7 @@ export default function CrmRoutes() {
   const space = useSpace(allowed ? (id as SpaceId) : 'me', allowed);
   if (!allowed) {
     return (
-      <EmptyState title={id === 'team' ? 'This is for the team' : 'Sign in to keep your own notes'} icon={id === 'team' ? <Users /> : <Lock />} action={<ButtonLink to="/">Go home</ButtonLink>}>
+      <EmptyState title={id === 'team' ? 'This is for the team' : 'Sign in to keep your own notes'} icon={<SpaceIcon space={id === 'team' ? 'team' : 'me'} size={24} />} action={<ButtonLink to="/">Go home</ButtonLink>}>
         {id === 'team' ? 'Editors and up share pipelines and notes here. An owner of this graph can make you one.' : 'Pipelines, notes and tasks here belong to your account.'}
       </EmptyState>
     );
