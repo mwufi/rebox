@@ -230,6 +230,7 @@ Every decision writes `resolution_log`. Batch-local cache so one batch resolves 
 | `REBOX_MOVED_TO` | api | set at an address the server has left: the address it lives at now, shown as `moved_to` on the card so explorers follow it (§15) |
 | `REBOX_SETUP_TOKEN` | api | 32 or more characters; makes the first owner (§18) |
 | `REBOX_SESSION_DAYS` | api | `30` (how long a browser stays signed in, §18) |
+| `REBOX_ALERT_URL`, `REBOX_BACKUP_MAX_AGE_HOURS` | api | unset (§51) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `COSIGN_CLIENT_ID` | api (optional) | offer sign-in with that provider (§18, docs/SIGN_IN.md) |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`, `OIDC_TRUST_EMAIL` | api (optional) | offer sign-in with the graph's own OpenID Connect provider (§18) |
 | `USER_AGENT` | worker | `rebox-bot/0.1 (+https://rebox.example)` |
@@ -450,3 +451,15 @@ A server set up with `./rebox up` has no vocabulary until its owner picks a temp
 - The first template also sets `access` and `writes`. A later one leaves them alone.
 - Table `template` lists the templates in use. An upgrade runs their SQL again, so new predicates arrive without a migration.
 - Sample entries live in `public/sample`, written by `sample-connector-000000` with trust 0.1. Removing the sample deletes them, except an entry that anyone has written about in another layer, private ones included: that one stays with its sample facts and counts as `kept`.
+
+## 51. Health and alerts (migration 0052)
+
+`GET /health` answers 200 while the API reaches its database and 503 otherwise, without a token. Point an outside monitor at it: a server that is down cannot say so itself.
+
+| Method + path | Effect |
+| --- | --- |
+| `GET /v0/admin/health` | owner: `{ok, version, problems: [{id, message}], last_backup: {at, file, bytes}, disk: {free, total}, alerts}` |
+| `POST /v0/admin/health/test` | owner: sends a test message to `REBOX_ALERT_URL`; 409 when it is not set or does not answer |
+
+- Problems: the last backup failed, or none for `REBOX_BACKUP_MAX_AGE_HOURS` (unset = nobody makes backups here); a bot of `REBOX_SOURCES` whose newest job used up its retries; bots that have picked up nothing for 6 hours; less than 2 GB of free disk.
+- The API checks every 5 minutes and writes each new problem to its log. With `REBOX_ALERT_URL` it also posts `{"text"}` there, once when a problem starts and once when it is over. Table `problem` holds what was told, so restarts and a second API instance do not repeat it. A message that did not arrive is tried again at the next check.

@@ -5,6 +5,8 @@ import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createDb } from './db.js';
+import { watchHealth } from './health.js';
+import { createSettings } from './settings.js';
 import { createVocabCache } from './vocab.js';
 import { wikiSettingsFromEnv } from './wiki/model.js';
 import { createWriter } from './writer.js';
@@ -21,11 +23,15 @@ const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(JSON.stringify({ at: new Date().toISOString(), level: 'info', msg: 'listening', port: info.port, env: config.env }));
 });
 
+const settings = createSettings(db, config);
+const stopWatching = watchHealth({ db, config, name: async () => (await settings.get()).name, log: (line) => console.log(JSON.stringify(line)) });
+
 let stopping = false;
 function shutdown(signal: string) {
   if (stopping) return;
   stopping = true;
   console.log(JSON.stringify({ at: new Date().toISOString(), level: 'info', msg: 'shutting down', signal }));
+  stopWatching();
   const force = setTimeout(() => process.exit(1), 10_000);
   force.unref();
   server.close(() => {
