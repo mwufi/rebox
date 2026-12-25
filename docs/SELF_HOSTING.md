@@ -178,6 +178,14 @@ The old data is replaced only after the backup has been loaded and its counts ch
 
 An upgrade makes a backup first. If the new version does not start, or you don't like it, `./rebox rollback` returns to the version and the data from before. In a git clone, check out the version you want and then run `./rebox upgrade`.
 
+To check that the images were built from this repository and not changed since, with [GitHub's command line tool](https://cli.github.com):
+
+```bash
+gh attestation verify oci://ghcr.io/mwufi/rebox-api:v1.2.0 --repo mwufi/rebox
+```
+
+Each release from v1.0.0 also has a list of every package inside its images (SBOM), for whoever keeps track of those at your firm.
+
 ## Moving to a new address
 
 People who connected to your graph saved its address. To take them along:

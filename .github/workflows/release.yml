@@ -58,7 +58,7 @@ jobs:
       APP: ${{ matrix.app }}
       ARCH: ${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Build
         run: |
           docker build -f "infra/docker/$APP.Dockerfile" --build-arg "REBOX_VERSION=$TAG" \
@@ -95,3 +95,51 @@ jobs:
           flags=()
           case "$TAG" in *-*) flags+=(--prerelease) ;; esac
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes "${flags[@]}"
+
+  probe:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/attest@v4
+        if: false
+
+  # After the release, so that trouble at GitHub's signing service cannot stop one; run it again then.
+  attest:
+    needs: publish
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        app: [api, worker]
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      APP: ${{ matrix.app }}
+      TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    steps:
+      - name: List what is in the image
+        id: image
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          digest="$(docker buildx imagetools inspect "$IMAGE-$APP:$TAG" --format '{{.Manifest.Digest}}')"
+          echo "digest=$digest" >>"$GITHUB_OUTPUT"
+          docker pull -q "$IMAGE-$APP@$digest"
+          docker save "$IMAGE-$APP@$digest" -o image.tar
+          docker run --rm -v "$PWD:/out" "$TRIVY" image --input /out/image.tar --quiet --format spdx-json --output "/out/rebox-$APP.spdx.json"
+          gh release upload "$TAG" "rebox-$APP.spdx.json" --clobber --repo "$GITHUB_REPOSITORY"
+      - name: Sign where it was built
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ env.IMAGE }}-${{ matrix.app }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
+      - name: Sign the list
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ env.IMAGE }}-${{ matrix.app }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          sbom-path: rebox-${{ matrix.app }}.spdx.json
+          push-to-registry: true

@@ -10,6 +10,16 @@ updates:
     directory: /apps/worker
     schedule: { interval: monthly }
     groups: { python: { patterns: ['*'], update-types: [minor, patch] } }
+  - package-ecosystem: docker
+    directory: /infra/docker
+    schedule: { interval: monthly }
+    groups: { images: { patterns: ['*'], update-types: [minor, patch] } }
+  # A new major version of PostgreSQL cannot read the old one's files, so that is never a bump.
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule: { interval: monthly }
+    groups: { services: { patterns: ['*'], update-types: [minor, patch, digest] } }
+    ignore: [{ dependency-name: postgres, update-types: ['version-update:semver-major'] }]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }
