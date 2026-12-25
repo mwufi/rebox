@@ -1,6 +1,7 @@
 /**
  * Changing the public graph by hand (CONTRACTS §19).
  *   POST /v0/edits                   publish a change, or file it as a suggestion
+ *   POST /v0/match                   whether entries from elsewhere are here already; writes nothing
  *   GET  /v0/edits                   what people changed lately
  *   POST /v0/edits/:id/undo          take a change back
  *   GET  /v0/entities/:id/history    everything that happened to one entity
@@ -17,6 +18,7 @@ import { NO_VIEW, type Tx, type View } from '../db.js';
 import { PEOPLE_LAYER, type Author } from '../edits.js';
 import { canonicalIds, entityRefs } from '../entities.js';
 import { ApiError, badRequest, conflict, notFound } from '../errors.js';
+import { matchEntries } from '../match.js';
 import { entityHistory, findAction, recentEdits, undo } from '../history.js';
 
 const STATUSES = ['open', 'accepted', 'declined', 'withdrawn'] as const;
@@ -115,6 +117,11 @@ export function editRoutes(deps: RouteDeps) {
       return (await present(tx, rows))[0]!;
     });
     return c.json({ published: false, suggestion: row }, 202);
+  });
+
+  app.post('/v0/match', async (c) => {
+    const raw = await body(c, z.unknown());
+    return c.json(await db.withView(PUBLIC, async (tx) => matchEntries(tx, await vocab.get(), raw)));
   });
 
   app.get('/v0/edits', async (c) => {

@@ -735,6 +735,11 @@ export function createClient(opts: ClientOptions = {}) {
     /** Changes the public graph, or what a private space says (CONTRACTS §19, §21). */
     edit: (body: EditBody, space?: 'team' | 'me') =>
       call<{ published: true; entities: Record<string, string>; action: string | null } | { published: false; suggestion: Suggestion }>('POST', space ? `/v0/crm/${space}/edits` : '/v0/edits', { body }),
+    /** Whether entries of another graph are here already, as far as everyone or a private space can see. */
+    match: (entries: { kind: string; name: string | null; keys: Record<string, string[]> }[], space?: 'team' | 'me') =>
+      call<{ entries: { same: EntityRef | null; named: EntityRef[] }[] }>('POST', space ? `/v0/crm/${space}/match` : '/v0/match', { body: { entries } }),
+    /** Takes entries out of a private space, and deletes the ones only it knew. */
+    removeFrom: (space: 'team' | 'me', ids: string[]) => call<{ deleted: number }>('POST', `/v0/crm/${space}/entries/remove`, { body: { ids } }),
     undo: (action: string) => call<{ action: string; kept?: number }>('POST', `/v0/edits/${enc(action)}/undo`, { body: {} }),
     history: (id: string, p: { before?: string | null } & Sig = {}) =>
       call<{ events: HistoryEvent[]; next: string | null }>('GET', `/v0/entities/${enc(id)}/history${qs({ before: p.before })}`, p),

@@ -31,6 +31,7 @@ import {
 } from './settings.js';
 import { TEMPLATES } from './templates.js';
 import { checkRoom } from './room.js';
+import { matchEntries } from '../match.js';
 import { entityIdParam, idParam, logEvents, parse } from './util.js';
 import { FIELD_TYPES } from './values.js';
 
@@ -46,7 +47,7 @@ export function crmRoutes({ audit, db, vocab, writer }: RouteDeps) {
     });
   const identity = identityOf(db);
   /** Whether this request can make the space bigger. */
-  const adds = (c: Ctx) => ['POST', 'PATCH', 'PUT'].includes(c.req.method) && !/\/(remove|preview|finish|undo)$/.test(c.req.path);
+  const adds = (c: Ctx) => ['POST', 'PATCH', 'PUT'].includes(c.req.method) && !/\/(remove|preview|finish|undo|match)$/.test(c.req.path);
   async function open(c: Ctx): Promise<Space> {
     const s = await openSpace(db, identity, c.get('principal'), c.req.param('space')!);
     if (adds(c)) await db.withView(s.view, (tx) => checkRoom(tx, s));
@@ -151,6 +152,10 @@ export function crmRoutes({ audit, db, vocab, writer }: RouteDeps) {
   app.post('/v0/crm/:space/edits', async (c) => {
     const [s, body, v] = [await open(c), await json(c), await vocab.get()];
     return c.json(await editFacts(db, writer, v, s, body));
+  });
+  app.post('/v0/crm/:space/match', async (c) => {
+    const [body, v] = [await json(c), await vocab.get()];
+    return c.json(await within(c, (tx) => matchEntries(tx, v, body)));
   });
   app.post('/v0/crm/:space/entries/remove', async (c) => {
     const body = await json(c);

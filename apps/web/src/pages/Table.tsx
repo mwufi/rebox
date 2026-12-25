@@ -6,6 +6,7 @@ import { Filters, canFilter } from '../components/Filters';
 import { Gallery } from '../components/Gallery';
 import { KindGlyph } from '../components/bits';
 import { useAddEntry } from '../components/AddEntry';
+import { CopyMany } from '../components/CopyTo';
 import { SaveMany } from '../components/SaveToList';
 import { AddManyTo, useSpaceTable } from '../crm/table';
 import { downloadCsv, toCsv } from '../lib/csv';
@@ -324,6 +325,7 @@ function KindTable({ kind }: { kind: string }) {
             <>
               {team.space && <AddManyTo space={team.space} kind={kind} ids={ids} onDone={clear} />}
               <SaveMany ids={ids} onDone={clear} />
+              <CopyMany ids={ids} />
               <Button variant="frame" size="sm" icon={<Download size={15} />} onClick={() => void exportRows(ids)}>
                 Export
               </Button>

@@ -1,5 +1,5 @@
 /** The top of an entry: who or what it is, what can be done with it, and the ways to look at it. */
-import { Braces, Copy, Ellipsis, Link2, Pencil } from 'lucide-react';
+import { Braces, Copy, CopyPlus, Ellipsis, Link2, Pencil } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { EntityView } from '../api';
@@ -9,6 +9,7 @@ import { useApi } from '../lib/hooks';
 import { useSession } from '../lib/session';
 import { Avatar, Dialog, IconButton, Menu, toast, type MenuItem } from '../ui';
 import { HandleHint, entityPath, graphPath, historyPath } from './bits';
+import { CopyTo, useMayCopy } from './CopyTo';
 import { EditFact, useMayEdit } from './EditFact';
 import { EditButton, useCanChange } from './Editing';
 import { useEntryActions } from './EntryActions';
@@ -34,12 +35,15 @@ export function EntryHeader({ view, tab, children }: { view: EntityView; tab: 'o
   const kind = kindLabel(view.kind, 1);
   const may = useMayEdit();
   const [renaming, setRenaming] = useState(false);
+  const mayCopy = useMayCopy() && view.id.startsWith('rbx:');
+  const [copying, setCopying] = useState(false);
   const actions = useEntryActions(view);
   const named = view.facts.find((f) => f.predicate === 'name');
   const canChange = useCanChange();
   const mine = named ? canChange(named) : may && view.id.startsWith('rbx:');
   const more: MenuItem[] = [
     ...(mine ? [{ label: 'Rename', icon: <Pencil size={15} />, onSelect: () => setRenaming(true) }] : []),
+    ...(mayCopy ? [{ label: 'Copy to another graph', icon: <CopyPlus size={15} />, onSelect: () => setCopying(true) }] : []),
     { label: 'Copy link', icon: <Link2 size={15} />, onSelect: () => void copy(window.location.href, 'Link copied') },
     { label: 'Copy id', icon: <Copy size={15} />, onSelect: () => void copy(view.id, 'Id copied') },
     { label: 'View JSON', icon: <Braces size={15} />, onSelect: () => window.open(`${client.base}/v0/entities/${encodeURIComponent(view.id)}`, '_blank', 'noopener') },
@@ -85,6 +89,7 @@ export function EntryHeader({ view, tab, children }: { view: EntityView; tab: 'o
         {children}
       </nav>
       {actions.dialogs}
+      {copying && <CopyTo ids={[view.id]} open={view} onClose={() => setCopying(false)} />}
       <Dialog open={renaming} onOpenChange={setRenaming} title={`Rename ${displayName(view)}`} width={400}>
         <EditFact entity={entity} predicate="name" fact={named} onDone={() => setRenaming(false)} />
       </Dialog>

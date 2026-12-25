@@ -15,9 +15,10 @@ export function AccessIcon({ access, size = 13 }: { access: ServerCard['access']
   return <Icon size={size} aria-hidden />;
 }
 
-/** Who can see something: a private space in its colour, or everyone the graph lets in. */
-export function Audience({ space }: { space: PrivateSpace | null }) {
-  const { card } = useSession();
+/** Who can see something: a private space in its colour, or everyone the graph lets in (`on`: another graph than the open one). */
+export function Audience({ space, on }: { space: PrivateSpace | null; on?: ServerCard }) {
+  const session = useSession();
+  const card = on ?? session.card;
   return (
     <span className="space-tag" data-space={space ?? undefined}>
       {space ? <SpaceIcon space={space} size={13} /> : <AccessIcon access={card?.access} />}
@@ -27,7 +28,7 @@ export function Audience({ space }: { space: PrivateSpace | null }) {
 }
 
 /** Chooses who will see what is being added. Nothing to choose, nothing shown. */
-export function AudiencePicker({ value, options, onChange }: { value: AddTo; options: AddTo[]; onChange: (to: AddTo) => void }) {
+export function AudiencePicker({ value, options, onChange, card }: { card?: ServerCard; value: AddTo; options: AddTo[]; onChange: (to: AddTo) => void }) {
   const label = useId();
   const name = useId();
   if (options.length < 2) return null;
@@ -40,7 +41,7 @@ export function AudiencePicker({ value, options, onChange }: { value: AddTo; opt
         {options.map((to) => (
           <label key={to} data-space={to === 'everyone' ? undefined : to}>
             <input type="radio" name={name} checked={to === value} onChange={() => onChange(to)} />
-            <Audience space={to === 'everyone' ? null : to} />
+            <Audience space={to === 'everyone' ? null : to} on={card} />
           </label>
         ))}
       </div>

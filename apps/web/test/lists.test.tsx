@@ -75,7 +75,7 @@ describe('lists across servers', () => {
   beforeEach(() => vi.stubGlobal('fetch', mockFetch(publicRoutes()).fetch));
 
   const shelf = (m: ReturnType<typeof mockFetch>, card: ServerCard, key: string, url: string): Shelf => ({
-    server: { key, url }, client: createClient({ base: url, fetch: m.fetch }), name: card.name, layer: `user/${card.you.id}/lists`, idPrefix: `local:list:${card.you.local_ids}`,
+    server: { key, url }, client: createClient({ base: url, fetch: m.fetch }), card, name: card.name, layer: `user/${card.you.id}/lists`, idPrefix: `local:list:${card.you.local_ids}`,
   });
 
   it('a shelf is every signed-in server that answers as an account', async () => {
@@ -159,7 +159,7 @@ describe('lists across servers', () => {
 });
 
 describe('nothing private is copied to another graph', () => {
-  const shelf = (m: ReturnType<typeof mockFetch>): Shelf => ({ server: { key: HOME, url: '' }, client: createClient({ fetch: m.fetch }), name: 'SF Startups', layer: 'user/ada/lists', idPrefix: 'local:list:uaaa-' });
+  const shelf = (m: ReturnType<typeof mockFetch>): Shelf => ({ server: { key: HOME, url: '' }, client: createClient({ fetch: m.fetch }), card: SF, name: 'SF Startups', layer: 'user/ada/lists', idPrefix: 'local:list:uaaa-' });
   const list = (m: ReturnType<typeof mockFetch>) => ({ shelf: shelf(m), id: MEET, name: 'People to meet', items: [] });
   const SECRET = { server: 'firm.example.com', id: 'rbx:company:stealth-fusion', kind: 'company', name: 'Stealth Fusion' };
 
