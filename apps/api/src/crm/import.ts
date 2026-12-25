@@ -13,7 +13,7 @@ import type { Db, Tx } from '../db.js';
 import { entityRefs, type EntityRef } from '../entities.js';
 import { badRequest, conflict, notFound } from '../errors.js';
 import { foldFacts } from '../fold.js';
-import { removedIdentities } from '../removal.js';
+import { namesakes, removedIdentities } from '../removal.js';
 import type { Vocab } from '../vocab.js';
 import type { Writer } from '../writer.js';
 import type { Space } from './access.js';
@@ -54,6 +54,8 @@ const options = z
     /** Use an existing entry when the name is the same and there is no key to go by. */
     match_names: z.boolean().default(false),
     date_order: z.enum(['mdy', 'dmy']).default('mdy'),
+    /** Add new entries that have the name of one that was taken down; otherwise they are left out. */
+    taken_down: z.boolean().default(false),
   })
   .strict()
   .prefault({});
@@ -96,6 +98,8 @@ export interface ParsedRow {
   links: LinkCell[];
   values: { target: number; raw: string }[];
   problems: string[];
+  /** The new entries in it, its own or linked ones, with the name of something that was taken down. */
+  taken_down: { kind: string; name: string }[];
 }
 
 export interface RowContext {
@@ -146,7 +150,7 @@ export function checkSpec(vocab: Vocab, sp: Spec, pipeline: Pipeline | null, fie
 
 export function readRow(cx: RowContext, row: readonly string[]): ParsedRow {
   const { vocab, spec: sp } = cx;
-  const out: ParsedRow = { name: null, keys: [], facts: [], owner: null, note: null, stage: null, value: null, links: [], values: [], problems: [] };
+  const out: ParsedRow = { name: null, keys: [], facts: [], owner: null, note: null, stage: null, value: null, links: [], values: [], problems: [], taken_down: [] };
   const parts = { first_name: '', last_name: '' };
   const link = (m: { predicate: string; kind?: string }): LinkCell => {
     const from = m.kind !== undefined;
@@ -268,9 +272,25 @@ export async function withoutRemoved(tx: Tx, { spec: sp, vocab }: RowContext, ro
   const links = rows.flatMap((r) => r.links);
   const gone = await removedIdentities(tx, vocab, [...rows.map((r) => ({ kind: sp.kind, name: r.name, keys: r.keys })), ...links]);
   const goneLinks = new Set(links.filter((_, i) => gone[rows.length + i]));
-  return rows.map((r, i) =>
-    gone[i] ? { ...r, name: null, keys: [], problems: ['This was removed from the graph on request'] } : { ...r, links: r.links.filter((l) => !goneLinks.has(l)) },
+  return withoutNamesakes(
+    tx,
+    sp,
+    rows.map((r, i) => (gone[i] ? { ...r, name: null, keys: [], problems: ['This was removed from the graph on request'] } : { ...r, links: r.links.filter((l) => !goneLinks.has(l)) })),
   );
+}
+
+/** New entries with only the name of something taken down may be somebody else, so the person decides (`options.taken_down`). */
+async function withoutNamesakes(tx: Tx, sp: Spec, rows: readonly ParsedRow[]): Promise<ParsedRow[]> {
+  const entries = rows.flatMap((r) => [{ of: r, kind: sp.kind, name: r.name, keys: r.keys }, ...r.links.map((l) => ({ of: l, kind: l.kind, name: l.name, keys: l.keys }))]);
+  const same = await namesakes(tx, entries);
+  if (!same.includes(true)) return [...rows];
+  const found = new Map<ParsedRow | LinkCell, { kind: string; name: string }>(entries.flatMap(({ of, kind, name }, i) => (same[i] ? [[of, { kind, name: name! }]] : [])));
+  return rows.map((r) => {
+    const own = found.get(r);
+    const marked = { ...r, taken_down: [own, ...r.links.map((l) => found.get(l))].filter((x) => x !== undefined) };
+    if (sp.options.taken_down) return marked;
+    return own ? { ...marked, name: null, keys: [] } : { ...marked, links: r.links.filter((l) => !found.has(l)) };
+  });
 }
 
 interface Resolved {
@@ -316,6 +336,8 @@ export interface PreviewRow {
   others: EntityRef[];
   /** What the row links to that is not there yet, and comes with it. */
   adds: { kind: string; name: string }[];
+  /** New entries in the row with the name of one that was taken down; left out unless `options.taken_down`. */
+  taken_down: { kind: string; name: string }[];
   problems: string[];
 }
 
@@ -348,7 +370,7 @@ export async function previewRows(tx: Tx, place: Place, sp: Spec, parsed: readon
   });
   return parsed.map((r, i) => {
     const { match, others } = resolved[i]!;
-    if (!usable(r)) return { key: `row-${i}`, name: null, action: 'skip', match: null, others: [], adds: [], problems: r.problems.length ? r.problems : ['Nothing here says which entry this is'] };
+    if (!usable(r)) return { key: `row-${i}`, name: null, action: 'skip', match: null, others: [], adds: [], taken_down: r.taken_down, problems: r.problems.length || r.taken_down.length ? r.problems : ['Nothing here says which entry this is'] };
     return {
       key: match?.entity ?? keys[i]!,
       name: r.name,
@@ -356,6 +378,7 @@ export async function previewRows(tx: Tx, place: Place, sp: Spec, parsed: readon
       match: match && { by: match.by, entity: refs.get(match.entity)! },
       others: others.flatMap((id) => refs.get(id) ?? []),
       adds: adds[i]!,
+      taken_down: r.taken_down,
       problems: r.problems,
     };
   });

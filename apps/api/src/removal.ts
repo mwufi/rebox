@@ -1,6 +1,6 @@
 /** Taking an entity down for good, and keeping it down (CONTRACTS §20). */
 import { sha256Hex } from './auth.js';
-import { forgetEverywhere } from './crm/entries.js';
+import { findByKeys, findByName, forgetEverywhere, type Key } from './crm/entries.js';
 import type { Db, Tx } from './db.js';
 import { getEntity, mergedFrom } from './entities.js';
 import { notFound } from './errors.js';
@@ -89,6 +89,20 @@ export async function removedIdentities(tx: Tx, vocab: Vocab, entries: readonly 
   const hashes = entries.map((e) => e.keys.filter((k) => identity.has(k.predicate)).map((k) => identityHash(e.kind, k.predicate, k.value)));
   const found = new Set((await tx<{ key: string }[]>`select key from removed_key where key = any(${[...new Set(hashes.flat())]}::text[])`).map((r) => r.key));
   return hashes.map((of) => of.some((h) => found.has(h)));
+}
+
+/**
+ * For each entry a person is about to add, whether it has only its name in common with something taken
+ * down: it may be somebody else, so the person decides. Never told to a member (CONTRACTS §20).
+ */
+export async function namesakes(tx: Tx, entries: readonly { kind: string; name: string | null; keys: Key[] }[]): Promise<boolean[]> {
+  const hashes = entries.map((e) => (e.name && sameName(e.name) ? nameHash(e.kind, e.name) : null));
+  const known = new Set((await tx<{ key: string }[]>`select key from removed_key where key = any(${[...new Set(hashes.filter((h) => h !== null))]}::text[])`).map((r) => r.key));
+  const suspects = entries.flatMap((e, i) => (hashes[i] && known.has(hashes[i]) ? [{ i, kind: e.kind, name: e.name!, keys: e.keys }] : []));
+  // One that is on the graph now was let back in, or was somebody else all along.
+  const [byKey, byName] = [await findByKeys(tx, suspects), await findByName(tx, suspects)];
+  const back = new Set(suspects.flatMap(({ i }, n) => (byKey[n]!.length || byName[n]!.length ? [] : [i])));
+  return entries.map((_, i) => back.has(i));
 }
 
 export interface Takedown {
