@@ -5,7 +5,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { entityPath } from '../components/bits';
 import { displayName } from '../lib/format';
 import { useTitle } from '../lib/hooks';
-import { Avatar, Button, ButtonLink, EmptyState, IconButton, Menu, OptionTag, PageHeader, Select, SidePanel, Tooltip, toast } from '../ui';
+import { Avatar, Button, ButtonLink, EmptyState, IconButton, Menu, OptionTag, PageHeader, PrivateMark, Select, SidePanel, Tooltip, toast } from '../ui';
 import { AddCard } from './AddCard';
 import type { Board, Card, CardPatch, Pipeline, Stage } from './client';
 import { EntryProperties, EntrySections, Property, StagePicker, usePanel } from './Entry';
@@ -71,6 +71,7 @@ function CardTile({ card, currency, tags, open, onOpen, onDragStart, onDragEnd, 
         <span className="crm-card-name">
           <Avatar entity={card.entity} size={20} />
           <span>{displayName(card.entity)}</span>
+          <PrivateMark id={card.entity.id} />
           {card.value !== null && <span className="crm-card-value">{moneyText(card.value, currency, true)}</span>}
         </span>
         {card.title && <span className="crm-card-title">{card.title}</span>}

@@ -1,5 +1,5 @@
 /** The graph menu, and the gate shown when the current server will not let us read. */
-import { ChevronsUpDown, Lock, X } from 'lucide-react';
+import { ChevronsUpDown, X } from 'lucide-react';
 import { useState, type CSSProperties, type FormEvent } from 'react';
 import type { ServerCard } from '../api';
 import { HOME, hostLabel, parseServerUrl, serverHref, type ServerEntry } from '../lib/servers';
@@ -7,6 +7,7 @@ import { initials } from '../lib/format';
 import { graphColors } from '../lib/graphColor';
 import { useSession } from '../lib/session';
 import { Button, IconButton, Input, Popover } from '../ui';
+import { AccessIcon, accessName } from './Audience';
 import { SignIn, probe } from './SignIn';
 
 const homeHost = () => window.location.host;
@@ -74,7 +75,10 @@ export function AddServer() {
         <form className="server-found fade-in" onSubmit={finish}>
           <p className="server-found-name">
             {found.card.name}
-            <span className="server-tag">{found.card.access}</span>
+            <span className="server-tag">
+              <AccessIcon access={found.card.access} size={12} />
+              {accessName(found.card.access)}
+            </span>
           </p>
           {found.card.description && <p className="server-found-desc">{found.card.description}</p>}
           <div className="server-form">
@@ -107,6 +111,7 @@ export function AddServer() {
 export function ServerSwitcher() {
   const session = useSession();
   const { server, servers, card } = session;
+  const access = session.problem === 'changed' ? null : accessName(card?.access);
   const label = (session.problem === 'changed' ? undefined : card?.name) ?? server.name ?? hostLabel(server, homeHost());
 
   return (
@@ -115,9 +120,16 @@ export function ServerSwitcher() {
       className="graphs-pop"
       sideOffset={4}
       trigger={
-        <button type="button" className="graph-name">
-          <span>{label}</span>
-          {card?.access === 'private' && <Lock size={13} aria-label="Private" />}
+        <button type="button" className="graph-name" aria-label={[label, access].filter(Boolean).join(', ')}>
+          <span className="graph-name-text">
+            <span>{label}</span>
+            {access && (
+              <span className="graph-name-access">
+                <AccessIcon access={card?.access} size={11} />
+                {access}
+              </span>
+            )}
+          </span>
           <ChevronsUpDown size={14} aria-hidden />
         </button>
       }
@@ -133,10 +145,15 @@ export function ServerSwitcher() {
                 <GraphTile server={s} name={name} />
                 <span className="graph-list-text">
                   <span>{name}</span>
-                  {host !== name && <span className="muted small">{host}</span>}
+                  <span className="muted small">{[host !== name && host, !s.token && 'not signed in'].filter(Boolean).join(' · ')}</span>
                 </span>
               </a>
-              {s.token && <span className="server-tag">signed in</span>}
+              {accessName(s.access) && (
+                <span className="server-tag">
+                  <AccessIcon access={s.access} size={12} />
+                  {accessName(s.access)}
+                </span>
+              )}
               {!current && s.key !== HOME && <IconButton size="sm" label={`Remove ${s.name ?? s.key}`} icon={<X size={14} />} onClick={() => session.forget(s.key)} />}
             </li>
           );

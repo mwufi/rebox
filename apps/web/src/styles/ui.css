@@ -488,6 +488,44 @@ select.field {
 
 /* Tabs. */
 
+/* Who can see a thing. Never colour alone: an icon goes with it. */
+
+[data-space='team'] {
+  --space-paper: var(--team-paper);
+  --space-ink: var(--team-ink);
+}
+
+[data-space='me'] {
+  --space-paper: var(--me-paper);
+  --space-ink: var(--me-ink);
+}
+
+.private-mark {
+  display: inline-flex;
+  flex: none;
+  vertical-align: -0.1em;
+  color: var(--space-ink);
+}
+
+.space-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.space-tag[data-space] {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--space-paper);
+  color: var(--space-ink);
+}
+
+.space-tag b {
+  font-weight: 650;
+}
+
 .tabs-bar {
   display: flex;
   align-items: center;

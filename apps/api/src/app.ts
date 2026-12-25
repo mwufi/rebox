@@ -10,7 +10,7 @@ import { cors } from 'hono/cors';
 import { requestId, type RequestIdVariables } from 'hono/request-id';
 import { callerAddress } from './address.js';
 import { actorOf, createAudit, type Audit } from './audit.js';
-import { authenticate, unauthorized, type Principal } from './auth.js';
+import { authenticate, isMember, unauthorized, type Principal } from './auth.js';
 import type { Config } from './config.js';
 import { crmRoutes } from './crm/routes.js';
 import type { Db } from './db.js';
@@ -120,7 +120,7 @@ export function createApp(given: Deps) {
     if (isApiPath(c.req.path)) {
       const principal = await authenticate(
         deps.config,
-        { authorization: c.req.header('authorization'), viewer: c.req.header('x-rebox-viewer') },
+        { authorization: c.req.header('authorization'), viewer: c.req.header('x-rebox-viewer'), see: c.req.header('x-rebox-see') },
         deps.db,
       );
       c.set('principal', principal);
@@ -129,7 +129,7 @@ export function createApp(given: Deps) {
         c.header('Retry-After', String(wait));
         return c.json({ error: 'rate_limited', message: `too many requests; try again in ${wait} second${wait === 1 ? '' : 's'}`, retry_after: wait }, 429);
       }
-      if (principal.role === 'anonymous' && !isOpenPath(c.req.path) && (await deps.settings.get()).access === 'private') throw unauthorized();
+      if (!isMember(principal) && !isOpenPath(c.req.path) && (await deps.settings.get()).access === 'private') throw unauthorized();
     }
     await next();
   });

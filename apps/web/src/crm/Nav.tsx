@@ -1,6 +1,7 @@
 /** In the sidebar: the pipelines and tasks of each space in use, or one way to start. */
 import { CircleCheck, Kanban, Plus, Settings } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
+import { SpaceIcon } from '../ui';
 import { ready, SPACE_NAME, spacePath, useSpace, useSpaces, type ReadySpace } from './space';
 
 const inUse = (s: ReadySpace) => s.pipelines.length > 0 || s.fields.length > 0 || s.has_tasks;
@@ -18,7 +19,10 @@ function SpaceNav({ space }: { space: ReadySpace }) {
   const { id } = space;
   return (
     <div className="side-group" role="group" aria-label={SPACE_NAME[id]}>
-      <div className="side-heading">{SPACE_NAME[id]}</div>
+      <div className="side-heading">
+        <SpaceIcon space={id} size={13} />
+        {SPACE_NAME[id]}
+      </div>
       {space.pipelines.map((p) => (
         <NavLink key={p.id} to={spacePath(id, `/p/${p.id}`)} className="side-item">
           <Kanban size={16} aria-hidden />

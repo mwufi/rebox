@@ -1,6 +1,7 @@
 /** What happened when (CONTRACTS §14), newest first, by year. */
 import { useState, type ReactNode } from 'react';
 import type { Timeline as TimelineData, TimelineEvent } from '../api';
+import { spaceOfLayer } from '../lib/audience';
 import { eventDate, eventKey, eventSources, groupByYear, isCluster, isHeadline, sourceCount, type SourcedEvent } from '../lib/timeline';
 import { Button, EntityChip } from '../ui';
 import { SourceButton } from './Source';
@@ -31,7 +32,7 @@ function Event({ e }: { e: SourcedEvent }) {
   const sources = eventSources(e);
   const url = e.kind === 'milestone' && !isCluster(e) ? sources[0]?.url : undefined;
   return (
-    <li className={`tl-event${isHeadline(e) ? ' headline' : ''}`} data-kind={e.kind}>
+    <li className={`tl-event${isHeadline(e) ? ' headline' : ''}`} data-kind={e.kind} data-space={(e.fact && spaceOfLayer(e.fact.layer)) ?? undefined}>
       <time className="tl-date" dateTime={e.at} title={date.full}>
         {date.short}
       </time>

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Cell, ColumnRef, EntityRef, Predicate, Query, QueryRow } from '../api';
 import type { CellType, DataColumn, DataRow, Records, TableSort } from '../ui';
+import { spaceOfLayer, type PrivateSpace } from './audience';
 import { YEARLIKE, valueText } from './format';
 import { KEY_ATTRS, incomingLabel, labelOf } from './facts';
 import { onClear, useApi } from './hooks';
@@ -83,10 +84,24 @@ function cellValue(field: Field, cell: Cell | undefined): unknown {
   return field.type === 'text' ? values.map(valueText).join(', ') : values[0];
 }
 
+/** A cell is private when nothing in it is known to everyone. */
+function cellSpace(field: Field, cell: Cell | undefined): PrivateSpace | null {
+  if (!cell?.items.length) return null;
+  if ('crm' in field.ref) return field.ref.space === 'me' ? 'me' : 'team';
+  const spaces = cell.items.map((i) => (i.layer ? spaceOfLayer(i.layer) : null));
+  return spaces.every(Boolean) ? spaces[0]! : null;
+}
+
 export const toRow = (fields: Field[], r: QueryRow): DataRow => ({
   id: r.id,
   entity: r,
   values: Object.fromEntries(fields.map((f) => [f.key, cellValue(f, r.cells?.[f.key])])),
+  spaces: Object.fromEntries(
+    fields.flatMap((f) => {
+      const space = cellSpace(f, r.cells?.[f.key]);
+      return space ? [[f.key, space]] : [];
+    }),
+  ),
 });
 
 export const toColumn = (f: Field, width?: number): DataColumn => ({
