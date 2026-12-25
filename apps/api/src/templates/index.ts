@@ -93,7 +93,8 @@ export async function removeSample(db: Db) {
       where e.home_layer = ${SAMPLE_LAYER} and e.merged_into is null
         and not exists (select 1 from claim c where c.subject = e.id and c.layer_id <> ${SAMPLE_LAYER})
         and not exists (select 1 from claim c where c.object_id = e.id and c.layer_id <> ${SAMPLE_LAYER})
-        and not exists (select 1 from entity m where m.merged_into = e.id)`;
+        and not exists (select 1 from entity m where m.merged_into = e.id)
+        and not exists (select 1 from crm_record r where r.entity_id = e.id)`;
     const [left] = await tx<{ n: number }[]>`select count(*)::int as n from entity where home_layer = ${SAMPLE_LAYER}`;
     return { removed: removed.count, kept: left!.n };
   });

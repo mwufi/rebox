@@ -69,7 +69,7 @@ describe('a server that refuses a saved token', () => {
     ));
     saveServer({ key: HOME, url: '', token: 'rbxu_ada_old' });
     open();
-    expect(await screen.findByRole('heading', { name: 'Firm Graph did not accept your token' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Your sign-in to Firm Graph has ended' })).toBeTruthy();
     expect(screen.queryByRole('status')).toBeNull();
   });
 
