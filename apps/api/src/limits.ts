@@ -36,7 +36,7 @@ export interface Limiter {
   check(c: Context<AppEnv>, p: Principal): number;
 }
 
-export function createLimiter(trustProxy?: boolean, now: () => number = Date.now): Limiter {
+export function createLimiter(trustProxy?: boolean, now = () => Date.now()): Limiter {
   const buckets = new Map<string, { left: number; at: number }>();
   let pruned = now();
 
