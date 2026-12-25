@@ -1,0 +1,182 @@
+/* Rebox explorer: tokens and base.
+ * --g is the graph's own colour (lib/graphColor.ts sets it). The frame is painted with it and it is
+ * the only accent; everything else is white, ink and hairlines. */
+
+:root {
+  color-scheme: light dark;
+  --g: #0c4a57;
+  --frame: light-dark(var(--g), color-mix(in oklab, var(--g) 50%, #08080a));
+  --on-frame: #fff;
+  --on-frame-2: rgb(255 255 255 / 0.74);
+  --on-frame-3: rgb(255 255 255 / 0.56);
+  --frame-hover: rgb(255 255 255 / 0.1);
+  --frame-active: rgb(255 255 255 / 0.17);
+
+  --paper: light-dark(#fff, #151518);
+  --paper-2: light-dark(#f6f6f7, #1d1d21);
+  --card: light-dark(#fff, #1c1c20);
+  --ink: light-dark(#17171b, #f1f1f3);
+  --ink-2: light-dark(#46464e, #c4c4cb);
+  --ink-3: light-dark(#71717b, #94949e);
+  --ink-4: light-dark(#a8a8b1, #62626c);
+  --rule: light-dark(#e2e2e6, #313138);
+  --rule-2: light-dark(#ededf0, #26262b);
+  --hover: light-dark(rgb(20 20 30 / 0.045), rgb(255 255 255 / 0.055));
+  --press: light-dark(rgb(20 20 30 / 0.085), rgb(255 255 255 / 0.1));
+
+  --accent: light-dark(var(--g), color-mix(in oklab, var(--g) 42%, #fff));
+  --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
+  --on-accent: light-dark(#fff, #101013);
+  --focus: var(--accent);
+  --ok: light-dark(#1b7a4b, #6fcf9c);
+  --warn: light-dark(#955c0a, #e6b25a);
+  --bad: light-dark(#c0301d, #ff8a75);
+  --chart: var(--accent);
+  --shadow: 0 0 0 1px light-dark(rgb(20 20 30 / 0.07), rgb(255 255 255 / 0.09)), 0 12px 32px -8px rgb(10 10 20 / 0.24), 0 2px 6px rgb(10 10 20 / 0.07);
+
+  --k-person: light-dark(#2a5fc4, #8fb4ff);
+  --k-company: light-dark(#a35c00, #efb45e);
+  --k-launch: light-dark(#c93f27, #ff9079);
+  --k-event: light-dark(#7440b3, #c4a0f5);
+  --k-place: light-dark(#0f7a64, #6bd0b8);
+  --k-other: light-dark(#5d5d67, #b0b0ba);
+  --skel: light-dark(#eeeef1, #242429);
+  --skel-hi: light-dark(#f7f7f8, #2d2d33);
+
+  --sans: 'Instrument Sans Variable', ui-sans-serif, 'Helvetica Neue', sans-serif;
+  --mono: 'Spline Sans Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  --t-xs: 12px;
+  --t-sm: 13px;
+  --t-md: 14px;
+  --t-lg: 18px;
+  --t-xl: 28px;
+  --t-2xl: 44px;
+
+  --gutter: clamp(16px, 3vw, 32px);
+  --maxw: 1180px;
+  --radius: 6px;
+  --radius-lg: 10px;
+  --ease: cubic-bezier(0.2, 0.7, 0.1, 1);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  background: var(--frame);
+}
+
+body {
+  margin: 0;
+  color: var(--ink);
+  font: 400 var(--t-md) / 1.5 var(--sans);
+  font-variant-numeric: tabular-nums lining-nums;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#root {
+  isolation: isolate;
+  min-height: 100dvh;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+p {
+  margin: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+.mono {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  letter-spacing: -0.01em;
+}
+
+.muted {
+  color: var(--ink-3);
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.small {
+  font-size: var(--t-xs);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.wrap {
+  width: 100%;
+  max-width: calc(var(--maxw) + 2 * var(--gutter));
+  padding: 0 var(--gutter);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

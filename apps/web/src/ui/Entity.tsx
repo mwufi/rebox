@@ -1,0 +1,59 @@
+import { useState, type CSSProperties } from 'react';
+import { Link } from 'react-router-dom';
+import type { EntityRef } from '../api';
+import { avatarOf, displayName, initials } from '../lib/format';
+
+type Pictured = Pick<EntityRef, 'id' | 'kind' | 'name'> & { avatar?: string | null; facts?: { predicate: string; value: unknown }[] };
+
+/** An entry's picture, or its initials when it has none. A cover keeps its own shape. */
+export function Avatar({ entity, size = 24, className }: { entity: Pictured; size?: number; className?: string }) {
+  const src = avatarOf(entity);
+  const [broken, setBroken] = useState(false);
+  const [tall, setTall] = useState(false);
+  const style = { width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.4)) } as CSSProperties;
+  return (
+    <span className={`avatar${tall ? ' tall' : ''} ${className ?? ''}`} data-kind={entity.kind} data-empty={!src || broken || undefined} style={style} aria-hidden="true">
+      {src && !broken ? (
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => setBroken(true)}
+          onLoad={(e) => setTall(e.currentTarget.naturalHeight > e.currentTarget.naturalWidth * 1.25)}
+        />
+      ) : (
+        initials(displayName(entity))
+      )}
+    </span>
+  );
+}
+
+/** A link to an entry: picture and name, on one line. */
+export function EntityChip({ entity, size = 20, tabIndex, href }: { entity: Pictured; size?: number; tabIndex?: number; href?: string }) {
+  return (
+    <Link to={href ?? `/e/${encodeURIComponent(entity.id)}`} className="entity-chip" tabIndex={tabIndex}>
+      <Avatar entity={entity} size={size} />
+      <span>{displayName(entity)}</span>
+    </Link>
+  );
+}
+
+/** The colours an option can have. */
+export const OPTION_COLORS = ['slate', 'blue', 'violet', 'pink', 'red', 'orange', 'amber', 'green', 'teal'] as const;
+export type OptionColor = (typeof OPTION_COLORS)[number];
+
+export interface Option {
+  id: string;
+  label: string;
+  color?: OptionColor;
+}
+
+export function OptionTag({ option }: { option: Option }) {
+  return (
+    <span className="option" data-color={option.color ?? 'slate'}>
+      {option.label}
+    </span>
+  );
+}
