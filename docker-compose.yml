@@ -79,6 +79,9 @@ services:
       INGEST_TOKEN: ${INGEST_TOKEN:-dev-ingest-token}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-dev-admin-token}
       REBOX_ENV: ${REBOX_ENV:-dev}
+      REBOX_NAME: ${REBOX_NAME:-Rebox}
+      REBOX_DESCRIPTION: ${REBOX_DESCRIPTION:-}
+      REBOX_ACCESS: ${REBOX_ACCESS:-public}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       WIKI_MODEL: ${WIKI_MODEL:-claude-haiku-5-5}
       WIKI_PUBLIC: ${WIKI_PUBLIC:-false}
