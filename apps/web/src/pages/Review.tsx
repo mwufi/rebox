@@ -36,9 +36,10 @@ function Queues() {
   const suggestions = useLoad((c, signal) => c.suggestions({ signal }));
   const duplicates = useLoad((c, signal) => c.review('open', { signal }));
   const removals = useLoad((c, signal) => c.removals({ signal }));
+  const held = useLoad((c, signal) => c.removals({ status: 'held', signal }));
   const [picked, setPicked] = useState<string | null>(null);
-  const [n, d, r] = [suggestions.data?.suggestions.length, duplicates.data?.length, removals.data?.length];
-  const loaded = [suggestions, duplicates, removals].every((q) => q.data || q.error);
+  const [n, d, r] = [suggestions.data?.suggestions.length, duplicates.data?.length, (removals.data?.length ?? 0) + (held.data?.length ?? 0)];
+  const loaded = [suggestions, duplicates, removals, held].every((q) => q.data || q.error);
   // Opens on the first queue that holds something, and stays there once it is cleared.
   const first = n ? 'suggestions' : d ? 'duplicates' : r ? 'removals' : 'suggestions';
   useEffect(() => {
@@ -62,7 +63,9 @@ function Queues() {
       id: 'removals',
       label: 'Removals',
       count: r || undefined,
-      content: <Removals error={removals.error} items={removals.data} canRemove={!!card?.you.can?.remove} onItems={removals.setData} onDecided={refresh} />,
+      content: (
+        <Removals error={removals.error} items={removals.data} held={held.data ?? []} canRemove={!!card?.you.can?.remove} onItems={removals.setData} onHeld={held.setData} onDecided={refresh} />
+      ),
     },
   ];
   return (

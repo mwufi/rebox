@@ -254,6 +254,6 @@ export function editRoutes(deps: RouteDeps) {
 export async function waiting(tx: Tx): Promise<number> {
   const [row] = await tx<{ n: number }[]>`
     select ((select count(*) from suggestion where status = 'open') + (select count(*) from review_item where status = 'open')
-            + (select count(*) from removal where status = 'open'))::int as n`;
+            + (select count(*) from removal where status in ('open', 'held')))::int as n`;
   return row!.n;
 }
