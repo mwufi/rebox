@@ -222,13 +222,23 @@ describe('history and undo', () => {
     await t.post('/v0/admin/merge', { from: b, into: a }, steward.auth);
     const events = await history(a);
     expect(events.map((e: any) => e.type)).toEqual(['merge', 'edit', 'edit', 'bot', 'bot'].slice(0, events.length));
-    expect(events[0]).toMatchObject({ by: { id: steward.id }, from: { id: b }, into: { id: a } });
+    expect(events[0]).toMatchObject({ by: { id: steward.id }, from: { id: b }, into: { id: a }, undone: false });
     expect(events[1]).toMatchObject({ by: { name: 'ste' }, note: 'recount', undone: false, changes: [{ predicate: 'headcount', before: { value: 20 }, after: { value: 30 } }] });
     expect(events[2].changes[0].before).toBeNull();
     expect(events.at(-1)).toMatchObject({ type: 'bot', source: 'test' });
     const first = (await t.get(`/v0/entities/${a}/history?limit=2`)).body;
     const rest = (await t.get(`/v0/entities/${a}/history?limit=50&before=${first.next}`)).body;
     expect([...first.events, ...rest.events]).toEqual(events);
+  });
+
+  it('says which merges still stand', async () => {
+    const [a, b] = [await company(), await company()];
+    const merges = async () => (await history(a)).filter((e: any) => e.type !== 'bot').map((e: any) => [e.type, e.undone]);
+    await t.post('/v0/admin/merge', { from: b, into: a }, steward.auth);
+    await t.post('/v0/admin/split', { id: b }, steward.auth);
+    expect(await merges()).toEqual([['split', false], ['merge', true]]);
+    await t.post('/v0/admin/merge', { from: b, into: a }, steward.auth);
+    expect(await merges()).toEqual([['merge', false], ['split', true], ['merge', true]]);
   });
 
   it('undo puts back the value before, and can itself be undone', async () => {
@@ -294,6 +304,15 @@ describe('history and undo', () => {
 });
 
 describe('reporting a duplicate', () => {
+  it('leaves the queue when somebody merges the pair from elsewhere', async () => {
+    const [a, b, c] = [await company(), await company(), await company()];
+    const { review_id } = (await t.post(`/v0/entities/${a}/duplicate`, { of: b }, member.auth)).body;
+    const other_id = (await t.post(`/v0/entities/${a}/duplicate`, { of: c }, member.auth)).body.review_id;
+    await t.post('/v0/admin/merge', { from: b, into: a }, steward.auth);
+    const open = (await t.get('/v0/review', steward.auth)).body.map((i: any) => i.id);
+    expect([open.includes(review_id), open.includes(other_id)]).toEqual([false, true]);
+  });
+
   it('puts the pair in the review queue once', async () => {
     const [a, b] = [await company(), await company()];
     const r = await t.post(`/v0/entities/${a}/duplicate`, { of: b, note: 'same website' }, member.auth);

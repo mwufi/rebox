@@ -166,7 +166,7 @@ Columns and sorting (all optional), so one request fills a page of a table:
 | Method + path | Effect |
 | --- | --- |
 | `GET /v0/review?status=open` | `[review_item + candidate EntityRefs]` |
-| `POST /v0/admin/merge {"from","into","review_id?"}` | sets `entity.merged_into`, logs `merge_log`, resolves review item, emits `change` op `merge` |
+| `POST /v0/admin/merge {"from","into","review_id?"}` | sets `entity.merged_into`, logs `merge_log`, resolves the review item and any open duplicate report of the same two, emits `change` op `merge` |
 | `POST /v0/admin/split {"id"}` | clears `merged_into`, logs, emits `split` |
 | `POST /v0/admin/review/:id/dismiss` | marks dismissed |
 | `POST /v0/admin/predicates {"predicates": [{id, subject_kinds, object_kind, cardinality, meta}]}` | adds or replaces up to 200 predicates → `{"created", "updated"}`. A kind exists once a predicate names it. An attribute cannot become an edge or the reverse (409). `meta.options` lists the values a text attribute can have; a person's edit with another value is refused, a bot's claim is not. `meta.hidden` keeps a predicate and its facts, and tells explorers to stop showing and offering it |
@@ -434,7 +434,7 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 - A new thing gets the id the worker would mint for the same identity (§3), or a random one when it has none. If something of that kind already has the same website, domain or handle, the request is refused with the entity to use. A suggestion that hits this when it is accepted adds its facts to the existing entity, which keeps its name.
 - **Suggestions** need a source or a note. They are checked in full when filed (the write is run and rolled back), are visible only to their author and to stewards, and are not claims until accepted. Accepting publishes them under the author's name with `approved_by`. An account can have 100 open, and 100 open duplicate reports.
 - `current` on each change of a suggestion is what the public graph says at that moment.
-- **History** events have a `type`: `edit` (`id`, `by`, `approved_by`, `note`, `layer`, `undoes`, `undone`, `changes: [{subject, predicate, object, before, after}]`), `merge` / `split` (`from`, `into`, `by`), and `bot` (`worker`, `source`, `layer`, `facts` first written that day). Row-level security applies: Team edits show only to the Team.
+- **History** events have a `type`: `edit` (`id`, `by`, `approved_by`, `note`, `layer`, `undoes`, `undone`, `changes: [{subject, predicate, object, before, after}]`), `merge` / `split` (`from`, `into`, `by`, `undone`; `/v0/admin/split` takes back a merge that is not undone), and `bot` (`worker`, `source`, `layer`, `facts` first written that day). Row-level security applies: Team edits show only to the Team.
 - **Undo** puts back every fact the action changed, as a new action. It is refused while a newer change to any of them stands. On the public graph a steward may undo anything, and a person who may publish their own; in the Team space anyone in the Team. Undoing the change that created a page removes the page if nothing else mentions it.
 - `you.waiting` on the card of a steward counts open suggestions, review items and removal requests.
 
@@ -453,7 +453,7 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 - The reason an owner gives is kept with the opaque id. Do not write the person's name in it.
 - What it does not reach: files in the raw store (`RAW_STORE`), backups, copies on other servers, and the text of other entries' facts, such as a milestone that names the person. Someone known only by name, with no handle or site, can be collected again under a new id.
 
-## 21. The CRM (migrations 0030, 0031)
+## 21. The CRM (migrations 0030 to 0032)
 
 Private working notes on top of the graph: owners, custom fields, pipelines, notes, tasks and who knows whom, about any entity, public or private. Code: `apps/api/src/crm/`.
 
@@ -471,7 +471,7 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 
 | Method + path | Effect |
 | --- | --- |
-| `GET /` | `{space, can_manage, currency, fields, pipelines, people, former_people, templates}` |
+| `GET /` | `{space, can_manage, currency, fields, pipelines, has_tasks, people, former_people, templates}` |
 | `PATCH / {"currency"}` | three-letter code, for display |
 | `POST /templates {"template"}` | adds a template's fields and pipelines; ones already there by name are left alone |
 | `POST /fields {"kind" or "pipeline_id", "name", "type", "options?"}`, `PATCH /fields/:id {"name?", "options?", "position?"}`, `DELETE /fields/:id` | a field on every entry of a kind, or on every card of a pipeline. Types: `text`, `number`, `currency`, `date`, `checkbox`, `select`, `multi_select`, `member`, `entry`, `url`. The type cannot change |
@@ -499,8 +499,9 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 4. `POST /imports/:id/finish`. `POST /imports/:id/undo` takes back what it added and puts back values it replaced; an entry someone has worked on since stays, and `kept` counts those.
 
 - `mapping` has one item per column, or null to leave it out: `{to: name}`, `first_name`, `last_name`, `{to: fact, predicate}`, `{to: field, field}`, `{to: new_field, name, type}`, `owner`, `stage`, `value`, `note`, `{to: link, predicate, by: "name" or an identity predicate}`, `{to: link_prop, predicate, prop}`.
-- `options`: `overwrite` (default false: only empty values are filled), `match_names` (default false: an exact, unique name is a suggestion, not a match), `date_order` (`mdy` or `dmy`).
+- `options`: `overwrite` (default false: only what is empty is filled, on an entry and on its card), `match_names` (default false: an exact, unique name is a suggestion, not a match), `date_order` (`mdy` or `dmy`).
 - The names of entries, fields, options, pipelines and stages are one line: a line break or control character in one becomes a space.
+- An amount that names another currency than the space's (`€3M`, `3M EUR`) is left out and listed under `problems`: nothing converts it.
 - A CSV cell that a spreadsheet would run as a formula is exported with a leading `'`, which an import takes off again.
 
 **In `POST /v0/query`** (§6), so team knowledge and facts combine in one question. `space` is `team` unless given.

@@ -7,8 +7,9 @@ import { displayName, kindLabel } from '../lib/format';
 import { clearCache, useApi } from '../lib/hooks';
 import { useSession } from '../lib/session';
 import { sentence } from '../lib/signin';
-import { Button, Dialog, Input, Labeled, toast, type MenuItem } from '../ui';
+import { Button, Dialog, Input, Labeled, Select, toast, type MenuItem } from '../ui';
 import { EntityPicker } from './EntityPicker';
+import { mergedToast } from './merged';
 
 type Entry = Pick<EntityRef, 'id' | 'kind' | 'name'>;
 
@@ -50,16 +51,27 @@ export function ReportDuplicate({ entity, onClose }: { entity: Entry; onClose: (
   const client = useApi();
   const { refresh } = useSession();
   const [of, setOf] = useState('');
+  const [keep, setKeep] = useState<'this' | 'other'>('this');
+  const steward = useSession().card?.you.can?.review;
+  const merge = async () => {
+    const [from, into] = keep === 'this' ? [of, entity.id] : [entity.id, of];
+    await client.merge({ from, into });
+    clearCache();
+    mergedToast(client, [from]);
+  };
+  const report = async () => {
+    await client.reportDuplicate(entity.id, of);
+    toast('Sent to the stewards');
+  };
   return (
     <Ask
       title={`Is ${displayName(entity)} here twice?`}
-      action="Send to the stewards"
+      action={steward ? 'Merge' : 'Send to the stewards'}
       ready={!!of && of !== entity.id}
       onClose={onClose}
       onSend={async () => {
-        await client.reportDuplicate(entity.id, of);
+        await (steward ? merge() : report());
         refresh();
-        toast('Sent to the stewards');
         onClose();
       }}
     >
@@ -67,6 +79,22 @@ export function ReportDuplicate({ entity, onClose }: { entity: Entry; onClose: (
         <span className="labeled-name">The same as</span>
         <EntityPicker label="The same as" kind={entity.kind} value={of} onChange={setOf} placeholder={`Find the other ${kindLabel(entity.kind, 1)}`} />
       </div>
+      {steward && (
+        <Labeled label="Keep">
+          {(id) => (
+            <Select
+              id={id}
+              label="Keep"
+              value={keep}
+              onChange={(v) => setKeep(v as 'this' | 'other')}
+              options={[
+                { value: 'this', label: 'This entry' },
+                { value: 'other', label: 'The other entry' },
+              ]}
+            />
+          )}
+        </Labeled>
+      )}
     </Ask>
   );
 }
@@ -90,6 +118,24 @@ export function AskRemoval({ entity, onClose }: { entity: Entry; onClose: () => 
     >
       <Labeled label="Why">{(id) => <Input id={id} maxLength={1000} placeholder="This is me and I want to be taken off" value={reason} onChange={(e) => setReason(e.target.value)} />}</Labeled>
     </Ask>
+  );
+}
+
+/** For a visitor, who has no account to ask with: whom to write to. */
+export function WhoToAsk({ entity, contact, onClose }: { entity: Entry; contact: string; onClose: () => void }) {
+  const name = displayName(entity);
+  const page = `${window.location.origin}${window.location.pathname}`;
+  const href = /^https?:\/\/\S+$/.test(contact)
+    ? contact
+    : /^[^\s@]+@[^\s@]+$/.test(contact)
+      ? `mailto:${contact}?subject=${encodeURIComponent(`Remove ${name}`)}&body=${encodeURIComponent(`Please remove this page:\n${page}\n`)}`
+      : null;
+  return (
+    <Dialog open onOpenChange={onClose} title={`Ask to remove ${name}`}>
+      <p>
+        Write to {href ? <a className="text-link" href={href}>{contact}</a> : <b>{contact}</b>} and say which page it is. You do not need an account.
+      </p>
+    </Dialog>
   );
 }
 
@@ -120,9 +166,11 @@ export function TakeDown({ entity, onClose, onDone }: { entity: Entry; onClose: 
 
 /** Menu items for an entry's own menu, and the dialogs they open. Put `dialogs` anywhere on the page. */
 export function useEntryActions(entity: Entry | undefined): { items: MenuItem[]; dialogs: ReactNode } {
-  const you = useSession().card?.you;
+  const { card } = useSession();
+  const you = card?.you;
+  const contact = card?.contact?.trim();
   const navigate = useNavigate();
-  const [open, setOpen] = useState<'duplicate' | 'ask' | 'down' | null>(null);
+  const [open, setOpen] = useState<'duplicate' | 'ask' | 'write' | 'down' | null>(null);
   const close = () => setOpen(null);
   if (!entity?.id.startsWith('rbx:')) return { items: [], dialogs: null };
   const items: MenuItem[] = [
@@ -131,7 +179,9 @@ export function useEntryActions(entity: Entry | undefined): { items: MenuItem[];
       ? [{ label: 'Take down', icon: <Trash2 size={15} />, danger: true, onSelect: () => setOpen('down') }]
       : you?.role === 'user' && you.can
         ? [{ label: 'Ask to remove', icon: <EyeOff size={15} />, onSelect: () => setOpen('ask') }]
-        : []),
+        : you?.role === 'anonymous' && contact
+          ? [{ label: 'Ask to remove', icon: <EyeOff size={15} />, onSelect: () => setOpen('write') }]
+          : []),
   ];
   return {
     items,
@@ -139,6 +189,7 @@ export function useEntryActions(entity: Entry | undefined): { items: MenuItem[];
       <>
         {open === 'duplicate' && <ReportDuplicate entity={entity} onClose={close} />}
         {open === 'ask' && <AskRemoval entity={entity} onClose={close} />}
+        {open === 'write' && contact && <WhoToAsk entity={entity} contact={contact} onClose={close} />}
         {open === 'down' && <TakeDown entity={entity} onClose={close} onDone={() => navigate('/', { replace: true })} />}
       </>
     ),

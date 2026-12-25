@@ -42,6 +42,16 @@ export function parseNumber(raw: string): number | null {
   return m[1] ? -rounded : rounded;
 }
 
+const symbolOf = (currency: string) =>
+  new Intl.NumberFormat('en-US', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' }).formatToParts(0).find((p) => p.type === 'currency')!.value;
+
+/** Whether an amount says it is in another currency: "€3M", "3M EUR" or "CA$3M" where USD is kept. */
+export function inOtherCurrency(raw: string, currency: string): boolean {
+  const sign = /[$€£¥₹]/.exec(raw)?.[0];
+  const code = (/^[\s(-]*([A-Z]{3}(?![A-Z])|[A-Z]{2}(?=\$))/i.exec(raw) ?? /([A-Z]{3})[\s)]*$/i.exec(raw))?.[1]?.toUpperCase();
+  return (sign !== undefined && !symbolOf(currency).includes(sign)) || (code !== undefined && !currency.startsWith(code));
+}
+
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 function isoDay(y: number, m: number, d: number): string | null {
@@ -80,6 +90,8 @@ export interface ParseContext {
   /** Accounts that may own things in this space, by lowercase id and name. */
   people?: ReadonlyMap<string, string>;
   dateOrder?: DateOrder;
+  /** The space's currency: an amount in another one is an error, since nothing here converts it. */
+  currency?: string;
   /** Called for a select label that is not an option yet; without it an unknown label is an error. */
   addOption?: (field: Field, label: string) => string;
 }
@@ -93,6 +105,7 @@ export function parseValue(field: Field, raw: unknown, ctx: ParseContext = {}): 
   switch (field.type) {
     case 'number':
     case 'currency': {
+      if (field.type === 'currency' && ctx.currency && typeof raw === 'string' && inOtherCurrency(raw, ctx.currency)) return bad(`${field.name}: ${show(raw)} is not in ${ctx.currency}`);
       const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? parseNumber(raw) : null;
       return n !== null && Number.isFinite(n) ? ok(n) : bad(`${field.name}: ${show(raw)} is not a number`);
     }

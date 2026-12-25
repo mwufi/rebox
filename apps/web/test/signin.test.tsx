@@ -179,6 +179,19 @@ describe('/setup', () => {
     expect(saved.headers.authorization).toBe('Bearer rbxu_ada_x');
   });
 
+  it('leaves a members-only graph members-only', async () => {
+    at('/setup', '#secret');
+    const m = open('/setup', { 'POST /v0/setup': () => ({ id: 'ada', name: 'Ada', token: 'rbxu_ada_x' }), 'PATCH /v0/settings': () => ({}) }, { ...CARD, access: 'private', setup: true });
+    const graph = await screen.findByLabelText('Name of the graph');
+    await userEvent.clear(graph);
+    await userEvent.type(graph, 'Acme');
+    expect(screen.queryByLabelText('Who can read it')).toBeNull();
+    await userEvent.type(screen.getByLabelText('Your name'), 'Ada');
+    await userEvent.click(screen.getByRole('button', { name: 'Create graph' }));
+    await waitFor(() => expect(assign).toHaveBeenCalled());
+    expect(m.calls.find((c) => c.url === '/v0/settings')!.body).toEqual({ name: 'Acme' });
+  });
+
   it('is closed once there is an owner', async () => {
     open('/setup', {});
     expect(await screen.findByRole('heading', { name: 'North Beam is already set up' })).toBeTruthy();

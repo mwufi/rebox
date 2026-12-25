@@ -100,8 +100,9 @@ export function Filters({ kind, rows, preds, byId, space, onChange, valuesOf, st
   const edges = edgePredicatesFor(preds, kind);
   /** The space a filter is about, when this person is in it. */
   const mine = (r: CrmRow) => (space?.id === r.space ? space : null);
-  const label = (r: Row) => (r.type === 'crm' ? (mine(r) ? filterText({ ...r, op: '' }, mine(r)!, kind) : 'Another space') : fieldLabel(r, byId));
-  const text = (r: Row) => (r.type === 'crm' ? (mine(r) ? filterText(r, mine(r)!, kind) : 'Another space') : rowComplete(r) ? sentence(r, byId, nameOf) : fieldLabel(r, byId));
+  const elsewhere = (r: CrmRow) => (r.space === 'team' ? 'Team only' : 'Private filter');
+  const label = (r: Row) => (r.type === 'crm' ? (mine(r) ? filterText({ ...r, op: '' }, mine(r)!, kind) : elsewhere(r)) : fieldLabel(r, byId));
+  const text = (r: Row) => (r.type === 'crm' ? (mine(r) ? filterText(r, mine(r)!, kind) : elsewhere(r)) : rowComplete(r) ? sentence(r, byId, nameOf) : fieldLabel(r, byId));
   const menu: MenuItem[] = [
     ...(space ? [{ heading: SPACE_NAME[space.id] }, ...filterChoices(space, kind).map((c) => ({ label: c.label, onSelect: () => start(c.key) })), 'separator' as const] : []),
     { label: 'Name', onSelect: () => start('name') },

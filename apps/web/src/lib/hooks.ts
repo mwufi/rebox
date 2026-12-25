@@ -35,6 +35,17 @@ export function clearCache() {
   for (const again of [...onScreen]) again();
 }
 
+/** Runs `fn` each time clearCache asks the page to read again. */
+export function useAgain(fn: (() => void) | null) {
+  const latest = useRef(fn);
+  latest.current = fn;
+  useEffect(() => {
+    const again = () => latest.current?.();
+    onScreen.add(again);
+    return () => void onScreen.delete(again);
+  }, []);
+}
+
 /** Runs `fn` when `key` changes (null = idle); aborts stale requests; serves cached data first. */
 export function useAsync<T>(key: string | null, fn: (signal: AbortSignal) => Promise<T>, opts: { cache?: boolean } = {}): Async<T> {
   const useCache = opts.cache !== false;
@@ -55,12 +66,7 @@ export function useAsync<T>(key: string | null, fn: (signal: AbortSignal) => Pro
     setState(next);
   }
 
-  useEffect(() => {
-    if (!useCache) return;
-    const again = () => setTurn((n) => n + 1);
-    onScreen.add(again);
-    return () => void onScreen.delete(again);
-  }, [useCache]);
+  useAgain(useCache ? () => setTurn((n) => n + 1) : null);
 
   useEffect(() => {
     if (key === null) return;

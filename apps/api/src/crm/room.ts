@@ -4,7 +4,7 @@ import { MEMBER_LIMITS } from '../writer.js';
 import type { Space } from './access.js';
 
 const TABLES = [
-  'crm_import', 'crm_record', 'crm_pipeline', 'crm_stage', 'crm_card', 'crm_field', 'crm_value',
+  'crm_import', 'crm_import_change', 'crm_record', 'crm_pipeline', 'crm_stage', 'crm_card', 'crm_field', 'crm_value',
   'crm_note', 'crm_note_entry', 'crm_task', 'crm_task_entry', 'crm_tie', 'crm_event',
 ];
 /** Roughly what a row costs beyond its own bytes: its header and index entries. */

@@ -5,12 +5,12 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { entityPath } from '../components/bits';
 import { displayName } from '../lib/format';
 import { useTitle } from '../lib/hooks';
-import { Avatar, Button, ButtonLink, EmptyState, IconButton, Menu, OptionTag, PageHeader, SidePanel, Tooltip, toast } from '../ui';
+import { Avatar, Button, ButtonLink, EmptyState, IconButton, Menu, OptionTag, PageHeader, Select, SidePanel, Tooltip, toast } from '../ui';
 import { AddCard } from './AddCard';
 import type { Board, Card, CardPatch, Pipeline, Stage } from './client';
 import { EntryProperties, EntrySections, Property, StagePicker, usePanel } from './Entry';
 import { ageText, dayText, isOverdue, moneyText } from './format';
-import { attempt, fieldsOf, spacePath, useCrm, useLoaded, useMe, usePeople } from './space';
+import { attempt, fieldsOf, personName, spacePath, useCrm, useLoaded, useMe, usePeople } from './space';
 import { EditMoney, EditText, FieldEditor, PersonPic, PersonPicker } from './values';
 
 /** The board after a card moves: before another card, or last in the stage. */
@@ -209,6 +209,10 @@ export function PipelinePage() {
     board.setData((b) => moveCard(b, card, stage, before));
     void attempt(() => crm.updateCards([card], { stage, before }));
   };
+  // People who left still own cards until someone takes them over.
+  const owners = [...space.people, ...space.former_people]
+    .map((p) => ({ value: p.id, label: p.id === me ? 'Mine' : personName(p, p.id) }))
+    .sort((a, b) => Number(b.value === me) - Number(a.value === me));
   const tagFields = fieldsOf(space, { pipeline: id }).filter((f) => f.type === 'select');
   const cards = board.data?.cards ?? [];
   const opened = cards.find((c) => c.id === open);
@@ -220,9 +224,7 @@ export function PipelinePage() {
         actions={
           <>
             {space.space === 'team' && (
-              <Button variant="ghost" data-on={owner === me || undefined} aria-pressed={owner === me} onClick={() => set('owner', owner === me ? null : me)}>
-                Mine
-              </Button>
+              <Select label="Whose cards" value={owner ?? ''} onChange={(v) => set('owner', v || null)} options={[{ value: '', label: 'Everyone’s' }, ...owners]} />
             )}
             <Menu
               align="end"
