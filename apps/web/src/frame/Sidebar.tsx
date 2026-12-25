@@ -1,5 +1,5 @@
 import { House, Inbox, List, Plus, Search } from 'lucide-react';
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink, useSearchParams } from 'react-router-dom';
 import { AccountMenu } from '../components/AccountMenu';
 import { KindGlyph } from '../components/bits';
 import { AddServer, GraphTile, ServerSwitcher } from '../components/Servers';
@@ -8,6 +8,7 @@ import { kindLabel } from '../lib/format';
 import { hostLabel, serverHref } from '../lib/servers';
 import { useSession } from '../lib/session';
 import { useKindCounts } from '../lib/stats';
+import { useViews, viewHref } from '../lib/views';
 import { IconButton, Popover, Tooltip } from '../ui';
 
 /** Every graph this browser knows, as tiles. */
@@ -37,6 +38,7 @@ const count = (n: number | undefined) => (n === undefined ? '' : n.toLocaleStrin
 
 export function Sidebar({ onSearch }: { onSearch: () => void }) {
   const { card, problem } = useSession();
+  const [params] = useSearchParams();
   const kinds = useKindCounts();
   const can = card?.you.can;
   return (
@@ -55,13 +57,14 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
           </NavLink>
           <div className="side-group">
             {kinds.map(({ kind, count: n }) => (
-              <NavLink key={kind} to={`/t/${kind}`} className="side-item">
+              <NavLink key={kind} to={`/t/${kind}`} className={({ isActive }) => `side-item${isActive && !params.get('view') ? ' active' : ''}`}>
                 <KindGlyph kind={kind} />
                 <span className="side-label">{kindLabel(kind)}</span>
                 <span className="side-hint">{count(n)}</span>
               </NavLink>
             ))}
           </div>
+          <Views />
           <CrmNav />
           <div className="side-group">
             <NavLink to="/lists" className="side-item">
@@ -78,6 +81,25 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
         </nav>
       )}
       <AccountMenu />
+    </div>
+  );
+}
+
+/** Tables saved under a name. */
+function Views() {
+  const { server } = useSession();
+  const views = useViews(server.key);
+  const [params] = useSearchParams();
+  if (views.length === 0) return null;
+  return (
+    <div className="side-group">
+      <div className="side-heading">Views</div>
+      {views.map((v) => (
+        <Link key={v.id} to={viewHref(v)} className={`side-item${params.get('view') === v.id ? ' active' : ''}`} aria-current={params.get('view') === v.id ? 'page' : undefined}>
+          <KindGlyph kind={v.kind} />
+          <span className="side-label">{v.name}</span>
+        </Link>
+      ))}
     </div>
   );
 }
