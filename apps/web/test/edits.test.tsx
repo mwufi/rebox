@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -192,6 +192,19 @@ describe('on the pages', () => {
     expect(await screen.findByText('Visible to')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.getByRole('link', { name: 'History' }).getAttribute('href')).toBe('/e/rbx%3Acompany%3Aquillwork/history');
+  });
+
+  it('tells a visitor whom to write to about a removal, when the graph says so', async () => {
+    const card = (contact: string | null) => ({ 'GET /v0/server': () => ({ rebox: 'v0', name: 'North Beam', description: null, access: 'public', kinds: [], contact, you: { role: 'anonymous', can_read: true, can: {} } }) });
+    open(MEMBER, '/e/rbx%3Acompany%3Aquillwork', card('hello@north.example'));
+    await userEvent.click(await screen.findByRole('button', { name: /^More/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Ask to remove' }));
+    expect((await screen.findByRole('link', { name: 'hello@north.example' })).getAttribute('href')).toMatch(/^mailto:hello@north\.example\?subject=Remove%20Quillwork&body=/);
+    cleanup();
+    open(MEMBER, '/e/rbx%3Acompany%3Aquillwork', card(null));
+    await userEvent.click(await screen.findByRole('button', { name: /^More/ }));
+    expect(await screen.findByRole('menuitem', { name: 'Copy link' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Ask to remove' })).toBeNull();
   });
 
   it('saves the ticked rows a list does not hold yet', async () => {
