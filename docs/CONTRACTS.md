@@ -173,7 +173,7 @@ The server stops a database statement after 30 seconds, here and in every other 
 | `POST /v0/admin/merge {"from","into","review_id?"}` | sets `entity.merged_into`, logs `merge_log`, resolves the review item and any open duplicate report of the same two, emits `change` op `merge` |
 | `POST /v0/admin/split {"id"}` | clears `merged_into`, logs, emits `split` |
 | `POST /v0/admin/review/:id/dismiss` | marks dismissed |
-| `POST /v0/admin/predicates {"predicates": [{id, subject_kinds, object_kind, cardinality, meta}]}` | adds or replaces up to 200 predicates → `{"created", "updated"}`. A kind exists once a predicate names it. An attribute cannot become an edge or the reverse (409). `meta.options` lists the values a text attribute can have; a person's edit with another value is refused, a bot's claim is not. `meta.hidden` keeps a predicate and its facts, and tells explorers to stop showing and offering it |
+| `POST /v0/admin/predicates {"predicates": [{id, subject_kinds, object_kind, cardinality, meta}]}` | adds or replaces up to 200 predicates → `{"created", "updated"}`. A kind exists once a predicate names it. An attribute cannot become an edge or the reverse (409). `meta.options` lists the values a text attribute can have; a person's edit with another value is refused, a bot's claim is not. `meta.format` says how a value reads: `percent` (12.5 is 12.5%), `rating` (1 to 5) and `currency` (with `meta.currency`, such as `USD`) on an `int` or `number`, `email` and `phone` on a `text`. A person may write "$1.2M" or "12.5%"; a value that does not fit is refused, a bot's claim is not. The card lists the formats a server knows under `field_formats`. `meta.hidden` keeps a predicate and its facts, and tells explorers to stop showing and offering it |
 | `POST /v0/admin/kinds {id, one, many, hidden}` | names a kind ("Board game", "Board games"), or hides it from explorers. A kind the graph does not have yet is made: it gets `name`, `description`, `website`, `avatar` and `related_to`, where the graph has them. 201 when made. The card lists the names under `kind_names` |
 
 Reads follow `merged_into` chains: facts of merged-away entities appear on the target; search and query return only un-merged entities.
@@ -465,7 +465,7 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 - The reason an owner gives is kept with the opaque id. Do not write the person's name in it.
 - What it does not reach: files in the raw store (`RAW_STORE`), backups, copies on other servers, and the text of other entries' facts, such as a milestone that names the person. Takedowns made before migration 0025 do not hold names.
 
-## 21. The CRM (migrations 0030 to 0032)
+## 21. The CRM (migrations 0030 to 0033)
 
 Private working notes on top of the graph: owners, custom fields, pipelines, notes, tasks and who knows whom, about any entity, public or private. Code: `apps/api/src/crm/`.
 
@@ -483,10 +483,10 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 
 | Method + path | Effect |
 | --- | --- |
-| `GET /` | `{space, can_manage, currency, fields, pipelines, has_tasks, people, former_people, templates}` |
+| `GET /` | `{space, can_manage, field_types, currency, fields, pipelines, has_tasks, people, former_people, templates}` |
 | `PATCH / {"currency"}` | three-letter code, for display |
 | `POST /templates {"template"}` | adds a template's fields and pipelines; ones already there by name are left alone |
-| `POST /fields {"kind" or "pipeline_id", "name", "type", "options?"}`, `PATCH /fields/:id {"name?", "options?", "position?"}`, `DELETE /fields/:id` | a field on every entry of a kind, or on every card of a pipeline. Types: `text`, `number`, `currency`, `date`, `checkbox`, `select`, `multi_select`, `member`, `entry`, `url`. The type cannot change |
+| `POST /fields {"kind" or "pipeline_id", "name", "type", "options?", "target_kind?", "inverse_name?"}`, `PATCH /fields/:id {"name?", "options?", "inverse_name?", "position?"}`, `DELETE /fields/:id` | a field on every entry of a kind, or on every card of a pipeline; its types are below. The type and `target_kind` cannot change |
 | `POST /pipelines {"name", "kind", "stages?"}`, `PATCH /pipelines/:id {"name?", "stages?", "position?"}`, `DELETE /pipelines/:id` | `stages` is the whole list in order: `[{id?, name, color, type: open\|won\|lost}]`. Leaving out a stage that has cards is a 409 |
 | `GET /pipelines/:id/cards?owner&stage&after&limit` | `{pipeline, stages: [{id, count, total}], cards}`. `limit` is per stage (200); `stage` + `after` page through one |
 | `POST /pipelines/:id/cards {"entity", "stage?", "title?", "value?", "owner?", "values?"}` | one entity can have several cards on a pipeline: one per round |
@@ -494,14 +494,33 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 | `PATCH /cards {"ids", "patch": {"stage?", "before?", "title?", "value?", "owner?", "values?"}}` | up to 500 cards of one pipeline. `before` is a card id, or null for last |
 | `POST /cards/remove {"ids"}` | |
 | `POST /entries {"entity"}` or `{"kind", "name?", "keys?": {"domain": "acme.com"}}`, plus `"owner?"`, `"values?"` | adds to the space → `{id, created, added}` (`created`: a new private entity) |
-| `GET /entries/:id` | `{id, in_space, owner, added_by, added_at, last_touch, values, cards, notes, tasks, known_by}`; works for any visible entity |
-| `PATCH /entries/:id {"owner?", "values?"}` | adds the entity to the space if needed. A value may be an option's label, `"$1.2M"` or `"3/14/2026"`; null clears it |
+| `GET /entries/:id` | `{id, in_space, owner, added_by, added_at, last_touch, values, linked, cards, notes, tasks, known_by}`; works for any visible entity |
+| `PATCH /entries/:id {"owner?", "values?", "linked?"}` | adds the entity to the space if needed. A value may be an option's label, `"$1.2M"` or `"3/14/2026"`; null clears it. `linked` is `{<field id>: {"add?": [ids], "remove?": [ids]}}` |
 | `POST /entries/remove {"ids"}` | takes entries out with everything kept about them, and deletes an entity that only the space knew |
 | `PUT /entries/:id/tie {"strength": 0-3, "context?"}` | how well the caller knows this person |
 | `GET /notes?entity&cursor&limit`, `POST /notes {"type?", "body", "happened_at?", "entries"}`, `PATCH`, `DELETE /notes/:id` | `type`: `note`, `call`, `meeting` or `email`. The newest one that has happened sets the entry's last touch |
 | `GET /tasks?entity&assignee&status`, `POST /tasks {"title", "due_on?", "assignee?", "entries?"}`, `PATCH /tasks/:id {"done?", ...}`, `DELETE /tasks/:id` | assigned to the caller unless `assignee` says otherwise (null = nobody) |
 | `GET /activity?entity&cursor&limit` | who changed what, newest first |
 | `GET /export.csv?kind` or `?pipeline`, `GET /export.json` | one table, or everything in the space |
+
+**Field types.** `GET /` lists the ones a server has as `field_types`; without that list they are the first ten here.
+
+| Type | Stored as | Also read from |
+| --- | --- | --- |
+| `text`, `url`, `date` | string (`date`: `YYYY-MM-DD`) | `"3/14/2026"`, `"acme.com"` |
+| `number`, `currency` | number | `"1.2M"`, `"$1,500"` |
+| `checkbox` | boolean | `"yes"` |
+| `select`, `multi_select` | option id, or a list of them | labels, separated by `;` |
+| `member` | account id | a name nobody else has |
+| `entry` | entity id | in a CSV, a name that exactly one entry of `target_kind` has |
+| `entries` | a list of entity ids, at most 500 | the same, separated by `;` |
+| `percent` | number, 12.5 for 12.5% | `"12.5%"` |
+| `rating` | 1 to 5 | `"4/5"`, `"★★★★"` |
+| `email`, `phone` | string | `"mailto:…"`, `"tel:…"` |
+
+- `target_kind` limits a field that holds entries to one kind. `inverse_name` is what the field is called on their pages: a deal's "Referred by" is "Deals referred" on the person. Without it nothing shows there.
+- `linked` on `GET /entries/:id` is that other side: `{<field id>: [{entity, card}]}`, at most 200 in all, `card` being null unless the field is on cards. It can be changed from there too, for a field on entries. Table `crm_link` has one row per entry held; a trigger on `crm_value` keeps it.
+- A value takes only entries the space can see. It follows a merge, and an entry that is deleted or taken down leaves every value it was in.
 
 **Imports.** The client reads the file and sends rows, at most 500 per request.
 
@@ -520,7 +539,7 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 **In `POST /v0/query`** (§6), so team knowledge and facts combine in one question. `space` is `team` unless given.
 
 - Filters: `{"crm": {"tracked": bool}}`, `{"crm": {"pipeline", "stages?", "not?"}}`, `{"crm": {"owner": id or null}}`, `{"crm": {"touched_since": date, "not?"}}`, `{"crm": {"field", one or more of "in": [..], "gte", "lte", "contains", "empty": bool}}`. "On the pipeline" is true if any card is.
-- Columns: `{"crm": "owner" | "last_touch" | "pipelines" | <field id>}`; the cell's key is `crm:<name>`. A field that holds an entry has it as `entity`. `sort` takes the same, with `order`.
+- Columns: `{"crm": "owner" | "last_touch" | "pipelines" | <field id>}`; the cell's key is `crm:<name>`. A field that holds entries has one item for each, with its `entity`. `sort` takes the same, with `order`.
 - A field or pipeline that the caller cannot see, or that belongs to another space than `space` names, is a 400, "no such field".
 
 ## 22. Importing a CSV into the public graph

@@ -123,3 +123,25 @@ it('holds a person to a field that is one of a list', async () => {
   expect(JSON.stringify(wrong.body)).toContain('Mood is one of: Calm, Tense');
   expect((await add('Calm')).status).toBe(200);
 });
+
+it('reads what a person types the way the field is kept', async () => {
+  const id = (name: string) => `${name}_${tag}`;
+  const field = (name: string, value_type: string, meta: object) => ({ id: id(name), subject_kinds: ['company'], object_kind: null, cardinality: 'one', meta: { label: name, value_type, ...meta } });
+  const save = (...predicates: object[]) => t.post('/v0/admin/predicates', { predicates }, admin);
+  expect((await save(field('margin', 'text', { format: 'percent' }))).status).toBe(400);
+  expect((await save(field('raised', 'number', { format: 'currency' }))).status).toBe(400);
+  expect((await save(field('margin', 'number', { format: 'percent' }), field('raised', 'number', { format: 'currency', currency: 'USD' }), field('score', 'number', { format: 'rating' }), field('press', 'text', { format: 'email' }))).status).toBe(200);
+  expect((await t.get('/v0/server')).body.field_formats).toContain('percent');
+
+  const made = (await t.post('/v0/admin/users', { id: `fmt_${tag}`, role: 'editor' }, admin)).body;
+  const add = (values: Record<string, unknown>) =>
+    t.post('/v0/edits', { new: { it: { kind: 'company' } }, changes: Object.entries({ name: `Formatted ${tag}`, ...values }).map(([predicate, value]) => ({ op: 'set', subject: { new: 'it' }, predicate, value })) }, { authorization: `Bearer ${made.token}` });
+  const wrong = await add({ [id('margin')]: 'lots', [id('raised')]: '€3M', [id('score')]: 6, [id('press')]: 'nobody' });
+  for (const said of ['is not a number', 'is not in USD', 'is not a rating', 'is not an email address']) expect(JSON.stringify(wrong.body)).toContain(said);
+
+  const right = await add({ [id('margin')]: '12.5%', [id('raised')]: '$1.2M', [id('score')]: '4', [id('press')]: 'Press@Example.com' });
+  expect(right.status).toBe(200);
+  const { facts } = (await t.get(`/v0/entities/${encodeURIComponent(right.body.entities.it)}`)).body;
+  const value = (name: string) => facts.find((f: any) => f.predicate === id(name)).value;
+  expect(['margin', 'raised', 'score', 'press'].map(value)).toEqual([12.5, 1_200_000, 4, 'press@example.com']);
+});

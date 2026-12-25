@@ -7,7 +7,7 @@ import type { Vocab } from '../vocab.js';
 import { requireManage, type Person, type Space } from './access.js';
 import { TEMPLATES } from './templates.js';
 import { ensureSpace, idParam, label, logEvents, newId, parse } from './util.js';
-import { COLORS, FIELD_TYPES, type Field, type Option } from './values.js';
+import { COLORS, FIELD_TYPES, holdsEntries, type Field, type Option } from './values.js';
 
 export interface Stage {
   id: string;
@@ -33,7 +33,7 @@ export interface Settings {
 
 export async function loadFields(tx: Tx, s: Space): Promise<Field[]> {
   return tx<Field[]>`
-    select id, kind, pipeline_id, name, type, options, position from crm_field where layer_id = ${s.layer} order by position, created_at, id`;
+    select id, kind, pipeline_id, name, type, options, target_kind, inverse_name, position from crm_field where layer_id = ${s.layer} order by position, created_at, id`;
 }
 
 export async function loadSettings(tx: Tx, s: Space): Promise<Settings> {
@@ -111,14 +111,18 @@ const fieldInput = z
     name: label(100),
     type: z.enum(FIELD_TYPES),
     options: options.default([]),
+    target_kind: z.string().nullish(),
+    inverse_name: label(100).nullish(),
   })
   .strict()
-  .refine((f) => (f.kind === undefined) !== (f.pipeline_id === undefined), 'give either a kind or a pipeline_id');
+  .refine((f) => (f.kind === undefined) !== (f.pipeline_id === undefined), 'give either a kind or a pipeline_id')
+  .refine((f) => holdsEntries(f.type) || !(f.target_kind || f.inverse_name), 'target_kind and inverse_name are for fields that hold entries');
 
 export async function createField(tx: Tx, s: Space, vocab: Vocab, body: unknown, importId: string | null = null): Promise<Field> {
   requireManage(s);
   const f = parse(fieldInput, body);
   if (f.kind !== undefined && !vocab.kinds.has(f.kind)) throw badRequest(`kind: unknown kind ${JSON.stringify(f.kind)}`);
+  if (f.target_kind && !vocab.kinds.has(f.target_kind)) throw badRequest(`target_kind: unknown kind ${JSON.stringify(f.target_kind)}`);
   if (f.pipeline_id) await getPipeline(tx, s, f.pipeline_id);
   await ensureSpace(tx, s);
   const [taken] = await tx`
@@ -126,14 +130,15 @@ export async function createField(tx: Tx, s: Space, vocab: Vocab, body: unknown,
       and kind is not distinct from ${f.kind ?? null} and pipeline_id is not distinct from ${f.pipeline_id ?? null}`;
   if (taken) throw conflict(`there is already a field called ${f.name}`);
   const [row] = await tx<Field[]>`
-    insert into crm_field (id, layer_id, kind, pipeline_id, name, type, options, position, import_id, created_by)
+    insert into crm_field (id, layer_id, kind, pipeline_id, name, type, options, target_kind, inverse_name, position, import_id, created_by)
     values (${newId()}, ${s.layer}, ${f.kind ?? null}, ${f.pipeline_id ?? null}, ${f.name}, ${f.type}, ${tx.json(toOptions(f.options) as never)},
+            ${f.target_kind ?? null}, ${f.inverse_name ?? null},
             (select coalesce(max(position), -1) + 1 from crm_field where layer_id = ${s.layer}), ${importId}, ${s.account})
-    returning id, kind, pipeline_id, name, type, options, position`;
+    returning id, kind, pipeline_id, name, type, options, target_kind, inverse_name, position`;
   return row!;
 }
 
-const fieldPatch = z.object({ name: label(100).optional(), options: options.optional(), position: z.number().int().min(0).optional() }).strict();
+const fieldPatch = z.object({ name: label(100).optional(), options: options.optional(), inverse_name: label(100).nullable().optional(), position: z.number().int().min(0).optional() }).strict();
 
 export async function updateField(tx: Tx, s: Space, id: string, body: unknown): Promise<Field> {
   requireManage(s);
@@ -141,6 +146,10 @@ export async function updateField(tx: Tx, s: Space, id: string, body: unknown): 
   const field = (await loadFields(tx, s)).find((f) => f.id === id);
   if (!field) throw notFound('no such field');
   if (patch.name !== undefined) await tx`update crm_field set name = ${patch.name} where id = ${id}`;
+  if (patch.inverse_name !== undefined) {
+    if (!holdsEntries(field.type)) throw badRequest('inverse_name: is for fields that hold entries');
+    await tx`update crm_field set inverse_name = ${patch.inverse_name} where id = ${id}`;
+  }
   if (patch.options !== undefined) {
     const next = toOptions(patch.options);
     await tx`update crm_field set options = ${tx.json(next as never)} where id = ${id}`;

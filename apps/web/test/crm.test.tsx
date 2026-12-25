@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient, type Query, type ServerCard } from '../src/api';
 import { AddToWorkspace, CrmEntryPanel, CrmNav } from '../src/crm';
-import type { Board, Card, EntryPanel, Settings } from '../src/crm/client';
+import type { Board, Card, EntryPanel, Field, FieldType, Settings } from '../src/crm/client';
 import CrmRoutes from '../src/crm/Pages';
 import { clearCache } from '../src/lib/hooks';
 import { clearTableCache } from '../src/lib/kindTable';
@@ -243,6 +243,57 @@ describe('an entry on its page', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Only me' }));
     expect(await screen.findByText('You keep nothing private about this yet.')).toBeTruthy();
     expect(screen.queryByText('Team only: price is soft')).toBeNull();
+  });
+
+  const field = (id: string, name: string, type: FieldType, more: Partial<Field> = {}): Field => ({ id, kind: 'company', pipeline_id: null, name, type, options: [], position: 1, ...more });
+  const withFields = (fields: Field[], more: Partial<EntryPanel> = {}): Mocks => ({
+    'GET /v0/crm/team': () => settings('team', { fields }),
+    'GET /v0/crm/team/entries/*': () => panel(more),
+    'GET /v0/crm/me/entries/*': () => panel({ in_space: false, owner: null }),
+    'PATCH /v0/crm/team/entries/*': () => panel(more),
+  });
+
+  it('shows and changes a rating, a percentage and an email address', async () => {
+    const user = userEvent.setup();
+    const t = open('/entry', withFields([field('r', 'Conviction', 'rating'), field('p', 'Ownership', 'percent'), field('e', 'Mail', 'email')], { values: { r: 3, p: 12.5, e: 'ir@quill.example' } }));
+    await user.click(within(await screen.findByRole('group', { name: 'Conviction' })).getByRole('button', { name: '5 of 5' }));
+    expect(screen.getByRole('link', { name: 'Open Mail' }).getAttribute('href')).toBe('mailto:ir@quill.example');
+    await user.click(screen.getByRole('button', { name: 'Ownership: 12.5' }));
+    await user.clear(screen.getByRole('textbox', { name: 'Ownership' }));
+    await user.type(screen.getByRole('textbox', { name: 'Ownership' }), '15%{Enter}');
+    expect(t.sent('PATCH', '/entries/')).toEqual([{ values: { r: 5 } }, { values: { p: 15 } }]);
+  });
+
+  it('keeps several entries in a field, and adds one the graph does not have', async () => {
+    const user = userEvent.setup();
+    const ruth = ref('rbx:person:ruth', 'Ruth Amsel');
+    const t = open('/entry', {
+      ...withFields([field('a', 'Advisers', 'entries', { target_kind: 'person', inverse_name: 'Advises' })], { values: { a: [ruth.id] } }),
+      'GET /v0/entities?*': () => [ruth],
+      'GET /v0/search*': () => [],
+      'POST /v0/crm/team/entries': () => ({ id: 'local:person:t-1', created: true, added: true }),
+    });
+    expect(await screen.findByRole('link', { name: /Ruth Amsel/ })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Advisers: change' }));
+    await user.type(screen.getByRole('textbox', { name: 'Advisers' }), 'Bo Li');
+    await user.click(await screen.findByRole('option', { name: /Add “Bo Li”/ }));
+    await waitFor(() => expect(t.sent('PATCH', '/entries/')).toEqual([{ values: { a: [ruth.id, 'local:person:t-1'] } }]));
+    expect(t.calls.find((c) => c.url.includes('/v0/search'))!.url).toContain('kind=person');
+    expect(t.sent('POST', '/entries')).toEqual([{ kind: 'person', name: 'Bo Li' }]);
+  });
+
+  it('shows the other side of a field, and changes only what was changed there', async () => {
+    const user = userEvent.setup();
+    const t = open('/entry', withFields(
+      [field('s', 'Spun out of', 'entry', { target_kind: 'company', inverse_name: 'Spin-outs' }), field('d', 'Introduced', 'entry', { kind: null, pipeline_id: 'deals', inverse_name: 'Deals introduced' }), field('h', 'Hidden', 'entry', { inverse_name: 'Never used' })],
+      { linked: { s: [{ entity: MOSS, card: null }], d: [{ entity: MOSS, card: 'c2' }] } },
+    ));
+    await screen.findByText('Spin-outs');
+    expect(screen.queryByText('Never used')).toBeNull();
+    expect(screen.getAllByRole('link', { name: /Mossgate/ }).map((a) => a.getAttribute('href'))).toEqual([`/e/${encodeURIComponent(MOSS.id)}`, '/crm/team/p/deals?card=c2']);
+    await user.click(screen.getByRole('button', { name: 'Spin-outs: change' }));
+    await user.click(await screen.findByRole('option', { name: /Mossgate/ }));
+    expect(t.sent('PATCH', '/entries/')).toEqual([{ linked: { s: { add: [], remove: [MOSS.id] } } }]);
   });
 });
 

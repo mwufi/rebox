@@ -3,14 +3,14 @@ import { Plus } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { EntityRef } from '../api';
-import { Button, Menu, OptionTag, SpaceIcon, Tabs, type MenuItem } from '../ui';
+import { Button, EntityChip, Menu, OptionTag, SpaceIcon, Tabs, type MenuItem } from '../ui';
 import { AddCard } from './AddCard';
 import type { Card, EntryPanel, Field, Settings, SpaceId, Tie } from './client';
 import { ageText, dayOf, dayText } from './format';
 import { Notes } from './Notes';
 import { attempt, fieldsOf, ready, SPACE_NAME, spacePath, SpaceProvider, useCrm, useLoaded, useMe, useSpace, useSpaces } from './space';
 import { AddTask, TaskRow } from './Tasks';
-import { EditText, FieldEditor, PersonLabel, PersonPicker } from './values';
+import { EditEntries, EditText, FieldEditor, PersonLabel, PersonPicker } from './values';
 
 export function Property({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -98,6 +98,7 @@ export function EntryProperties({ entity, panel, setPanel }: { entity: EntityRef
           <FieldEditor field={f} value={panel.values[f.id]} onSave={(v) => save(f, v)} />
         </Property>
       ))}
+      <Linked entity={entity} panel={panel} setPanel={setPanel} />
       {last && (
         <Property label="Last touch">
           <span className="crm-value" data-static>
@@ -107,6 +108,34 @@ export function EntryProperties({ entity, panel, setPanel }: { entity: EntityRef
       )}
     </dl>
   );
+}
+
+/** The other side of fields that hold entries: what points at this one, under the name the field has here. */
+function Linked({ entity, panel, setPanel }: { entity: EntityRef; panel: EntryPanel; setPanel: (change: (p: EntryPanel) => EntryPanel) => void }) {
+  const { crm, fields, space } = useCrm();
+  const held = (f: Field) => panel.linked?.[f.id] ?? [];
+  const save = (f: Field, next: EntityRef[]) => {
+    const was = held(f).map((l) => l.entity.id);
+    const add = next.map((e) => e.id).filter((id) => !was.includes(id));
+    const remove = was.filter((id) => !next.some((e) => e.id === id));
+    setPanel((p) => ({ ...p, linked: { ...p.linked, [f.id]: next.map((e) => ({ entity: e, card: null })) } }));
+    void attempt(() => crm.updateEntry(entity.id, { linked: { [f.id]: { add, remove } } }));
+  };
+  return fields
+    .filter((f) => f.inverse_name && (held(f).length > 0 || (f.kind && f.target_kind === entity.kind)))
+    .map((f) => (
+      <Property key={`in:${f.id}`} label={f.inverse_name!}>
+        {f.kind ? (
+          <EditEntries label={f.inverse_name!} entries={held(f).map((l) => l.entity)} kind={f.kind} onSave={(next) => save(f, next)} />
+        ) : (
+          <span className="crm-entries">
+            {held(f).map((l) => (
+              <EntityChip key={l.card} entity={l.entity} href={spacePath(space, `/p/${f.pipeline_id}?card=${l.card}`)} />
+            ))}
+          </span>
+        )}
+      </Property>
+    ));
 }
 
 function EntryCards({ cards }: { cards: Card[] }) {

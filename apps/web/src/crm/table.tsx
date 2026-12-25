@@ -2,13 +2,15 @@
 import { Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { Cell, ColumnRef, CrmColumn, EntityRef } from '../api';
+import type { Cell, Client, ColumnRef, CrmColumn } from '../api';
 import { useApi } from '../lib/hooks';
 import { clearTableCache, reloadTables, type Field } from '../lib/kindTable';
 import type { CrmRow } from '../lib/queryState';
 import { plural } from '../lib/format';
-import { Button, Input, Menu, Select, toast, type CellType, type DataColumn } from '../ui';
+import { Button, Input, Menu, Select, toast, type CellType, type DataColumn, type Records } from '../ui';
 import type { Field as CrmField, FieldType, SpaceId } from './client';
+import { parseAmount } from './format';
+import { finderFor } from './values';
 import { attempt, fieldsOf, personName, ready, spacePath, useSpace, useSpaces, type ReadySpace } from './space';
 
 export interface SpaceTable {
@@ -21,16 +23,17 @@ export interface SpaceTable {
 }
 
 const TYPES: Record<FieldType, CellType> = {
-  text: 'text', number: 'number', currency: 'currency', date: 'date', checkbox: 'checkbox', select: 'select', multi_select: 'multi-select', member: 'member', entry: 'record', url: 'url',
+  text: 'text', number: 'number', currency: 'currency', percent: 'percent', rating: 'rating', date: 'date', checkbox: 'checkbox', select: 'select', multi_select: 'multi-select',
+  member: 'member', entry: 'record', entries: 'record', url: 'url', email: 'email', phone: 'phone',
 };
 
-function columnsOf(space: ReadySpace, kind: string, search: (text: string) => Promise<EntityRef[]>): Field[] {
+function columnsOf(space: ReadySpace, kind: string, client: Client): Field[] {
   const field = (name: CrmColumn['crm'], label: string, type: CellType, column: Partial<DataColumn> = {}, read?: (cell: Cell) => unknown): Field => ({
     key: `crm:${name}`,
     ref: { crm: name, space: space.id } satisfies ColumnRef,
     label,
     type,
-    column: { width: type === 'number' || type === 'currency' ? 120 : 150, ...column },
+    column: { width: ['number', 'currency', 'percent', 'rating'].includes(type) ? 120 : 150, ...column },
     read,
   });
   const members = space.people.map((p) => ({ id: p.id, name: personName(p, p.id), avatar: p.avatar ?? undefined }));
@@ -41,7 +44,7 @@ function columnsOf(space: ReadySpace, kind: string, search: (text: string) => Pr
       ? [field('pipelines', pipelines.length > 1 ? 'Pipelines' : pipelines[0]!.name, 'multi-select', { options: stages }, (c) => c.items.map((i) => (i.value as { stage: string }).stage))]
       : []),
     ...(space.id === 'team' ? [field('owner', 'Owner', 'member', { editable: true, members })] : []),
-    ...fieldsOf(space, { kind }).map((f) => field(f.id, f.name, TYPES[f.type], { editable: true, plain: /year/i.test(f.name), options: f.options, members, currency: space.currency, search, single: true }, f.type === 'multi_select' ? (c) => c.items[0]?.value : undefined)),
+    ...fieldsOf(space, { kind }).map((f) => field(f.id, f.name, TYPES[f.type], { editable: true, plain: /year/i.test(f.name), options: f.options, members, currency: space.currency, ...finderFor(client, space, f.target_kind), single: f.type === 'entry' }, f.type === 'multi_select' ? (c) => c.items[0]?.value : undefined)),
     field('last_touch', 'Last touch', 'relative-date'),
   ];
 }
@@ -52,14 +55,16 @@ export function useSpaceTable(kind: string): SpaceTable {
   const [id] = useSpaces();
   const space = useSpace(id ?? 'me', id !== undefined);
   const has = id !== undefined && ready(space) ? space : null;
-  const fields = useMemo(() => (has ? columnsOf(has, kind, (text) => (text ? client.search(text, {}) : Promise.resolve([]))) : []), [has, kind, client]);
+  const fields = useMemo(() => (has ? columnsOf(has, kind, client) : []), [has, kind, client]);
   return {
     loading: id !== undefined && !has && !space.error,
     space: has,
     fields,
     save: async (entry, key, value) => {
       const name = key.slice('crm:'.length);
-      const plain = fields.find((f) => f.key === key)?.type === 'record' ? ((value as { items: EntityRef[] } | null)?.items[0]?.id ?? null) : value;
+      const field = fields.find((f) => f.key === key);
+      const ids = field?.type === 'record' ? ((value as Records | null)?.items ?? []).map((e) => e.id) : null;
+      const plain = !ids ? value : field!.column?.single ? (ids[0] ?? null) : ids;
       await space.crm.updateEntry(entry, name === 'owner' ? { owner: plain as string | null } : { values: { [name]: plain } });
       clearTableCache();
     },
@@ -74,7 +79,7 @@ export function filterChoices(space: ReadySpace, kind: string): { key: string; l
     ...(space.pipelines.some((p) => p.kind === kind) ? [{ key: 'crm:pipelines', label: 'Pipeline' }] : []),
     ...(space.id === 'team' ? [{ key: 'crm:owner', label: 'Owner' }] : []),
     { key: 'crm:last_touch', label: 'Last touch' },
-    ...fieldsOf(space, { kind }).filter((f) => f.type !== 'entry').map((f) => ({ key: `crm:${f.id}`, label: f.name })),
+    ...fieldsOf(space, { kind }).map((f) => ({ key: `crm:${f.id}`, label: f.name })),
     { key: 'crm:tracked', label: IN[space.id] },
   ];
 }
@@ -87,9 +92,13 @@ const DAYS = [30, 60, 90, 180];
 const COMPARE: Partial<Record<FieldType, [string, string][]>> = {
   number: [['gte', 'at least'], ['lte', 'at most']],
   currency: [['gte', 'at least'], ['lte', 'at most']],
+  percent: [['gte', 'at least'], ['lte', 'at most']],
+  rating: [['gte', 'at least'], ['lte', 'at most']],
   date: [['gte', 'from'], ['lte', 'until']],
   text: [['contains', 'contains']],
   url: [['contains', 'contains']],
+  email: [['contains', 'contains']],
+  phone: [['contains', 'contains']],
 };
 
 interface Choice {
@@ -155,7 +164,8 @@ export function CrmFilterForm({ row, space, kind, onChange, onDone }: { row: Crm
           className="filter-row"
           onSubmit={(e) => {
             e.preventDefault();
-            if (text.trim()) onChange({ ...row, op, value: text.trim() });
+            const number = op === 'contains' || field.type === 'date' ? null : parseAmount(text);
+            if (text.trim()) onChange({ ...row, op, value: String(number ?? text.trim()) });
             onDone();
           }}
         >

@@ -1,6 +1,6 @@
 import { Checkbox as BaseCheckbox } from '@base-ui/react/checkbox';
 import { Select as BaseSelect } from '@base-ui/react/select';
-import { Check, ChevronDown, Minus } from 'lucide-react';
+import { Check, ChevronDown, Minus, Star } from 'lucide-react';
 import { forwardRef, useId, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
@@ -88,6 +88,29 @@ export function Select({
         </BaseSelect.Positioner>
       </BaseSelect.Portal>
     </BaseSelect.Root>
+  );
+}
+
+const STARS = [1, 2, 3, 4, 5];
+
+/** One to five stars. With `onChange` each is a button, and the one that is the rating takes it off. */
+export function Rating({ value, label, onChange }: { value: number | null; label: string; onChange?: (value: number | null) => void }) {
+  const star = (n: number) => <Star key={n} size={14} data-on={n <= (value ?? 0) || undefined} aria-hidden />;
+  if (!onChange) {
+    return (
+      <span className="rating" role="img" aria-label={`${label}: ${value ?? 0} of 5`}>
+        {STARS.map(star)}
+      </span>
+    );
+  }
+  return (
+    <span className="rating" role="group" aria-label={label}>
+      {STARS.map((n) => (
+        <button key={n} type="button" aria-label={`${n} of 5`} aria-pressed={n === value} onClick={() => onChange(n === value ? null : n)}>
+          {star(n)}
+        </button>
+      ))}
+    </span>
   );
 }
 

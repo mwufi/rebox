@@ -4,13 +4,14 @@ import { useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { KindName, Predicate } from '../../api';
 import { KindGlyph } from '../../components/bits';
+import { CURRENCIES } from '../../crm/format';
 import { labelOf } from '../../lib/facts';
 import { kindLabel, pluralOf, titled } from '../../lib/format';
 import { clearCache, useApi, usePredicates } from '../../lib/hooks';
 import { OWN_KINDS } from '../../lib/kinds';
 import { useSession } from '../../lib/session';
 import { sentence } from '../../lib/signin';
-import { FIELD_TYPES, fieldType, kindIdFor, newField, type FieldType } from '../../lib/vocabulary';
+import { FIELD_TYPES, fieldType, fieldTypes, hasOptions, kindIdFor, newField, type FieldType } from '../../lib/vocabulary';
 import { Button, Dialog, IconButton, Input, Labeled, Menu, Select, TextArea, toast } from '../../ui';
 
 const ANY = { value: '*', label: 'Any entry' };
@@ -77,6 +78,8 @@ function FieldDialog({ field, kind, kinds, preds, onClose }: { field?: Predicate
   const [label, setLabel] = useState(field ? labelOf(field.id, byId) : '');
   const [type, setType] = useState<FieldType>(field ? fieldType(field) : 'text');
   const [options, setOptions] = useState(field?.meta.options?.join('\n') ?? '');
+  const [currency, setCurrency] = useState('USD');
+  const { card } = useSession();
   const [to, setTo] = useState(kinds.find((k) => k !== kind) ?? '*');
   const { save, busy, error, setError } = useSave(onClose);
   const list = linesOf(options);
@@ -84,26 +87,27 @@ function FieldDialog({ field, kind, kinds, preds, onClose }: { field?: Predicate
     e.preventDefault();
     if (preds.some((p) => p.id !== field?.id && p.subject_kinds.includes(kind) && same(labelOf(p.id, byId), label))) return setError(`${titled(kindLabel(kind))} already have a field called ${label.trim()}.`);
     const next = field
-      ? { ...field, meta: { ...field.meta, label: label.trim(), ...(type === 'options' ? { options: list } : {}) } }
-      : newField({ kind, label: label.trim(), type, options: list, to }, preds);
+      ? { ...field, meta: { ...field.meta, label: label.trim(), ...(hasOptions(type) ? { options: list } : {}) } }
+      : newField({ kind, label: label.trim(), type, options: list, to, currency }, preds);
     void save(() => client.savePredicates([next]));
   };
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()} title={field ? labelOf(field.id, byId) : `Add a field to ${kindLabel(kind)}`} width={400}>
       <form className="edit-form" onSubmit={submit}>
         <Labeled label="Name">{(x) => <Input id={x} autoFocus maxLength={60} value={label} onChange={(e) => setLabel(e.target.value)} />}</Labeled>
-        {!field && <Labeled label="Holds">{(x) => <Select id={x} label="Holds" value={type} onChange={(v) => setType(v as FieldType)} options={FIELD_TYPES} />}</Labeled>}
+        {!field && <Labeled label="Holds">{(x) => <Select id={x} label="Holds" value={type} onChange={(v) => setType(v as FieldType)} options={fieldTypes(card?.field_formats)} />}</Labeled>}
+        {!field && type === 'currency' && <Labeled label="Currency">{(x) => <Select id={x} label="Currency" value={currency} onChange={setCurrency} options={CURRENCIES.map((c) => ({ value: c, label: c }))} />}</Labeled>}
         {!field && type === 'link' && (
           <Labeled label="Links to">{(x) => <Select id={x} label="Links to" value={to} onChange={setTo} options={[...kinds.map((k) => ({ value: k, label: titled(kindLabel(k)) })), ANY]} />}</Labeled>
         )}
-        {type === 'options' && <Labeled label="Options, one on each line">{(x) => <TextArea id={x} rows={5} value={options} onChange={(e) => setOptions(e.target.value)} />}</Labeled>}
+        {hasOptions(type) && <Labeled label="Options, one on each line">{(x) => <TextArea id={x} rows={5} value={options} onChange={(e) => setOptions(e.target.value)} />}</Labeled>}
         {error && (
           <p className="field-error" role="alert">
             {error}
           </p>
         )}
         <div className="edit-actions">
-          <Button type="submit" variant="primary" disabled={busy || !label.trim() || (type === 'options' && !list.length)}>
+          <Button type="submit" variant="primary" disabled={busy || !label.trim() || (hasOptions(type) && !list.length)}>
             {field ? 'Save' : 'Add'}
           </Button>
         </div>
@@ -146,8 +150,8 @@ export function FieldSettings() {
     p.object_kind
       ? `Links to ${p.object_kind === '*' ? 'any entry' : kindLabel(p.object_kind)}`
       : p.meta.options
-        ? p.meta.options.join(', ')
-        : FIELD_TYPES.find((t) => t.value === fieldType(p))!.label;
+        ? `${p.cardinality === 'many' ? 'Several of ' : ''}${p.meta.options.join(', ')}`
+        : `${FIELD_TYPES.find((t) => t.value === fieldType(p))!.label}${p.meta.currency ? ` in ${p.meta.currency}` : ''}`;
   const sharedWith = (p: Predicate) => p.subject_kinds.filter((k) => k !== kind && kinds.includes(k) && !hidden(k));
 
   return (

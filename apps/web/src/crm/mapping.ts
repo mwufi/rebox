@@ -124,7 +124,7 @@ export function guessMapping(columns: readonly Column[], kind: string, choices: 
       const got = take(t);
       if (got) return got;
     }
-    if (most(col.cells, (c) => /^\S+@\S+\.\S+$/.test(c))) return take({ to: 'fact', predicate: 'email' });
+    if (most(col.cells, (c) => EMAIL.test(c))) return take({ to: 'fact', predicate: 'email' });
     if (most(col.cells, (c) => /linkedin\.com\/(in|company)\//i.test(c))) return take({ to: 'fact', predicate: 'linkedin' });
     return null;
   });
@@ -133,10 +133,14 @@ export function guessMapping(columns: readonly Column[], kind: string, choices: 
   return mapping.map((m) => (m?.to === 'link_prop' && !hasLink ? null : m));
 }
 
+const EMAIL = /^\S+@\S+\.\S+$/;
 const DATE = /^(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|[a-z]{3,9}\.? \d{1,2},? \d{4})/i;
 
-/** The kind of field that fits a column's cells. */
-export function guessType({ cells }: Column): FieldType {
+/** The kind of field that fits a column's cells, of those the server has. */
+export function guessType({ cells }: Column, known: readonly FieldType[]): FieldType {
+  if (known.includes('percent') && most(cells, (c) => /^-?[\d,]*\.?\d+\s?%$/.test(c))) return 'percent';
+  if (known.includes('email') && most(cells, (c) => EMAIL.test(c))) return 'email';
+  if (known.includes('phone') && most(cells, (c) => /^\+?[\d\s().-]+$/.test(c) && /[^\d]/.test(c) && c.replace(/\D/g, '').length >= 10 && !DATE.test(c))) return 'phone';
   if (most(cells, (c) => /^-?[\d,]*\.?\d+%?$/.test(c))) return 'number';
   if (most(cells, (c) => /^-?[$€£¥₹]\s?[\d,.]+\s?[kmb]?n?$/i.test(c))) return 'currency';
   if (most(cells, (c) => DATE.test(c))) return 'date';

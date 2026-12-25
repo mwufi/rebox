@@ -5,13 +5,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { AppRoutes } from '../src/App';
 import { createClient, type Predicate, type ServerCard } from '../src/api';
 import { editable } from '../src/components/EditFact';
-import { nameKinds, oneKind, pluralOf } from '../src/lib/format';
+import { formatText, nameKinds, oneKind, pluralOf } from '../src/lib/format';
 import { clearCache } from '../src/lib/hooks';
 import { fieldsFor } from '../src/lib/kindTable';
 import { attrPredicatesFor, stateToQuery } from '../src/lib/queryState';
 import { HOME } from '../src/lib/servers';
 import { ServerProvider } from '../src/lib/session';
-import { idFor, kindIdFor, newField } from '../src/lib/vocabulary';
+import { fieldType, fieldTypes, idFor, kindIdFor, newField } from '../src/lib/vocabulary';
 import { mockFetch } from './fixtures';
 
 const attr = (id: string, kinds: string[], meta: Predicate['meta'] = {}): Predicate => ({ id, subject_kinds: kinds, object_kind: null, cardinality: 'one', meta: { filterable: true, value_type: 'text', ...meta } });
@@ -52,6 +52,32 @@ describe('what an owner types becomes vocabulary', () => {
   it('asks a yes or no field with a boolean', () => {
     const owned = attr('owned', ['book'], { value_type: 'bool' });
     expect(stateToQuery({ find: 'book', rows: [{ type: 'attr', predicate: 'owned', op: 'eq', value: 'false' }] }, new Map([['owned', owned]])).where).toEqual([{ attr: { predicate: 'owned', eq: false } }]);
+  });
+});
+
+describe('a field that says how its value reads', () => {
+  const ask = { kind: 'book', options: ['A', 'B'], to: '*' };
+  const margin = newField({ ...ask, label: 'Margin', type: 'percent' }, []);
+  const price = newField({ ...ask, label: 'Price', type: 'currency', currency: 'EUR' }, []);
+
+  it('is kept as a number or text with a format', () => {
+    expect(margin.meta).toEqual({ label: 'Margin', filterable: true, value_type: 'number', format: 'percent' });
+    expect(price.meta).toMatchObject({ value_type: 'number', format: 'currency', currency: 'EUR' });
+    expect(newField({ ...ask, label: 'Awards', type: 'many' }, [])).toMatchObject({ cardinality: 'many', meta: { value_type: 'text', options: ['A', 'B'] } });
+    expect(newField({ ...ask, kind: 'film', label: 'Price', type: 'currency', currency: 'USD' }, [price]).id).toBe('price_2');
+    expect([margin, price].map(fieldType)).toEqual(['percent', 'currency']);
+  });
+
+  it('shows that way in tables, and as words', () => {
+    expect(fieldsFor([margin, price], 'book').map((f) => f.type)).toEqual(['percent', 'currency']);
+    expect(formatText(margin.meta, 12.5)).toBe('12.5%');
+    expect(formatText(price.meta, 1200)).toBe('€1,200');
+    expect(formatText(undefined, 1200)).toBeNull();
+  });
+
+  it('is offered only by a server that knows it', () => {
+    expect(fieldTypes().map((t) => t.value)).toEqual(['text', 'options', 'many', 'number', 'date', 'bool', 'url', 'link']);
+    expect(fieldTypes(['email']).map((t) => t.value)).toContain('email');
   });
 });
 

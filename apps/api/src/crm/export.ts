@@ -10,7 +10,7 @@ import { toCsv } from './csv.js';
 import { refsWithLabels } from './entries.js';
 import { formerPeople, getPipeline, loadFields, loadSettings, spacePeople } from './settings.js';
 import { idParam, parse } from './util.js';
-import { loadValues, type Field } from './values.js';
+import { entriesIn, holdsEntries, loadValues, type Field } from './values.js';
 
 const BATCH = 1000;
 const MAX_LINKS = 20;
@@ -85,7 +85,7 @@ async function loadFacts(tx: Tx, s: Space, vocab: Vocab, kind: string, ids: read
       // A job someone has left is history, not where to reach them.
       if (r.other && r.valid_to !== null) continue;
       const key = `${r.root} ${r.predicate}`;
-      lists.set(key, [...(lists.get(key) ?? []), r.other ? names.get(r.other)!.name : r.value]);
+      lists.set(key, [...(lists.get(key) ?? []), r.other ? names.get(r.other)!.name : vocab.predicates.get(r.predicate)!.meta.format === 'percent' ? `${r.value}%` : r.value]);
     }
     for (const [key, list] of lists) {
       const [root, predicate] = key.split(' ') as [string, string];
@@ -105,16 +105,17 @@ async function peopleNames(tx: Tx, s: Space): Promise<Map<string, string>> {
 }
 
 /** A function from a stored field value to what a person reads. */
-async function valueText(tx: Tx, s: Space, fields: readonly Field[], rows: readonly Record<string, unknown>[], people: ReadonlyMap<string, string>) {
-  const entryFields = fields.filter((f) => f.type === 'entry').map((f) => f.id);
-  const linked = await refsWithLabels(tx, s, rows.flatMap((r) => entryFields.flatMap((id) => (typeof r[id] === 'string' ? [r[id] as string] : []))));
+export async function valueText(tx: Tx, s: Space, fields: readonly Field[], rows: readonly Record<string, unknown>[], people: ReadonlyMap<string, string>) {
+  const entryFields = fields.filter((f) => holdsEntries(f.type)).map((f) => f.id);
+  const linked = await refsWithLabels(tx, s, rows.flatMap((r) => entryFields.flatMap((id) => entriesIn(r[id]))));
   const option = (f: Field, id: unknown) => f.options.find((o) => o.id === id)?.label ?? '';
   return (f: Field, v: unknown): unknown => {
     if (v === null || v === undefined) return '';
     if (f.type === 'select') return option(f, v);
     if (f.type === 'multi_select') return (v as string[]).map((id) => option(f, id)).join('; ');
     if (f.type === 'member') return people.get(v as string) ?? v;
-    if (f.type === 'entry') return linked.get(v as string)?.name ?? v;
+    if (holdsEntries(f.type)) return entriesIn(v).map((id) => linked.get(id)?.name ?? id).join('; ');
+    if (f.type === 'percent') return `${v}%`;
     if (f.type === 'checkbox') return v ? 'Yes' : 'No';
     return v;
   };

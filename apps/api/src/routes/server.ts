@@ -8,6 +8,7 @@ import { identityOf, proofText } from '../identity.js';
 import { waiting } from './edits.js';
 import { hasOwner } from '../signin/accounts.js';
 import { needsTemplate } from '../templates/index.js';
+import { FORMATS } from '../vocab.js';
 
 export const SERVER_PATH = '/v0/server';
 export const PROOF_PATH = '/v0/server/proof';
@@ -53,6 +54,7 @@ export function serverRoutes(deps: RouteDeps) {
       ...((await needsTemplate(vocab)) ? { needs_template: true } : {}),
       ...(config.movedTo ? { moved_to: config.movedTo } : {}),
       kinds: canRead ? [...kinds].filter((k) => k !== '*') : [],
+      field_formats: FORMATS,
       kind_names: canRead ? Object.fromEntries(names) : {},
       you,
     });

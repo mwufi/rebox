@@ -14,13 +14,13 @@ import { entityRefs, type EntityRef } from '../entities.js';
 import { badRequest, conflict, notFound } from '../errors.js';
 import { foldFacts } from '../fold.js';
 import { namesakes, removedIdentities } from '../removal.js';
-import type { Vocab } from '../vocab.js';
+import type { PredicateMeta, Vocab } from '../vocab.js';
 import type { Writer } from '../writer.js';
 import type { Space } from './access.js';
 import { addRecords, findByKeys, findByName, makeEntries, normalizeKey, placeOf, removeEntries, type Fact, type Key, type MadeEntry, type Place } from './entries.js';
 import { createField, getPipeline, loadFields, loadSettings, peopleIndex, spacePeople, type Pipeline } from './settings.js';
 import { ensureSpace, entityIdParam, idParam, label, logEvents, newId, oneLine, parse } from './util.js';
-import { FIELD_TYPES, inOtherCurrency, parseDate, parseNumber, parseValue, saveValues, type Field, type ValueChange } from './values.js';
+import { entryKey, FIELD_TYPES, holdsEntries, inOtherCurrency, parseDate, parseFormat, parseNumber, parseValue, saveValues, type Field, type ValueChange } from './values.js';
 
 export const MAX_ROWS = 500;
 
@@ -182,7 +182,7 @@ export function readRow(cx: RowContext, row: readonly string[]): ParsedRow {
             continue;
           }
           const { options } = p.meta;
-          const value = options ? options.find((o) => o.toLowerCase() === v.toLowerCase()) : factValue(p.meta.value_type, v, sp.options.date_order);
+          const value = options ? options.find((o) => o.toLowerCase() === v.toLowerCase()) : factValue(p.meta, v, sp.options.date_order);
           if (value === undefined) out.problems.push(`${p.meta.label ?? p.id}: ${JSON.stringify(v.slice(0, 60))} is not one of its choices`);
           else if (value === null) out.problems.push(`${p.meta.label ?? p.id}: ${JSON.stringify(v.slice(0, 60))} cannot be read`);
           else out.facts.push({ predicate: p.id, value, many: p.cardinality === 'many' });
@@ -241,8 +241,12 @@ export function readRow(cx: RowContext, row: readonly string[]): ParsedRow {
   return out;
 }
 
-function factValue(type: string | undefined, raw: string, order: 'mdy' | 'dmy'): unknown {
-  switch (type) {
+function factValue(meta: PredicateMeta, raw: string, order: 'mdy' | 'dmy'): unknown {
+  if (meta.format) {
+    const r = parseFormat(meta, '', raw);
+    return r.ok ? r.value : null;
+  }
+  switch (meta.value_type) {
     case 'int': {
       const n = parseNumber(raw);
       return n === null ? null : Math.round(n);
@@ -345,15 +349,29 @@ export async function preview(tx: Tx, s: Space, vocab: Vocab, body: unknown): Pr
   const { rows, ...sp } = parse(previewInput, body);
   const cx = await context(tx, s, vocab, sp);
   const parsed = await readRows(tx, cx, rows);
+  const entries = await entriesByName(tx, cx, parsed);
   parsed.forEach((r) => {
     for (const v of r.values) {
       const m = sp.mapping[v.target]!;
-      const f = m.to === 'field' ? cx.fields.find((x) => x.id === m.field)! : m.to === 'new_field' ? { id: '', kind: sp.kind, pipeline_id: null, options: [], position: 0, name: m.name, type: m.type } : null;
-      const read = parseValue(f!, v.raw, { people: cx.people, dateOrder: sp.options.date_order, currency: cx.currency, addOption: () => 'new' });
+      const f = m.to === 'field' ? cx.fields.find((x) => x.id === m.field)! : m.to === 'new_field' ? { id: '', kind: sp.kind, pipeline_id: null, options: [], target_kind: null, inverse_name: null, position: 0, name: m.name, type: m.type } : null;
+      const read = parseValue(f!, v.raw, { people: cx.people, entries, dateOrder: sp.options.date_order, currency: cx.currency, addOption: () => 'new' });
       if (!read.ok) r.problems.push(read.error);
     }
   });
   return { rows: await previewRows(tx, placeOf(s), sp, parsed) };
+}
+
+/** The entries that cells of entry fields name, where a field is limited to a kind and the name is of one entry. */
+async function entriesByName(tx: Tx, cx: Context, rows: readonly ParsedRow[]): Promise<Map<string, string>> {
+  const wanted = new Map<string, { kind: string; name: string }>();
+  for (const v of rows.flatMap((r) => r.values)) {
+    const m = cx.spec.mapping[v.target]!;
+    const field = m.to === 'field' ? cx.fields.find((f) => f.id === m.field) : undefined;
+    if (!field?.target_kind || !holdsEntries(field.type)) continue;
+    for (const name of [v.raw, ...v.raw.split(';')].map(oneLine).filter(Boolean)) wanted.set(entryKey(field.target_kind, name), { kind: field.target_kind, name });
+  }
+  const found = await findByName(tx, [...wanted.values()]);
+  return new Map([...wanted.keys()].flatMap((key, i) => (found[i]!.length === 1 ? [[key, found[i]![0]!]] : [])));
 }
 
 export async function previewRows(tx: Tx, place: Place, sp: Spec, parsed: readonly ParsedRow[]): Promise<PreviewRow[]> {
@@ -658,6 +676,7 @@ async function importValues(
     grown.add(f);
     return option.id;
   };
+  const entries = await entriesByName(tx, cx, rows.map((x) => x.r));
   const changes = new Map<string, ValueChange>();
   for (const { row, entity, card, r } of rows) {
     for (const v of r.values) {
@@ -668,7 +687,7 @@ async function importValues(
         problems.push({ row, message: `${field.name}: has too many different options` });
         continue;
       }
-      const read = parseValue(field, v.raw, { people: cx.people, dateOrder: sp.options.date_order, currency: cx.currency, addOption });
+      const read = parseValue(field, v.raw, { people: cx.people, entries, dateOrder: sp.options.date_order, currency: cx.currency, addOption });
       if (!read.ok) problems.push({ row, message: read.error });
       else if (read.value !== null) {
         const subject = field.pipeline_id ? card! : entity;
@@ -732,7 +751,8 @@ export async function undoImport(tx: Tx, s: Space, id: string): Promise<ImportIn
     or exists (select 1 from crm_note_entry x where x.layer_id = r.layer_id and x.entity_id = r.entity_id)
     or exists (select 1 from crm_task_entry x where x.layer_id = r.layer_id and x.entity_id = r.entity_id)
     or exists (select 1 from crm_tie t where t.layer_id = r.layer_id and t.entity_id = r.entity_id)
-    or exists (select 1 from crm_value v where v.layer_id = r.layer_id and v.subject = r.entity_id)`;
+    or exists (select 1 from crm_value v where v.layer_id = r.layer_id and v.subject = r.entity_id)
+    or exists (select 1 from crm_link l where l.layer_id = r.layer_id and l.entity_id = r.entity_id)`;
   const drop = await tx<{ entity_id: string }[]>`
     select r.entity_id from crm_record r where r.layer_id = ${s.layer} and r.import_id = ${id} and not (${busy})`;
   const [stay] = await tx<{ n: number }[]>`select count(*)::int as n from crm_record r where r.layer_id = ${s.layer} and r.import_id = ${id} and (${busy})`;

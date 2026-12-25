@@ -4,6 +4,10 @@ import type { NormalizerName } from './normalize.js';
 
 export type ValueType = 'text' | 'url' | 'date' | 'int' | 'number' | 'bool' | 'json';
 
+/** How a value reads, beyond its type. The first three are numbers, the others text. */
+export const FORMATS = ['percent', 'rating', 'currency', 'email', 'phone'] as const;
+export type Format = (typeof FORMATS)[number];
+
 export interface PredicateMeta {
   label?: string;
   value_type?: ValueType;
@@ -12,6 +16,9 @@ export interface PredicateMeta {
   filterable?: boolean;
   private?: boolean;
   props?: Record<string, string>;
+  format?: Format;
+  /** With `format: currency`: the one every amount is in. */
+  currency?: string;
   /** The values it can have, when it is one of a list. */
   options?: string[];
   /** Kept, and no longer shown or offered. */
