@@ -492,7 +492,7 @@ function RowList({ label, rows, columns, nameLabel = 'Name', sort, onSortChange,
     return () => seen.disconnect();
   }, [hasMore, loading, onLoadMore, rows.length]);
   const sorted = columns.find((c) => c.id === sort?.id);
-  const lines = columns.filter((c) => c !== sorted);
+  const lines = columns.filter((c) => c.type !== 'url' && c !== sorted);
   const Arrow = sort?.order === 'desc' ? ArrowDown : ArrowUp;
   const orders: MenuItem[] = [{ id: 'name', label: nameLabel, type: 'text' } satisfies DataColumn, ...columns.filter((c) => c.sortable !== false)].map((c) => {
     const on = sort?.id === c.id;
@@ -526,7 +526,7 @@ function RowList({ label, rows, columns, nameLabel = 'Name', sort, onSortChange,
                 <span className="muted small">
                   {lines
                     .map((c) => cellPhrase(c, valueOf(row, c)))
-                    .filter(Boolean)
+                    .filter((text, i, all) => text && all.indexOf(text) === i)
                     .slice(0, 2)
                     .join(' · ')}
                 </span>
