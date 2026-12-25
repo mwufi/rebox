@@ -7,7 +7,7 @@ import { createClient, type Client, type MyClaim, type ServerCard } from '../api
 import { useApi } from './hooks';
 import { HOME, parseServerUrl, type ServerEntry } from './servers';
 import { useSession } from './session';
-import { checkServer } from './trust';
+import { checkServer, followMove } from './trust';
 
 /** A server the person is signed in to with an account, where lists can be kept. */
 export interface Shelf {
@@ -50,15 +50,24 @@ const shelfOf = (server: ServerEntry, client: Client, card: ServerCard): Shelf |
     ? { server, client, name: card.name, layer: `user/${card.you.id}/lists`, idPrefix: `local:list:${card.you.local_ids}` }
     : null;
 
+/** A server that says it moved is read at its new address once that address proves it is the same server. */
+async function openShelf(server: ServerEntry, hops = 1): Promise<Shelf | null> {
+  const trusted = (await checkServer(server)) !== 'changed';
+  const client = createClient({ base: server.url, token: trusted ? server.token : undefined });
+  const card = await client.server();
+  const moved = hops > 0 ? await followMove(server, card.moved_to, window.location.origin) : null;
+  if (moved) return openShelf(moved, hops - 1);
+  return trusted ? shelfOf(server, client, card) : null;
+}
+
 /** Every server with a saved token that answers as an account; a server that no longer proves its key is not sent the token. */
 export async function openShelves(servers: ServerEntry[], current: { key: string; client: Client; card?: ServerCard }): Promise<Shelf[]> {
   const found = await Promise.all(
     servers.map(async (server) => {
       if (server.key === current.key) return current.card ? shelfOf(server, current.client, current.card) : null;
-      if (!server.token || (await checkServer(server)) === 'changed') return null;
-      const client = createClient({ base: server.url, token: server.token });
+      if (!server.token) return null;
       try {
-        return shelfOf(server, client, await client.server());
+        return await openShelf(server);
       } catch {
         return null;
       }

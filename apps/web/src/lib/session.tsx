@@ -3,7 +3,7 @@ import { ApiError, createClient, type Client, type ServerCard } from '../api';
 import { ApiContext } from './hooks';
 import { kindLooks, lookOf, type Look } from './kinds';
 import { HOME, entryFor, readServers, removeServer, saveServer, serverHref, type ServerEntry } from './servers';
-import { checkServer, type Trust } from './trust';
+import { checkServer, followMove, type Trust } from './trust';
 
 export interface Session {
   /** The server this page is browsing. */
@@ -96,7 +96,10 @@ export function ServerProvider({
     setState({ problem: null, loading: true });
     client
       .server({ signal: ctl.signal })
-      .then((card) => {
+      .then(async (card) => {
+        const moved = given ? null : await followMove(entryFor(serverKey), card.moved_to, window.location.origin);
+        if (ctl.signal.aborted) return;
+        if (moved) return go(serverHref(moved.key, window.location.pathname.slice(serverHref(serverKey, '').length) || '/') + window.location.search + window.location.hash);
         if (trust === 'changed') return setState({ card, problem: 'changed', loading: false });
         setState({ card, problem: card.you.can_read ? null : 'private', loading: false });
         const known = readServers().find((e) => e.key === serverKey);
@@ -110,7 +113,7 @@ export function ServerProvider({
         else setState({ problem: err instanceof ApiError && err.status === 401 ? 'denied' : 'unreachable', loading: false });
       });
     return () => ctl.abort();
-  }, [client, serverKey, trust]);
+  }, [client, given, serverKey, trust]);
 
   const session = useMemo<Session>(
     () => ({
