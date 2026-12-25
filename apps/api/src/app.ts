@@ -17,6 +17,7 @@ import { editRoutes } from './routes/edits.js';
 import { internalRoutes } from './routes/internal.js';
 import { inviteRoutes } from './routes/invites.js';
 import { readRoutes } from './routes/read.js';
+import { removalRoutes } from './routes/removals.js';
 import { PROOF_PATH, SERVER_PATH, serverRoutes } from './routes/server.js';
 import { settingsRoutes } from './routes/settings.js';
 import { signInRoutes } from './routes/signin.js';
@@ -101,6 +102,7 @@ export function createApp(given: Deps) {
   app.route('/', readRoutes(deps));
   app.route('/', timelineRoutes(deps));
   app.route('/', editRoutes(deps));
+  app.route('/', removalRoutes(deps));
   app.route('/', wikiRoutes({ ...deps, log }));
   app.route('/', internalRoutes(deps));
   app.route('/', adminRoutes(deps));
