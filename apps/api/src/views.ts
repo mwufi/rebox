@@ -1,6 +1,7 @@
 /** Response shapes from CONTRACTS §6 (EntityRef, Fact, entity view). */
 import type { Tx } from './db.js';
 import { canonicalIds, entityRefs, getEntity, mergedFrom, type EntityRef } from './entities.js';
+import { claimAuthors, PEOPLE_WORKER, type Author } from './edits.js';
 import { foldEdgeGroups, foldFacts, preferGenericPlans, type FoldedRow } from './fold.js';
 
 export interface Fact {
@@ -17,6 +18,8 @@ export interface Fact {
   /** CONTRACTS §12: the worker that wrote the winning claim (null for pre-0005 claims). */
   worker: string | null;
   evidence: Evidence[] | null;
+  /** CONTRACTS §17: the person who last changed the winning claim, in a layer people share. */
+  by?: Author;
   /** Distinct (layer, source_ref) rows backing the same fact key: corroboration. */
   support: number;
 }
@@ -64,11 +67,15 @@ export async function toFacts(tx: Tx, rows: FoldedRow[], dir: 'out' | 'in'): Pro
     ids.add(r.root);
     if (r.other) ids.add(r.other);
   }
-  const refs = await entityRefs(tx, [...ids]);
+  const [refs, authors] = await Promise.all([
+    entityRefs(tx, [...ids]),
+    claimAuthors(tx, rows.filter((r) => r.worker_id === PEOPLE_WORKER).map((r) => r.claim_id)),
+  ]);
   const ref = (id: string) => refs.get(id) ?? fallbackRef(id);
   return rows.map((r) => {
     const anchor = ref(r.root);
     const other = r.other ? ref(r.other) : null;
+    const by = authors.get(r.claim_id);
     return {
       predicate: r.predicate,
       value: r.value ?? null,
@@ -82,6 +89,7 @@ export async function toFacts(tx: Tx, rows: FoldedRow[], dir: 'out' | 'in'): Pro
       updated_at: r.updated_at.toISOString(),
       worker: r.worker_id ?? null,
       evidence: (r.evidence as Evidence[] | null) ?? null,
+      ...(by ? { by } : {}),
       support: r.support,
     };
   });

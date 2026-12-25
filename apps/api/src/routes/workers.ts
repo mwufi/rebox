@@ -5,7 +5,7 @@
  *   POST  /internal/workers       register (idempotent on name+kind+source) → {id}
  *   POST  /internal/runs          open a run → {run_id}
  *   PATCH /internal/runs/:id      status / stats (merged) / error
- * Admin:
+ * Steward or admin token:
  *   POST  /v0/admin/workers       create an external worker → {id, token} (token shown once)
  *   PATCH /v0/admin/workers/:id   trust / status / description / layers / config (shallow merge)
  * Read (anonymous):
@@ -20,9 +20,10 @@ import { randomInt } from 'node:crypto';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, Deps } from '../app.js';
-import { forbidden, newWorkerToken, readView, requireRole, type Principal } from '../auth.js';
+import { forbidden, newWorkerToken, readView, requireCan, requireRole, type Principal } from '../auth.js';
 import { NO_VIEW, type Tx } from '../db.js';
 import { badRequest, conflict, notFound } from '../errors.js';
+import { PEOPLE_WORKER } from '../edits.js';
 import { claimFacts } from '../views.js';
 import { parseLayer, WORKER_ID_RE, WORKER_KINDS, type WorkerKind } from '../writer.js';
 
@@ -38,6 +39,11 @@ const RUN_STATUSES = ['running', 'ok', 'failed'] as const;
 const NAME_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
 
 const layerId = z.string().refine((s) => parseLayer(s) !== null, 'must be a layer id (public/<source>, ...)');
+/** What a steward may hand to a bot: a personal layer is its owner's alone. */
+const grantedLayers = z
+  .array(layerId.refine((s) => ['public', 'firm'].includes(parseLayer(s)?.scope ?? ''), 'must be public/<source> or firm/<source>'))
+  .min(1)
+  .max(50);
 const registerBody = z
   .object({
     name: z.string().regex(NAME_RE, 'must match [a-z0-9][a-z0-9-]*'),
@@ -52,6 +58,7 @@ const registerBody = z
 const adminCreateBody = registerBody
   .omit({ id: true, kind: true })
   .extend({
+    layers: grantedLayers,
     kind: z.enum(WORKER_KINDS).default('external'),
     owner: z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,63}$/).refine((o) => o !== 'rebox', 'owner "rebox" is reserved for internal workers'),
     trust: z.number().min(0).max(1).nullish(),
@@ -62,7 +69,7 @@ const adminPatchBody = z
     trust: z.number().min(0).max(1).optional(),
     status: z.enum(['active', 'paused', 'revoked']).optional(),
     description: z.string().max(2000).nullable().optional(),
-    layers: z.array(layerId).min(1).max(50).optional(),
+    layers: grantedLayers.optional(),
     // Merged shallowly into the stored config (a key set to null is stored as null).
     config: z
       .record(z.string().max(100), z.unknown())
@@ -337,7 +344,7 @@ export function workerRoutes(deps: Deps) {
   });
 
   app.post('/v0/admin/workers', async (c) => {
-    requireRole(c.get('principal'), 'admin');
+    requireCan(c.get('principal'), 'review');
     const b = parse(adminCreateBody, await jsonBody(c));
     const out = await db.withView(NO_VIEW, async (tx) => {
       const id = await freshWorkerId(tx, b.name, b.kind);
@@ -353,9 +360,10 @@ export function workerRoutes(deps: Deps) {
   });
 
   app.patch('/v0/admin/workers/:id', async (c) => {
-    requireRole(c.get('principal'), 'admin');
+    requireCan(c.get('principal'), 'review');
     const id = c.req.param('id');
     const b = parse(adminPatchBody, await jsonBody(c));
+    if (id === PEOPLE_WORKER) throw badRequest('this worker stands for the people of the graph and cannot be changed');
     const w = await db.withView(NO_VIEW, async (tx) => {
       const [row] = await tx<WorkerRow[]>`
         update worker set
