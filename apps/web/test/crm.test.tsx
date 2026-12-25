@@ -356,7 +356,7 @@ describe('importing into the graph itself', () => {
     id = /imports\/(import-[a-z0-9]{24})\/rows/.exec(t.calls.find((c) => c.url.endsWith('/rows'))!.url)![1]!;
     expect(t.sent('POST', '/rows')).toEqual([expect.objectContaining({ kind: 'company', offset: 0, rows: [['Bolt', 'bolt.example']] })]);
     await user.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText(/2 facts someone has changed since stayed/)).toBeTruthy();
+    expect(await screen.findByText(/2 facts stayed, because someone has worked on those entries since/)).toBeTruthy();
     expect(t.sent('POST', `/v0/edits/${id}/undo`)).toHaveLength(1);
   });
 

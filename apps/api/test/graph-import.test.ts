@@ -132,6 +132,22 @@ describe('importing a CSV into the public graph', () => {
     expect(await years()).toEqual([[1900], [1950]]);
   });
 
+  it('undo keeps the name of an entry that something later still mentions', async () => {
+    const names = [`Kept Book ${tag}`, `Kept Poet ${tag}`, `Lost Poet ${tag}`] as const;
+    const id = newImport();
+    await ok(send(id, spec, [[names[0], names[1], '1970', ''], [`Lost Book ${tag}`, names[2], '1971', '']]));
+    const [book] = await find(novel, names[0]);
+    const [gone] = await find(poet, names[1]);
+    const made = await ok(t.post('/v0/edits', { new: { p: { kind: poet } }, changes: [{ op: 'set', subject: { new: 'p' }, predicate: 'name', value: `New Poet ${tag}` }, { op: 'set', subject: { new: 'p' }, predicate: wrote, object: { id: book } }] }, other));
+    expect(await ok(undo(id))).toMatchObject({ kept: 1 });
+    const view = await entity(book!);
+    expect([fact(view, 'name'), fact(view, year), view.incoming.map((f: any) => f.subject.name)]).toEqual([[names[0]], [], [`New Poet ${tag}`]]);
+    expect((await t.get(`/v0/entities/${gone}`)).status).toBe(404);
+    expect(await find(novel, `Lost Book ${tag}`)).toEqual([]);
+    expect((await undo(made.action, steward)).status).toBe(200);
+    expect(fact(await entity(book!), 'name')).toEqual([names[0]]);
+  });
+
   it('keeps names apart when the person says so, and refuses what is not theirs to import', async () => {
     const id = newImport();
     const twice = [[`Twin ${tag}`, '', '', ''], [`Twin ${tag}`, '', '', '']];

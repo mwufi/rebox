@@ -47,7 +47,7 @@ export function GraphImportPage() {
           changed();
           return { kept };
         },
-        keptText: (n) => `${plural(n, 'fact')} someone has changed since stayed.`,
+        keptText: (n) => `${plural(n, 'fact')} stayed, because someone has worked on those entries since.`,
         seeAt: (kind) => `/t/${kind}`,
       }}
     />

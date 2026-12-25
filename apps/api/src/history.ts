@@ -186,9 +186,22 @@ export async function findAction(tx: Tx, action: string): Promise<Action> {
 /** A file imported into the graph is one action, whose id starts with this. */
 export const IMPORT = 'import-';
 
+/** Of the claims an undo would delete: the names of things the action made that something else mentions by now. */
+async function namesInUse(tx: Tx, action: string, layer: string, gone: readonly { claim_id: string; predicate: string }[]): Promise<string[]> {
+  const ids = (rows: readonly { claim_id: string }[]) => tx`any(${rows.map((r) => r.claim_id)}::bigint[])`;
+  const rows = await tx<{ id: string }[]>`
+    select n.id::text as id from claim n join entity e on e.id = n.subject and e.home_layer = ${layer}
+    where n.id = ${ids(gone.filter((r) => r.predicate === 'name'))}
+      and not exists (select 1 from claim o where o.subject = e.id and o.predicate = 'name' and not o.retract and o.id <> all(${gone.map((r) => r.claim_id)}::bigint[]))
+      and (exists (select 1 from claim c where c.subject = e.id and not c.id = ${ids(gone)}) or exists (select 1 from claim c where c.object_id = e.id and not c.id = ${ids(gone)}))
+      and not exists (select 1 from edit b where (b.subject = e.id or b.object_id = e.id) and b.id < (select min(id) from edit where action = ${action}))`;
+  return rows.map((r) => r.id);
+}
+
 /**
  * Puts every fact an action changed back to what it was. Refused once any of them has changed again,
- * except for an import: there the facts someone has changed since stay, and `kept` counts them.
+ * except for an import: there the facts someone has changed since stay. So does the name of something new
+ * that has been given other facts or links since. `kept` counts what stayed.
  */
 export async function undo(tx: Tx, action: string, layer: string, userId: string, note: string | null): Promise<{ action: string | null; kept: number }> {
   const all = await tx<(ClaimKey & { claim_id: string; before: State | null; later: boolean })[]>`
@@ -198,9 +211,10 @@ export async function undo(tx: Tx, action: string, layer: string, userId: string
                and n.subject = e.subject and n.predicate = e.predicate and coalesce(n.object_id, '') = coalesce(e.object_id, '')
            ) as later
     from edit e where e.action = ${action} order by e.source_ref, e.subject, e.predicate, coalesce(e.object_id, ''), e.id`;
-  const rows = all.filter((r) => !r.later);
-  if (rows.length < all.length && !action.startsWith(IMPORT)) throw conflict('some of this has changed again since; undo the newer change first');
-  if (rows.length === 0) throw conflict('all of this has changed again since');
+  const named = new Set(await namesInUse(tx, action, layer, all.filter((r) => !r.later && !r.before)));
+  const rows = all.filter((r) => !r.later && !named.has(r.claim_id));
+  if (all.some((r) => r.later) && !action.startsWith(IMPORT)) throw conflict('some of this has changed again since; undo the newer change first');
+  if (rows.length === 0) throw conflict('all of this has changed again, or is in use, since');
   const now = await claimStates(tx, layer, rows);
   const gone = rows.filter((r) => !r.before);
   const back = rows.filter((r) => r.before).map((r) => ({ source_ref: r.source_ref, subject: r.subject, predicate: r.predicate, object_id: r.object_id, ...r.before! }));
