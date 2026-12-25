@@ -51,7 +51,7 @@ export function serverRoutes(deps: RouteDeps) {
       ...(config.setupToken && !(await db.withView(NO_VIEW, hasOwner)) ? { setup: true } : {}),
       ...((await needsTemplate(vocab)) ? { needs_template: true } : {}),
       ...(config.movedTo ? { moved_to: config.movedTo } : {}),
-      kinds: canRead ? [...kinds].filter((k) => k !== '*').sort() : [],
+      kinds: canRead ? [...kinds].filter((k) => k !== '*') : [],
       kind_names: canRead ? Object.fromEntries(names) : {},
       you,
     });

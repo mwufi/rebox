@@ -88,6 +88,7 @@ describe('POST /v0/admin/kinds', () => {
     expect([made.status, made.body]).toEqual([201, { id, one: 'Board game', many: 'Board games', hidden: false }]);
     const card = (await t.get('/v0/server')).body;
     expect(card.kinds).toContain(id);
+    expect(card.kinds.indexOf(id)).toBeGreaterThan(card.kinds.indexOf('place'));
     expect(card.kind_names[id]).toEqual({ one: 'Board game', many: 'Board games' });
     const preds = (await t.get('/v0/predicates')).body;
     expect(preds.filter((p: any) => p.subject_kinds.includes(id)).map((p: any) => p.id)).toEqual(['avatar', 'description', 'name', 'website']);

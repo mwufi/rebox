@@ -55,4 +55,4 @@ insert into predicate (id, subject_kinds, object_kind, cardinality, meta) values
   ('knows',       '{person}',  'person',  'many', '{"label":"Knows","props":{"strength":"number"},"private":true}'),
   ('emailed',     '{person}',  'person',  'many', '{"label":"Emailed","props":{"threads":"int","last_at":"date"},"private":true}')
 on conflict (id) do update set
-  subject_kinds = array(select distinct unnest(predicate.subject_kinds || excluded.subject_kinds) order by 1);
+  subject_kinds = predicate.subject_kinds || array(select k from unnest(excluded.subject_kinds) k where k <> all(predicate.subject_kinds));

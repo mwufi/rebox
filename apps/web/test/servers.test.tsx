@@ -99,8 +99,15 @@ describe('kinds a server defines', () => {
     expect(css).toContain("[data-kind='author']{--k:var(--k-person)}");
     expect(css).toContain(".kind-glyph[data-kind='book']{border-radius:1px}");
     expect(kindStyles(kindLooks(SF.kinds))).toBe('');
-    expect([...kindLooks(['person', 'company', 'product'])]).toEqual([['person', 'person'], ['company', 'company'], ['product', 'launch']]);
+    expect([...kindLooks(['person', 'company', 'product'])]).toEqual([['person', 'person'], ['company', 'company'], ['product', 'place']]);
     expect(kindStyles(kindLooks(["x']{}body{display:none}"]))).toBe('');
+  });
+
+  it('keep their look when another kind is added', () => {
+    const was = kindLooks(['topic', 'game']);
+    const own = (kinds: string[]) => ['topic', 'game'].map((k) => kindLooks(kinds).get(k));
+    expect(own(['topic', 'game', 'award'])).toEqual([was.get('topic'), was.get('game')]);
+    expect(own(['topic', 'game', 'person'])).toEqual(['place', was.get('game')]);
   });
 
   it('are named in plain phrases', () => {
