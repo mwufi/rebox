@@ -8,7 +8,7 @@ import { useKinds } from '../lib/session';
 import { Button, ButtonLink, Dialog, IconButton, Input, Labeled, Menu, OPTION_COLORS, PageHeader, Select, toast, type OptionColor } from '../ui';
 import { saveFile } from './Board';
 import { FIRST_FIELD_TYPES, type Field, type FieldType, type ImportInfo, type Pipeline, type StageInput } from './client';
-import { dayOf, dayText } from './format';
+import { CURRENCIES, dayOf, dayText } from './format';
 import { attempt, fieldsOf, spacePath, useCrm, useLoaded, useMe, usePeople } from './space';
 
 export const FIELD_TYPES: { value: FieldType; label: string }[] = [
@@ -295,7 +295,6 @@ function Imports() {
   );
 }
 
-const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'CHF', 'INR', 'JPY', 'SGD', 'BRL', 'ILS', 'SEK'];
 
 export function CrmSettingsPage() {
   const space = useCrm();

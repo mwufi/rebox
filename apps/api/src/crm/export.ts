@@ -85,7 +85,7 @@ async function loadFacts(tx: Tx, s: Space, vocab: Vocab, kind: string, ids: read
       // A job someone has left is history, not where to reach them.
       if (r.other && r.valid_to !== null) continue;
       const key = `${r.root} ${r.predicate}`;
-      lists.set(key, [...(lists.get(key) ?? []), r.other ? names.get(r.other)!.name : r.value]);
+      lists.set(key, [...(lists.get(key) ?? []), r.other ? names.get(r.other)!.name : vocab.predicates.get(r.predicate)!.meta.format === 'percent' ? `${r.value}%` : r.value]);
     }
     for (const [key, list] of lists) {
       const [root, predicate] = key.split(' ') as [string, string];

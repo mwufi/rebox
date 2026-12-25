@@ -185,12 +185,17 @@ export interface Predicate {
     filterable?: boolean;
     private?: boolean;
     props?: Record<string, string>;
+    /** How a value reads, beyond its type; `currency` is the one every amount is in. */
+    format?: Format;
+    currency?: string;
     /** The values it can have, when it is one of a list. */
     options?: string[];
     /** Kept, and no longer shown or offered. */
     hidden?: boolean;
   };
 }
+
+export type Format = 'percent' | 'rating' | 'currency' | 'email' | 'phone';
 
 export interface KindName {
   one: string;
@@ -345,6 +350,8 @@ export interface ServerCard {
   /** Set by a server at an address it has left: the address it lives at now. */
   moved_to?: string;
   kinds: string[];
+  /** What `meta.format` can be; absent on a server that has none. */
+  field_formats?: Format[];
   /** What a kind is called where that is not its id. */
   kind_names?: Record<string, KindName>;
   /** §17 and §18; absent on a server from before roles. */

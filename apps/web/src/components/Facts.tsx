@@ -1,7 +1,9 @@
 /** What is known about an entry: field, value, source. */
 import type { Fact } from '../api';
-import type { FactGroup } from '../lib/facts';
-import { YEARLIKE, dayText, hrefFor, valueText } from '../lib/format';
+import { labelOf, type FactGroup } from '../lib/facts';
+import { YEARLIKE, contactHref, dayText, formatText, hrefFor, valueText } from '../lib/format';
+import { usePredicates } from '../lib/hooks';
+import { Rating } from '../ui';
 import { EditButton } from './Editing';
 import { SourceButton } from './Source';
 
@@ -22,6 +24,12 @@ export function attrText(v: unknown): string {
 }
 
 function Value({ fact }: { fact: Fact }) {
+  const { byId } = usePredicates();
+  const meta = byId.get(fact.predicate)?.meta;
+  if (meta?.format === 'rating') return <Rating value={Number(fact.value)} label={labelOf(fact.predicate, byId)} />;
+  if (meta?.format === 'email' || meta?.format === 'phone') return <a href={contactHref(meta.format, String(fact.value))}>{String(fact.value)}</a>;
+  const formatted = formatText(meta, fact.value);
+  if (formatted) return <span>{formatted}</span>;
   if (typeof fact.value === 'number') return <span>{fact.value.toLocaleString('en-US', { useGrouping: !YEARLIKE.test(fact.predicate), maximumFractionDigits: 20 })}</span>;
   const text = attrText(fact.value);
   const href = hrefFor(fact.predicate, fact.value);
