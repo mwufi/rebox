@@ -131,7 +131,8 @@ export function stateToQuery(s: BuilderState, preds: ReadonlyMap<string, Predica
     if (r.type === 'crm') return { crm: crmFilter(r) };
     const raw = r.value.trim();
     const numeric = isNumericPred(preds.get(r.predicate)) && r.op !== 'contains' && /^-?\d+(\.\d+)?$/.test(raw);
-    return { attr: { predicate: r.predicate, [r.op]: numeric ? Number(raw) : raw } };
+    const value = numeric ? Number(raw) : preds.get(r.predicate)?.meta.value_type === 'bool' ? raw === 'true' : raw;
+    return { attr: { predicate: r.predicate, [r.op]: value } };
   });
   return { find: s.find, where, limit };
 }
@@ -140,7 +141,7 @@ export function stateToQuery(s: BuilderState, preds: ReadonlyMap<string, Predica
 export function edgePredicatesFor(preds: Predicate[], find: string): { p: Predicate; dir: 'out' | 'in' }[] {
   const out: { p: Predicate; dir: 'out' | 'in' }[] = [];
   for (const p of preds) {
-    if (!p.object_kind || p.meta.private || !p.meta.filterable) continue;
+    if (!p.object_kind || p.meta.private || p.meta.hidden || !p.meta.filterable) continue;
     if (p.subject_kinds.includes(find)) out.push({ p, dir: 'out' });
     if (p.object_kind === find) out.push({ p, dir: 'in' });
   }
@@ -148,5 +149,5 @@ export function edgePredicatesFor(preds: Predicate[], find: string): { p: Predic
 }
 
 export function attrPredicatesFor(preds: Predicate[], find: string): Predicate[] {
-  return preds.filter((p) => !p.object_kind && !p.meta.private && p.id !== 'name' && p.subject_kinds.includes(find) && p.meta.filterable);
+  return preds.filter((p) => !p.object_kind && !p.meta.private && !p.meta.hidden && p.id !== 'name' && p.subject_kinds.includes(find) && p.meta.filterable);
 }

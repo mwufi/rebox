@@ -80,3 +80,45 @@ describe('POST /v0/admin/predicates', () => {
     expect((await t.post('/v0/admin/predicates', { predicates: [] }, admin)).status).toBe(400);
   });
 });
+
+describe('POST /v0/admin/kinds', () => {
+  const id = 'game';
+  it('makes a kind that can be named at once, and says what it is called', async () => {
+    const made = await t.post('/v0/admin/kinds', { id, one: 'Board game', many: 'Board games' }, admin);
+    expect([made.status, made.body]).toEqual([201, { id, one: 'Board game', many: 'Board games', hidden: false }]);
+    const card = (await t.get('/v0/server')).body;
+    expect(card.kinds).toContain(id);
+    expect(card.kind_names[id]).toEqual({ one: 'Board game', many: 'Board games' });
+    const preds = (await t.get('/v0/predicates')).body;
+    expect(preds.filter((p: any) => p.subject_kinds.includes(id)).map((p: any) => p.id)).toEqual(['avatar', 'description', 'name', 'website']);
+    const w = await t.write('public/test', [{ subject: { mint: { id: `rbx:game:azul${tag}`, kind: id } }, predicate: 'name', value: 'Azul', source_ref: 'g' }]);
+    expect(w.status).toBe(200);
+  });
+
+  it('renames and hides one it has, without touching its fields', async () => {
+    const r = await t.post('/v0/admin/kinds', { id, one: 'Game', many: 'Games', hidden: true }, admin);
+    expect(r.status).toBe(200);
+    expect((await t.get('/v0/server')).body.kind_names[id]).toEqual({ one: 'Game', many: 'Games', hidden: true });
+    expect((await t.get('/v0/predicates')).body.find((p: any) => p.id === 'name').subject_kinds.filter((k: string) => k === id)).toHaveLength(1);
+  });
+
+  it('refuses a bad id and the kinds people keep for themselves', async () => {
+    expect((await t.post('/v0/admin/kinds', { id: 'Board Game', one: 'a', many: 'b' }, admin)).status).toBe(400);
+    expect((await t.post('/v0/admin/kinds', { id: 'list', one: 'List', many: 'Lists' }, admin)).status).toBe(409);
+  });
+});
+
+it('holds a person to a field that is one of a list', async () => {
+  const mood = `mood_${tag}`;
+  const field = { id: mood, subject_kinds: ['company'], object_kind: null, cardinality: 'one', meta: { label: 'Mood', value_type: 'text', options: ['Calm', 'Tense'] } };
+  expect((await t.post('/v0/admin/predicates', { predicates: [{ ...field, meta: { ...field.meta, value_type: 'number' } }] }, admin)).status).toBe(400);
+  expect((await t.post('/v0/admin/predicates', { predicates: [field] }, admin)).status).toBe(200);
+  const made = (await t.post('/v0/admin/users', { id: `ed_${tag}`, role: 'editor' }, admin)).body;
+  const auth = { authorization: `Bearer ${made.token}` };
+  const add = (value: string) =>
+    t.post('/v0/edits', { new: { it: { kind: 'company' } }, changes: [{ op: 'set', subject: { new: 'it' }, predicate: 'name', value: `Moody ${tag}` }, { op: 'set', subject: { new: 'it' }, predicate: mood, value }] }, auth);
+  const wrong = await add('Loud');
+  expect(wrong.status).toBeGreaterThanOrEqual(400);
+  expect(JSON.stringify(wrong.body)).toContain('Mood is one of: Calm, Tense');
+  expect((await add('Calm')).status).toBe(200);
+});

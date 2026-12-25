@@ -3,7 +3,7 @@ import { Copy, EyeOff, Trash2 } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { EntityRef } from '../api';
-import { displayName } from '../lib/format';
+import { displayName, kindLabel } from '../lib/format';
 import { clearCache, useApi } from '../lib/hooks';
 import { useSession } from '../lib/session';
 import { sentence } from '../lib/signin';
@@ -77,7 +77,7 @@ export function ReportDuplicate({ entity, onClose }: { entity: Entry; onClose: (
     >
       <div className="labeled">
         <span className="labeled-name">The same as</span>
-        <EntityPicker label="The same as" kind={entity.kind} value={of} onChange={setOf} placeholder={`Find the other ${entity.kind}`} />
+        <EntityPicker label="The same as" kind={entity.kind} value={of} onChange={setOf} placeholder={`Find the other ${kindLabel(entity.kind, 1)}`} />
       </div>
       {steward && (
         <Labeled label="Keep">

@@ -671,6 +671,13 @@
   background: var(--press);
 }
 
+.btn.fields-add {
+  justify-content: flex-start;
+  width: 100%;
+  margin-top: 12px;
+  padding-inline: 2px;
+}
+
 .fields-list input {
   width: 15px;
   height: 15px;

@@ -1,7 +1,7 @@
 /** What a change does to the graph, one line per fact: the old value struck out, the new one after it. */
 import type { EntityRef, FactState, NewRef } from '../api';
 import { labelOf } from '../lib/facts';
-import { factWhen, isUrlLike, valueText } from '../lib/format';
+import { factWhen, isUrlLike, kindLabel, oneKind, valueText } from '../lib/format';
 import { usePredicates } from '../lib/hooks';
 import { EntityChip } from '../ui';
 
@@ -20,7 +20,7 @@ export function Thing({ entity }: { entity: EntityRef | NewRef }) {
   if (!isNew(entity)) return <EntityChip entity={entity} />;
   return (
     <span className="new-thing">
-      {entity.name ?? `a ${entity.kind}`} <span className="muted">new {entity.kind}</span>
+      {entity.name ?? oneKind(entity.kind)} <span className="muted">new {kindLabel(entity.kind, 1)}</span>
     </span>
   );
 }

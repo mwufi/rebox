@@ -17,13 +17,16 @@ const NUMBER_OPS: Record<AttrOp, string> = { gte: 'at least', lte: 'at most', eq
 const TEXT_OPS: Partial<Record<AttrOp, string>> = { contains: 'contains', eq: 'is' };
 const isNumeric = (p: Predicate | undefined) => p?.meta.value_type === 'int' || p?.meta.value_type === 'number' || p?.meta.value_type === 'date';
 
+const isBool = (p: Predicate | undefined) => p?.meta.value_type === 'bool';
+const shownValue = (v: string, p: Predicate | undefined) => (isBool(p) ? (v === 'true' ? 'Yes' : 'No') : v);
+
 type FactRow = Exclude<Row, CrmRow>;
 const fieldLabel = (r: FactRow, preds: Preds) => (r.type === 'name' ? 'Name' : r.type === 'edge' && r.dir === 'in' ? incomingLabel(r.predicate, preds) : labelOf(r.predicate, preds));
 
 function sentence(r: FactRow, preds: Preds, nameOf: (id: string) => string): string {
   const field = fieldLabel(r, preds);
   if (r.type === 'name') return `Name contains ${r.text}`;
-  if (r.type === 'attr') return `${field} ${(isNumeric(preds.get(r.predicate)) ? NUMBER_OPS : TEXT_OPS)[r.op] ?? r.op} ${r.value}`;
+  if (r.type === 'attr') return `${field} ${(isNumeric(preds.get(r.predicate)) ? NUMBER_OPS : TEXT_OPS)[r.op] ?? r.op} ${shownValue(r.value, preds.get(r.predicate))}`;
   const when = r.from || r.until ? ` (${r.from.slice(0, 4) || '…'}–${r.until.slice(0, 4) || 'now'})` : '';
   return `${field}: ${r.to ? nameOf(r.to) : 'any'}${when}`;
 }
@@ -35,7 +38,7 @@ function blankFor(key: string, preds: Preds): Row | null {
   const p = preds.get(incoming ? key.slice(3) : key);
   if (!p) return null;
   if (p.object_kind) return { type: 'edge', predicate: p.id, dir: incoming ? 'in' : 'out', to: '', from: '', until: '' };
-  return { type: 'attr', predicate: p.id, op: isNumeric(p) ? 'gte' : 'contains', value: '' };
+  return { type: 'attr', predicate: p.id, op: isNumeric(p) ? 'gte' : isBool(p) || p.meta.options ? 'eq' : 'contains', value: '' };
 }
 
 export const canFilter = (key: string, preds: Preds) => key === 'name' || key.startsWith('crm:') || Boolean(preds.get(key.replace(/^in:/, ''))?.meta.filterable);
@@ -149,6 +152,7 @@ function FilterForm({ row, byId, values, onChange, onDone }: { row: FactRow; byI
   const p = row.type === 'name' ? undefined : byId.get(row.predicate);
   const label = fieldLabel(row, byId);
   const numeric = isNumeric(p);
+  const choices = isBool(p) ? ['true', 'false'] : p?.meta.options;
 
   const apply = (value: string, how = op) => {
     const t = value.trim();
@@ -183,7 +187,7 @@ function FilterForm({ row, byId, values, onChange, onDone }: { row: FactRow; byI
   }
 
   const typed = text.trim().toLowerCase();
-  const offered = numeric ? [] : values.filter((v) => !typed || text === first || v.toLowerCase().includes(typed)).slice(0, 8);
+  const offered = choices ?? (numeric ? [] : values.filter((v) => !typed || text === first || v.toLowerCase().includes(typed)).slice(0, 8));
   return (
     <form
       className="filter-form"
@@ -193,20 +197,22 @@ function FilterForm({ row, byId, values, onChange, onDone }: { row: FactRow; byI
         onDone();
       }}
     >
-      <div className="filter-row">
-        {row.type === 'attr' && (
-          <Select
-            label="How it matches"
-            value={op}
-            options={Object.entries(numeric ? { gte: NUMBER_OPS.gte, lte: NUMBER_OPS.lte, eq: NUMBER_OPS.eq } : TEXT_OPS).map(([value, l]) => ({ value, label: l }))}
-            onChange={(v) => {
-              setOp(v as AttrOp);
-              if (text.trim()) apply(text, v as AttrOp);
-            }}
-          />
-        )}
-        <Input autoFocus aria-label={label} inputMode={numeric ? 'decimal' : undefined} value={text} placeholder={label} onChange={(e) => setText(e.target.value)} />
-      </div>
+      {!choices && (
+        <div className="filter-row">
+          {row.type === 'attr' && (
+            <Select
+              label="How it matches"
+              value={op}
+              options={Object.entries(numeric ? { gte: NUMBER_OPS.gte, lte: NUMBER_OPS.lte, eq: NUMBER_OPS.eq } : TEXT_OPS).map(([value, l]) => ({ value, label: l }))}
+              onChange={(v) => {
+                setOp(v as AttrOp);
+                if (text.trim()) apply(text, v as AttrOp);
+              }}
+            />
+          )}
+          <Input autoFocus aria-label={label} inputMode={numeric ? 'decimal' : undefined} value={text} placeholder={label} onChange={(e) => setText(e.target.value)} />
+        </div>
+      )}
       {offered.length > 0 && (
         <ul className="filter-values">
           {offered.map((v) => (
@@ -221,7 +227,7 @@ function FilterForm({ row, byId, values, onChange, onDone }: { row: FactRow; byI
                   onDone();
                 }}
               >
-                {v}
+                {shownValue(v, p)}
               </button>
             </li>
           ))}

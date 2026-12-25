@@ -1,4 +1,4 @@
-/** Vocabulary admin (CONTRACTS §7): a server defines its own kinds and predicates. */
+/** Vocabulary admin (CONTRACTS §7): a server defines and names its own kinds and predicates. */
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, Deps } from '../app.js';
@@ -8,6 +8,10 @@ import { badRequest, conflict, validation, type ErrorDetail } from '../errors.js
 import { isNormalizerName } from '../normalize.js';
 
 const MAX_PREDICATES = 200;
+/** What every kind of entry can say about itself, where the graph has the field. */
+const SHARED = ['name', 'description', 'website', 'avatar', 'related_to'];
+/** Kinds people keep for themselves. */
+const OWN = ['list', 'graph', 'view'];
 const kind = z.string().regex(/^[a-z]+$/, 'must match [a-z]+');
 const meta = z
   .object({
@@ -17,6 +21,8 @@ const meta = z
     normalize: z.string().refine(isNormalizerName, 'must be a normalizer name (qid, handle, domain, url, email, exact)').optional(),
     filterable: z.boolean().optional(),
     private: z.boolean().optional(),
+    options: z.array(z.string().trim().min(1).max(100)).min(1).max(200).optional(),
+    hidden: z.boolean().optional(),
     props: z.record(z.string().regex(/^[a-z][a-z0-9_]*$/), z.string().max(30)).optional(),
   })
   .strict();
@@ -30,8 +36,12 @@ const predicate = z
   })
   .strict()
   .refine((p) => !p.meta?.identity || p.object_kind == null, 'an identity predicate must be an attribute')
-  .refine((p) => !p.meta?.identity || p.meta.normalize !== undefined, 'an identity predicate needs meta.normalize');
+  .refine((p) => !p.meta?.identity || p.meta.normalize !== undefined, 'an identity predicate needs meta.normalize')
+  .refine((p) => !p.meta?.options || (p.object_kind == null && (p.meta.value_type ?? 'text') === 'text'), 'only a text attribute can be one of a list');
 const body = z.object({ predicates: z.array(z.unknown()).min(1).max(MAX_PREDICATES) }).strict();
+
+const title = z.string().trim().min(1).max(60);
+const kindBody = z.object({ id: kind.max(40), one: title, many: title, hidden: z.boolean().default(false) }).strict();
 
 type PredicateIn = z.infer<typeof predicate>;
 
@@ -94,6 +104,28 @@ export function vocabularyRoutes(deps: Deps) {
     });
     vocab.invalidate();
     return c.json(result);
+  });
+
+  app.post('/v0/admin/kinds', async (c) => {
+    requireCan(c.get('principal'), 'vocabulary');
+    const r = kindBody.safeParse(await c.req.json().catch(() => null));
+    if (!r.success) throw badRequest(r.error.issues.map((i) => [i.path.join('.'), i.message].filter(Boolean).join(': ')).join('; '));
+    const k = r.data;
+    if (OWN.includes(k.id)) throw conflict(`${k.id} is what people keep for themselves`);
+    const { kinds, predicates } = await vocab.get();
+    if (!predicates.has('name')) throw conflict('choose a template first');
+    await db.withView(NO_VIEW, async (tx) => {
+      if (!kinds.has(k.id)) {
+        await tx`
+          update predicate set subject_kinds = array_append(subject_kinds, ${k.id})
+          where id = any(${SHARED}::text[]) and not (subject_kinds && ${[k.id, '*']}::text[])`;
+      }
+      await tx`
+        insert into kind ${tx(k, 'id', 'one', 'many', 'hidden')}
+        on conflict (id) do update set one = excluded.one, many = excluded.many, hidden = excluded.hidden`;
+    });
+    vocab.invalidate();
+    return c.json(k, kinds.has(k.id) ? 200 : 201);
   });
 
   return app;

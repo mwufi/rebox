@@ -24,7 +24,7 @@ export const MAX_FIELDS = 20;
 const SHOWN = 8;
 const PAGE = 100;
 /** Pictures show in the first column; the rest are not readable in a cell. */
-const isShown = (p: Predicate) => p.id !== 'name' && p.id !== 'avatar' && !p.meta.private && (p.meta.value_type as string) !== 'json';
+const isShown = (p: Predicate) => p.id !== 'name' && p.id !== 'avatar' && !p.meta.private && !p.meta.hidden && (p.meta.value_type as string) !== 'json';
 
 const typeOf = (p: Predicate): CellType => {
   if (p.object_kind) return 'record';

@@ -264,7 +264,108 @@
   margin-top: 6px;
 }
 
+.vocab {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+
+.vocab-kinds {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.vocab-kinds ul {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vocab-kinds li button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.vocab-kinds li button:hover {
+  background: var(--hover);
+}
+
+.vocab-kinds li button[aria-current] {
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+.vocab-kinds .off,
+.vocab .settings-list .off .vocab-field {
+  opacity: 0.55;
+}
+
+.vocab-pick {
+  display: none;
+}
+
+.vocab .settings-list li {
+  min-height: 52px;
+}
+
+.vocab-field {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.vocab-field b {
+  font-weight: 500;
+}
+
+.vocab-field > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @media (max-width: 860px) {
+  .vocab {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .vocab-kinds {
+    display: flex;
+    align-items: center;
+  }
+
+  .vocab-kinds ul {
+    display: none;
+  }
+
+  .vocab-pick {
+    display: block;
+    flex: 1;
+  }
+
+  .vocab-pick .select {
+    width: 100%;
+  }
+
   .full-sheet {
     padding: 24px;
   }

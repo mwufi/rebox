@@ -78,6 +78,7 @@ const ROUTES: Walk[] = [
   { route: 'POST /v0/admin/split', allowed: stewards },
   { route: 'POST /v0/admin/review/:id/dismiss', allowed: stewards, path: '/v0/admin/review/0/dismiss' },
   { route: 'POST /v0/admin/predicates', allowed: stewards },
+  { route: 'POST /v0/admin/kinds', allowed: stewards },
   { route: 'POST /v0/admin/workers', allowed: stewards },
   { route: 'PATCH /v0/admin/workers/:id', allowed: stewards, path: '/v0/admin/workers/none' },
   { route: 'GET /v0/me', allowed: signedIn },
