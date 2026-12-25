@@ -504,7 +504,7 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 
 - Filters: `{"crm": {"tracked": bool}}`, `{"crm": {"pipeline", "stages?", "not?"}}`, `{"crm": {"owner": id or null}}`, `{"crm": {"touched_since": date, "not?"}}`, `{"crm": {"field", one or more of "in": [..], "gte", "lte", "contains", "empty": bool}}`. "On the pipeline" is true if any card is.
 - Columns: `{"crm": "owner" | "last_touch" | "pipelines" | <field id>}`; the cell's key is `crm:<name>`. A field that holds an entry has it as `entity`. `sort` takes the same, with `order`.
-- A field or pipeline the caller cannot see is a 400, "no such field".
+- A field or pipeline that the caller cannot see, or that belongs to another space than `space` names, is a 400, "no such field".
 
 ## 50. Starter templates (migration 0051)
 
