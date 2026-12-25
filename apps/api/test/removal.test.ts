@@ -31,6 +31,8 @@ async function known() {
   await t.post('/v0/edits', { changes: [{ op: 'set', subject: { id: person }, predicate: 'location', value: `${secret} town` }], note: secret }, auth.member);
   await t.post('/v0/me/claims', { layer: 'firm/crm', claims: [{ subject: { id: person }, predicate: 'description', value: `${secret} deal`, source_ref: 'people' }] }, auth.editor);
   await t.post('/v0/me/claims', { layer: `user/rm_member_${tag}/notes`, claims: [{ subject: { id: person }, predicate: 'description', value: `${secret} note`, source_ref: 'people' }] }, auth.member);
+  await t.post('/v0/crm/team/notes', { body: `Met ${secret}`, entries: [person] }, auth.editor);
+  await t.post('/v0/crm/me/tasks', { title: `Call ${secret}`, entries: [person] }, auth.member);
   await t.owner`insert into entity_wiki (entity_id, content_md, model, input_seq, generated_by) values (${company}, ${`Founded by ${secret}`}, 'm', 1, 'api')`;
   await t.owner`insert into resolution_log (source, source_ref, kind, identity, decision, entity_id, confidence) values ('t', 'r', 'person', ${t.owner.json({ name: secret })}, 'minted', ${person}, 1)`;
   await t.owner`insert into frontier (source, key, kind, label, payload) values (${`x_${n}`}, ${`99${n}`}, 'person', ${`@${secret}`}, ${t.owner.json({ name: secret })})`;
@@ -51,7 +53,7 @@ async function traces(word: string) {
 describe('taking an entry down', () => {
   it('leaves no trace in any table, in any layer, and keeps its neighbours', async () => {
     const k = await known();
-    expect(await traces(k.secret)).toEqual(['claim', 'edit', 'entity_wiki', 'frontier', 'resolution_log', 'search_name', 'suggestion']);
+    expect(await traces(k.secret)).toEqual(['claim', 'crm_event', 'crm_note', 'crm_record', 'crm_task', 'edit', 'entity_wiki', 'frontier', 'resolution_log', 'search_name', 'suggestion']);
     const r = await t.post(`/v0/entities/${k.twin}/remove`, { reason: 'asked by email' }, auth.owner);
     expect(r).toMatchObject({ status: 200, body: { entities: 2 } });
     expect(await traces(k.secret)).toEqual([]);

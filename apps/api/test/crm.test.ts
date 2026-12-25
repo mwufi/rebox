@@ -1,0 +1,332 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { GraphRole } from '../src/auth.js';
+import { ADMIN, nameClaim, ref, setupApp, uid } from './helpers.js';
+
+const t = setupApp({ env: 'prod' });
+const admin = { authorization: `Bearer ${ADMIN}` };
+const tag = `${process.pid}`;
+type Auth = Record<string, string>;
+
+async function account(name: string, role: GraphRole): Promise<{ id: string; auth: Auth }> {
+  const id = `${name.toLowerCase()}_${tag}`;
+  const r = await t.post('/v0/admin/users', { id, name, role }, admin);
+  expect(r.status).toBe(201);
+  return { id, auth: { authorization: `Bearer ${r.body.token}` } };
+}
+async function ok<T = any>(r: Promise<{ status: number; body: T }>, status = 200): Promise<T> {
+  const { status: got, body } = await r;
+  expect([got, body]).toEqual([status, body]);
+  return body;
+}
+
+let ana: Awaited<ReturnType<typeof account>>;
+let ben: typeof ana;
+let mia: typeof ana;
+let deals: any;
+let sector: any;
+const T = '/v0/crm/team';
+
+beforeAll(async () => {
+  ana = await account('Ana', 'steward');
+  ben = await account('Ben', 'editor');
+  mia = await account('Mia', 'member');
+  const s = await ok(t.post(`${T}/templates`, { template: 'deal-flow' }, ana.auth), 201);
+  deals = s.pipelines.find((p: any) => p.name === 'Deals');
+  sector = await ok(t.post(`${T}/fields`, { kind: 'company', name: `Sector ${tag}`, type: 'select', options: [{ label: 'AI' }, { label: 'Bio' }] }, ana.auth), 201);
+});
+
+const company = (name: string, domain?: string, more = {}) => ({ kind: 'company', name, ...(domain ? { keys: { domain } } : {}), ...more });
+
+describe('the space', () => {
+  it('is for editors and up; fields and pipelines are for stewards', async () => {
+    expect((await t.get(T, mia.auth)).status).toBe(403);
+    expect((await t.get(T)).status).toBe(401);
+    expect((await t.get('/v0/crm/other', ana.auth)).status).toBe(404);
+    const s = await ok(t.get(T, ben.auth));
+    expect(s).toMatchObject({ space: 'team', can_manage: false, currency: 'USD' });
+    expect(s.people.map((p: any) => p.id)).toEqual(expect.arrayContaining([ana.id, ben.id]));
+    expect(s.people.map((p: any) => p.id)).not.toContain(mia.id);
+    expect((await t.post(`${T}/fields`, { kind: 'company', name: 'x', type: 'text' }, ben.auth)).status).toBe(403);
+    expect((await t.del(`${T}/pipelines/${deals.id}`, ben.auth)).status).toBe(403);
+  });
+
+  it('applying a template twice adds nothing', async () => {
+    const before = await ok(t.get(T, ana.auth));
+    const after = await ok(t.post(`${T}/templates`, { template: 'deal-flow' }, ana.auth), 201);
+    expect(after.pipelines.length).toBe(before.pipelines.length);
+    expect(after.fields.length).toBe(before.fields.length);
+  });
+
+  it('a stage with cards cannot be removed, an empty one can', async () => {
+    const p = await ok(t.post(`${T}/pipelines`, { name: `Hiring ${tag}`, kind: 'person' }, ana.auth), 201);
+    expect(p.stages.map((x: any) => x.name)).toEqual(['To do', 'In progress', 'Done']);
+    const who = await ok(t.post(`${T}/entries`, { kind: 'person', name: `Cand ${tag}` }, ana.auth), 201);
+    await ok(t.post(`${T}/pipelines/${p.id}/cards`, { entity: who.id }, ana.auth), 201);
+    const refused = await t.patch(`${T}/pipelines/${p.id}`, { stages: p.stages.slice(1) }, ana.auth);
+    expect([refused.status, refused.body.message]).toEqual([409, 'To do still has cards; move them to another stage first']);
+    const kept = await ok(t.patch(`${T}/pipelines/${p.id}`, { stages: [p.stages[2], { ...p.stages[0], name: 'New' }] }, ana.auth));
+    expect(kept.stages.map((x: any) => x.name)).toEqual(['Done', 'New']);
+    await ok(t.del(`${T}/pipelines/${p.id}`, ana.auth));
+    expect((await t.get(`${T}/pipelines/${p.id}/cards`, ana.auth)).status).toBe(404);
+  });
+});
+
+describe('entries', () => {
+  it('finds the public entity behind a domain instead of making another', async () => {
+    const id = uid('company');
+    await t.write('public/test', [nameClaim(id, 'Stripe Test'), { subject: ref(id), predicate: 'domain', value: `stripe${tag}.com`, source_ref: 'd' }]);
+    const made = await ok(t.post(`${T}/entries`, company('stripe', `https://www.stripe${tag}.com/jobs`), ben.auth), 201);
+    expect(made).toEqual({ id, created: false, added: true });
+    expect(await ok(t.post(`${T}/entries`, company('Stripe', `stripe${tag}.com`), ana.auth))).toEqual({ id, created: false, added: false });
+    // The team's spelling does not replace the public name, and nothing public was written.
+    expect((await ok(t.get(`/v0/entities/${id}`, ben.auth))).name).toBe('Stripe Test');
+    const layers = await t.owner<{ layer_id: string }[]>`select distinct layer_id from claim where subject = ${id}`;
+    expect(layers.map((l) => l.layer_id)).toEqual(['public/test']);
+  });
+
+  it('makes a private one that nobody outside the team can see', async () => {
+    const word = `Stealthco${tag}`;
+    const made = await ok(t.post(`${T}/entries`, company(word, `stealth${tag}.io`, { owner: ben.id, values: { [sector.id]: 'AI' } }), ana.auth), 201);
+    expect(made.id).toMatch(/^local:company:t-/);
+    expect((await ok(t.get(`/v0/search?q=${word}`, ben.auth))).results?.length ?? 1).toBeGreaterThan(0);
+    for (const auth of [mia.auth, undefined]) {
+      expect((await t.get(`/v0/entities/${made.id}`, auth)).status).toBe(404);
+      expect(JSON.stringify((await t.get(`/v0/search?q=${word}`, auth)).body)).not.toContain(made.id);
+      expect((await ok(t.post('/v0/query', { find: 'company', where: [{ name: word }] }, auth))).results).toEqual([]);
+    }
+    const panel = await ok(t.get(`${T}/entries/${made.id}`, ben.auth));
+    expect(panel).toMatchObject({ in_space: true, owner: ben.id, values: { [sector.id]: sector.options[0].id } });
+  });
+
+  it('two people adding the same company at once make one', async () => {
+    const body = company(`Race ${tag}`, `race${tag}.com`);
+    const made = await Promise.all([ana, ben, ana, ben].map((p) => t.post(`${T}/entries`, body, p.auth)));
+    expect(new Set(made.map((m) => m.body.id)).size).toBe(1);
+    expect(made.filter((m) => m.body.added).length).toBe(1);
+  });
+
+  it("does not use a teammate's personal entry for a team one", async () => {
+    const mine = await ok(t.post('/v0/crm/me/entries', company(`Private ${tag}`, `secret${tag}.dev`), ana.auth), 201);
+    expect(mine.id).toMatch(/^local:company:u/);
+    const team = await ok(t.post(`${T}/entries`, company(`Shared ${tag}`, `secret${tag}.dev`), ana.auth), 201);
+    expect(team.id).toMatch(/^local:company:t-/);
+    expect((await t.post(`${T}/notes`, { body: 'hi', entries: [mine.id] }, ana.auth)).status).toBe(400);
+    expect((await t.get(`/v0/crm/me/entries/${mine.id}`, ben.auth)).status).toBe(404);
+  });
+
+  it('becomes the public entity once one appears with the same key', async () => {
+    const made = await ok(t.post(`${T}/entries`, company(`Later ${tag}`, `later${tag}.com`, { owner: ben.id, values: { [sector.id]: 'Bio' } }), ana.auth), 201);
+    await ok(t.post(`${T}/notes`, { type: 'call', body: 'Met them', entries: [made.id] }, ben.auth), 201);
+    const card = await ok(t.post(`${T}/pipelines/${deals.id}/cards`, { entity: made.id }, ana.auth), 201);
+    const pub = uid('company');
+    await t.write('public/test', [nameClaim(pub, 'Later Inc'), { subject: ref(pub), predicate: 'domain', value: `later${tag}.com`, source_ref: 'd' }]);
+    await t.owner`update crm_space set reconciled_at = null`;
+    const panel = await ok(t.get(`${T}/entries/${made.id}`, ana.auth));
+    expect(panel).toMatchObject({ id: pub, owner: ben.id, values: { [sector.id]: sector.options[1].id } });
+    expect(panel.notes[0]).toMatchObject({ type: 'call', author: ben.id });
+    expect(panel.cards.map((c: any) => c.id)).toEqual([card.id]);
+    expect(panel.known_by).toEqual([{ account: ben.id, strength: null, context: null, touches: 1, last_at: panel.notes[0].happened_at }]);
+    // The merge is the team's own business.
+    expect(JSON.stringify((await t.get(`/v0/entities/${pub}`)).body)).not.toContain('local:');
+  });
+
+  it('removes an entry with what was kept about it', async () => {
+    const made = await ok(t.post(`${T}/entries`, company(`Gone ${tag}`, `gone${tag}.com`), ana.auth), 201);
+    await ok(t.post(`${T}/notes`, { body: 'x', entries: [made.id] }, ana.auth), 201);
+    expect(await ok(t.post(`${T}/entries/remove`, { ids: [made.id] }, ben.auth))).toEqual({ deleted: 1 });
+    expect((await t.get(`${T}/entries/${made.id}`, ana.auth)).status).toBe(404);
+    expect((await t.owner`select 1 from claim where subject = ${made.id}`).length).toBe(0);
+  });
+
+  it('says what is wrong with a value', async () => {
+    const bad = async (body: unknown) => (await t.post(`${T}/entries`, body, ben.auth)).body.details[0].message;
+    expect(await bad(company('x', 'not a domain'))).toBe('"not a domain" is not a valid Domain');
+    expect(await bad(company(`Bad ${tag}`, undefined, { values: { [sector.id]: 'Space' } }))).toContain('"Space" is not an option');
+    expect(await bad(company(`Bad ${tag}`, undefined, { owner: mia.id }))).toBe('owner: is not someone in this space');
+  });
+});
+
+describe('a pipeline', () => {
+  const add = (body: object, who = ben) => ok(t.post(`${T}/pipelines/${deals.id}/cards`, body, who.auth), 201);
+  let one: string;
+  beforeAll(async () => {
+    one = (await ok(t.post(`${T}/entries`, company(`Board ${tag}`, `board${tag}.com`), ben.auth), 201)).id;
+  });
+
+  it('holds the same company twice, once per round', async () => {
+    const seed = await add({ entity: one, title: 'Seed', value: 2_000_000 });
+    const a = await add({ entity: one, title: 'Series A', value: 12_000_000, stage: deals.stages[1].id, owner: ana.id });
+    const b = await ok(t.get(`${T}/pipelines/${deals.id}/cards`, ana.auth));
+    const mine = b.cards.filter((c: any) => c.entity.id === one);
+    expect(mine.map((c: any) => [c.title, c.stage_id, c.owner])).toEqual([['Seed', deals.stages[0].id, ben.id], ['Series A', deals.stages[1].id, ana.id]]);
+    expect(b.stages.find((s: any) => s.id === deals.stages[1].id)).toMatchObject({ count: 1, total: 12_000_000 });
+    const only = await ok(t.get(`${T}/pipelines/${deals.id}/cards?owner=${ana.id}`, ana.auth));
+    expect(only.cards.map((c: any) => c.id)).toContain(a.id);
+    expect(only.cards.map((c: any) => c.id)).not.toContain(seed.id);
+  });
+
+  it('keeps the order people drag cards into', async () => {
+    const p = await ok(t.post(`${T}/pipelines`, { name: `Order ${tag}`, kind: 'company' }, ana.auth), 201);
+    const ids: string[] = [];
+    for (const title of ['a', 'b', 'c', 'd']) ids.push((await ok(t.post(`${T}/pipelines/${p.id}/cards`, { entity: one, title }, ana.auth), 201)).id);
+    const [a, b, c, d] = ids as [string, string, string, string];
+    const [todo, doing] = p.stages;
+    const order = async () => (await ok(t.get(`${T}/pipelines/${p.id}/cards`, ana.auth))).cards.map((x: any) => `${x.title}${x.stage_id === todo.id ? '' : '*'}`).join(' ');
+    const move = (ids: string[], patch: object) => ok(t.patch(`${T}/cards`, { ids, patch }, ben.auth));
+    expect(await order()).toBe('d c b a');
+    await move([d], { before: a });
+    expect(await order()).toBe('c b d a');
+    await move([c], { before: null });
+    expect(await order()).toBe('b d a c');
+    await move([b, c], { stage: doing.id });
+    await move([a], { stage: doing.id, before: null });
+    expect(await order()).toMatch(/^d (b\* c\*|c\* b\*) a\*$/);
+    // Always between the same two: positions never run out of room.
+    for (let i = 0; i < 60; i++) await move([i % 2 ? b : c], { before: a });
+    expect(await order()).toBe('d c* b* a*');
+    expect((await t.patch(`${T}/cards`, { ids: [a], patch: { stage: deals.stages[0].id } }, ben.auth)).status).toBe(400);
+  });
+
+  it('records each change', async () => {
+    const card = await add({ entity: one, title: 'Log' });
+    await ok(t.patch(`${T}/cards`, { ids: [card.id], patch: { stage: deals.stages[2].id, value: 5, owner: ana.id } }, ana.auth));
+    const { events } = await ok(t.get(`${T}/activity?entity=${one}`, ben.auth));
+    const of = events.filter((e: any) => e.card === card.id).map((e: any) => e.verb);
+    expect(of.sort()).toEqual(['card_added', 'card_moved', 'card_owner', 'card_value']);
+    expect(await ok(t.post(`${T}/cards/remove`, { ids: [card.id] }, ben.auth))).toEqual({ deleted: 1 });
+  });
+});
+
+describe('notes, tasks and ties', () => {
+  let who: string;
+  beforeAll(async () => {
+    who = (await ok(t.post(`${T}/entries`, { kind: 'person', name: `Dana ${tag}` }, ana.auth), 201)).id;
+  });
+
+  it('the newest one that has happened is the last touch', async () => {
+    const touch = async () => (await ok(t.get(`${T}/entries/${who}`, ana.auth))).last_touch;
+    expect(await touch()).toBeNull();
+    const old = await ok(t.post(`${T}/notes`, { type: 'meeting', body: 'Coffee', happened_at: '2024-02-01', entries: [who] }, ana.auth), 201);
+    await ok(t.post(`${T}/notes`, { type: 'meeting', body: 'Planned', happened_at: '2099-01-01', entries: [who] }, ben.auth), 201);
+    expect(await touch()).toEqual({ at: '2024-02-01T00:00:00.000Z', by: ana.id });
+    await ok(t.patch(`${T}/notes/${old.id}`, { happened_at: '2024-03-01', body: 'Coffee!' }, ana.auth));
+    expect((await touch()).at).toBe('2024-03-01T00:00:00.000Z');
+    const ben2 = await ok(t.post(`${T}/notes`, { body: 'By Ben', happened_at: '2023-01-01', entries: [who] }, ben.auth), 201);
+    expect((await t.patch(`${T}/notes/${old.id}`, { body: 'mine now' }, ben.auth)).status).toBe(403);
+    await ok(t.del(`${T}/notes/${ben2.id}`, ana.auth));
+    await ok(t.del(`${T}/notes/${old.id}`, ana.auth));
+    expect(await touch()).toBeNull();
+  });
+
+  it('pages through notes', async () => {
+    for (let i = 1; i <= 5; i++) await ok(t.post(`${T}/notes`, { body: `n${i}`, happened_at: `2020-01-0${i}`, entries: [who] }, ana.auth), 201);
+    const seen: string[] = [];
+    let cursor = '';
+    do {
+      const page = await ok(t.get(`${T}/notes?entity=${who}&limit=2${cursor && `&cursor=${cursor}`}`, ben.auth));
+      seen.push(...page.notes.map((n: any) => n.body));
+      cursor = page.next ?? '';
+    } while (cursor);
+    expect(seen.filter((b) => /^n\d/.test(b))).toEqual(['n5', 'n4', 'n3', 'n2', 'n1']);
+  });
+
+  it('a task belongs to its writer unless given to someone', async () => {
+    const mine = await ok(t.post(`${T}/tasks`, { title: 'Follow up', due_on: '2026-01-02', entries: [who] }, ben.auth), 201);
+    expect(mine).toMatchObject({ assignee: ben.id, due_on: '2026-01-02', done_at: null });
+    const given = await ok(t.post(`${T}/tasks`, { title: 'Call', assignee: ana.id }, ben.auth), 201);
+    expect((await t.post(`${T}/tasks`, { title: 'x', assignee: mia.id }, ben.auth)).status).toBe(400);
+    expect((await ok(t.get(`${T}/tasks?assignee=${ana.id}`, ana.auth))).tasks.map((x: any) => x.id)).toContain(given.id);
+    expect((await ok(t.patch(`${T}/tasks/${mine.id}`, { done: true }, ana.auth))).done_at).toBeTruthy();
+    expect((await ok(t.get(`${T}/tasks`, ben.auth))).tasks.map((x: any) => x.id)).not.toContain(mine.id);
+    expect((await ok(t.patch(`${T}/tasks/${mine.id}`, { done: false, due_on: null }, ana.auth)))).toMatchObject({ done_at: null, due_on: null });
+    await ok(t.del(`${T}/tasks/${given.id}`, ana.auth));
+  });
+
+  it('says who knows someone', async () => {
+    await ok(t.put(`${T}/entries/${who}/tie`, { strength: 3, context: 'College' }, ben.auth));
+    const { known_by } = await ok(t.put(`${T}/entries/${who}/tie`, { strength: 1 }, ana.auth));
+    expect(known_by.slice(0, 2).map((k: any) => [k.account, k.strength, k.context])).toEqual([[ben.id, 3, 'College'], [ana.id, 1, null]]);
+    expect((await ok(t.put(`${T}/entries/${who}/tie`, { strength: 0 }, ben.auth))).known_by.map((k: any) => k.account)).toEqual([ana.id]);
+  });
+});
+
+describe('only me', () => {
+  it('is its own space, invisible to everyone else', async () => {
+    const field = await ok(t.post('/v0/crm/me/fields', { kind: 'person', name: 'Gift ideas', type: 'text' }, mia.auth), 201);
+    const p = await ok(t.post('/v0/crm/me/entries', { kind: 'person', name: `Aunt ${tag}`, values: { [field.id]: 'Tea' } }, mia.auth), 201);
+    await ok(t.post('/v0/crm/me/tasks', { title: 'Buy tea', entries: [p.id] }, mia.auth), 201);
+    expect((await ok(t.get(`/v0/crm/me/entries/${p.id}`, mia.auth))).values).toEqual({ [field.id]: 'Tea' });
+    expect((await t.get(`${T}/entries/${p.id}`, ana.auth)).status).toBe(404);
+    expect(JSON.stringify(await ok(t.get(T, ana.auth)))).not.toContain('Gift ideas');
+    expect((await ok(t.get('/v0/crm/me', ana.auth))).fields).toEqual([]);
+    expect((await t.patch(`/v0/crm/me/fields/${field.id}`, { name: 'x' }, ana.auth)).status).toBe(404);
+  });
+});
+
+describe('team filters in a query', () => {
+  let ids: Record<'a' | 'b' | 'c', string>;
+  let score: any;
+  let pipe: any;
+  const names = (r: any) => r.results.map((x: any) => x.name);
+  const q = (where: unknown[], more: object = {}, who = ben) => t.post('/v0/query', { find: 'company', where: [{ name: `Crmq${tag}` }, ...where], ...more }, who.auth);
+  beforeAll(async () => {
+    score = await ok(t.post(`${T}/fields`, { kind: 'company', name: `Score ${tag}`, type: 'number' }, ana.auth), 201);
+    pipe = await ok(t.post(`${T}/pipelines`, { name: `Q ${tag}`, kind: 'company' }, ana.auth), 201);
+    ids = { a: uid('company'), b: uid('company'), c: uid('company') };
+    await t.write('public/test', [nameClaim(ids.a, `Crmq${tag} A`), nameClaim(ids.b, `Crmq${tag} B`), nameClaim(ids.c, `Crmq${tag} C`), { subject: ref(ids.a), predicate: 'headcount', value: 10, source_ref: 'h' }]);
+    await ok(t.patch(`${T}/entries/${ids.a}`, { owner: ana.id, values: { [score.id]: 9, [sector.id]: 'AI' } }, ben.auth));
+    await ok(t.patch(`${T}/entries/${ids.b}`, { values: { [score.id]: 10, [sector.id]: 'Bio' } }, ben.auth));
+    await ok(t.post(`${T}/pipelines/${pipe.id}/cards`, { entity: ids.a, stage: pipe.stages[1].id }, ben.auth), 201);
+    await ok(t.post(`${T}/notes`, { type: 'call', body: 'hi', happened_at: '2025-06-01', entries: [ids.b] }, ben.auth), 201);
+  });
+
+  it('filters by pipeline, stage, owner, field and last contact', async () => {
+    const is = async (crm: object) => names(await ok(q([{ crm }]))).map((n: string) => n.slice(-1)).join('');
+    expect(await is({ pipeline: pipe.id })).toBe('A');
+    expect(await is({ pipeline: pipe.id, not: true })).toBe('BC');
+    expect(await is({ pipeline: pipe.id, stages: [pipe.stages[0].id] })).toBe('');
+    expect(await is({ tracked: true })).toBe('AB');
+    expect(await is({ tracked: false })).toBe('C');
+    expect(await is({ owner: ana.id })).toBe('A');
+    expect(await is({ owner: null })).toBe('B');
+    expect(await is({ field: score.id, gte: 10 })).toBe('B');
+    expect(await is({ field: sector.id, in: [sector.options[0].id] })).toBe('A');
+    expect(await is({ field: score.id, empty: true })).toBe('C');
+    expect(await is({ field: score.id, empty: false })).toBe('AB');
+    expect(await is({ touched_since: '2025-01-01' })).toBe('B');
+    expect(await is({ touched_since: '2025-01-01', not: true })).toBe('A');
+  });
+
+  it('works together with facts, and on its own', async () => {
+    expect(names(await ok(q([{ attr: { predicate: 'headcount', gte: 5 } }, { crm: { pipeline: pipe.id } }])))).toEqual([`Crmq${tag} A`]);
+    const alone = await ok(t.post('/v0/query', { find: 'company', where: [{ crm: { pipeline: pipe.id } }], count: true }, ben.auth));
+    expect([names(alone), alone.count, alone.results[0].reasons]).toEqual([[`Crmq${tag} A`], 1, [`in Q ${tag}`]]);
+    const without = await ok(t.post('/v0/query', { find: 'company', where: [{ crm: { pipeline: pipe.id, not: true } }], limit: 200 }, ben.auth));
+    expect(without.results.map((r: any) => r.id)).not.toContain(ids.a);
+  });
+
+  it('returns team columns and sorts by them', async () => {
+    const columns = [{ predicate: 'headcount' }, { crm: score.id }, { crm: 'owner' }, { crm: 'pipelines' }, { crm: 'last_touch' }];
+    const r = await ok(q([], { columns, sort: { crm: score.id, order: 'desc' } }));
+    expect(names(r).map((n: string) => n.slice(-1))).toEqual(['B', 'A', 'C']);
+    const a = r.results[1].cells;
+    expect(a.headcount.items[0].value).toBe(10);
+    expect(a[`crm:${score.id}`].items).toEqual([{ value: 9, source: 'crm' }]);
+    expect(a['crm:owner'].items[0].value).toBe(ana.id);
+    expect(a['crm:pipelines'].items[0].value).toMatchObject({ pipeline: pipe.id, stage: pipe.stages[1].id });
+    expect(r.results[2].cells).toEqual({});
+    const first = await ok(q([], { sort: { crm: sector.id }, limit: 1 }));
+    const second = await ok(q([], { sort: { crm: sector.id }, limit: 2, cursor: first.next }));
+    expect([...names(first), ...names(second)].map((n: string) => n.slice(-1))).toEqual(['A', 'B', 'C']);
+  });
+
+  it('tells an outsider nothing', async () => {
+    for (const crm of [{ pipeline: pipe.id }, { pipeline: pipe.id, not: true }, { field: score.id, gte: 1 }]) {
+      const r = await q([{ crm }], {}, mia);
+      expect([r.status, JSON.stringify(r.body).includes(`Q ${tag}`)]).toEqual([400, false]);
+    }
+    expect(names(await ok(q([{ crm: { tracked: true } }], {}, mia)))).toEqual([]);
+    expect((await q([], { columns: [{ crm: score.id }] }, mia)).status).toBe(400);
+    expect((await ok(q([], { columns: [{ crm: 'owner' }] }, mia))).results.every((r: any) => Object.keys(r.cells).length === 0)).toBe(true);
+  });
+});

@@ -99,7 +99,7 @@ export function EdgeGroup({ group, side, entityId, preds }: { group: FactGroup; 
       setLoading(false);
     }
   };
-  const canFetch = remaining > 0 && (!more.started || more.next !== null);
+  const canFetch = (remaining > 0 || group.capped) && (!more.started || more.next !== null);
   const kinds = new Set(group.facts.map((f) => otherOf(f).kind));
   const table =
     total > PREVIEW && kinds.size === 1 && preds?.get(group.predicate)?.meta.filterable
@@ -140,7 +140,7 @@ export function EdgeGroup({ group, side, entityId, preds }: { group: FactGroup; 
       )}
       {all && canFetch && (
         <Button variant="ghost" size="sm" className="more-btn" disabled={loading} onClick={loadMore}>
-          {loading ? 'Loading…' : `${remaining.toLocaleString('en-US')}${plus} more`}
+          {loading ? 'Loading…' : remaining > 0 ? `${remaining.toLocaleString('en-US')}${plus} more` : 'More'}
         </Button>
       )}
       {all && !canFetch && total > preview && (

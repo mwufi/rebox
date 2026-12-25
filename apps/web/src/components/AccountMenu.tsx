@@ -1,17 +1,18 @@
 /** Who you are in this graph, at the foot of the sidebar. */
 import { Bot, Code, Inbox, LogIn, LogOut, Moon, Settings, Sun } from 'lucide-react';
 import { useState } from 'react';
-import type { ServerCard } from '../api';
+import type { GraphRole, ServerCard } from '../api';
 import { initials } from '../lib/format';
 import { useTheme } from '../lib/hooks';
 import { useSession } from '../lib/session';
-import { Button, Dialog, Menu, type MenuItem } from '../ui';
-import { TokenForm } from './Servers';
+import { Button, Menu, type MenuItem } from '../ui';
+import { SignInDialog } from './SignIn';
 
-const ROLES: Partial<Record<ServerCard['you']['role'], string>> = { user: 'Member', admin: 'Owner', worker: 'Bot', ingest: 'Bot' };
+export const ROLE_NAMES: Record<GraphRole, string> = { member: 'Member', editor: 'Editor', steward: 'Steward', owner: 'Owner' };
+const TOKENS: Partial<Record<ServerCard['you']['role'], string>> = { admin: 'Operator', worker: 'Bot', ingest: 'Bot' };
 
 export function AccountMenu() {
-  const { card, server, problem, signIn, signOut } = useSession();
+  const { card, problem, signOut } = useSession();
   const [theme, toggleTheme] = useTheme();
   const [signingIn, setSigningIn] = useState(false);
   const dark = theme === 'dark' || (theme === 'system' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -20,7 +21,7 @@ export function AccountMenu() {
   const can = you?.can;
 
   const items: MenuItem[] = [
-    ...(can?.manage ? [{ label: 'Settings', icon: <Settings size={15} />, to: '/settings' }] : []),
+    ...(can && (you?.role === 'user' || can.manage) ? [{ label: 'Settings', icon: <Settings size={15} />, to: '/settings' }] : []),
     ...(can ? [] : [{ label: 'Review', icon: <Inbox size={15} />, to: '/review' }]),
     { label: 'Bots', icon: <Bot size={15} />, to: '/workers' },
     { label: 'API', icon: <Code size={15} />, to: '/api' },
@@ -28,7 +29,8 @@ export function AccountMenu() {
     { label: dark ? 'Light theme' : 'Dark theme', icon: dark ? <Sun size={15} /> : <Moon size={15} />, onSelect: toggleTheme },
     ...(signedIn ? (['separator', { label: 'Sign out', icon: <LogOut size={15} />, onSelect: signOut }] as MenuItem[]) : []),
   ];
-  const name = you?.name || you?.id || 'Signed in';
+  const role = you?.role === 'user' ? ROLE_NAMES[you.graph_role ?? 'member'] : you && TOKENS[you.role];
+  const name = you?.name || you?.id || role || 'Signed in';
 
   return (
     <div className="account">
@@ -48,7 +50,7 @@ export function AccountMenu() {
                 {initials(name)}
               </span>
               <span className="account-name">{name}</span>
-              <span className="account-role">{ROLES[you.role]}</span>
+              {role !== name && <span className="account-role">{role}</span>}
             </button>
           ) : (
             <button type="button" className="icon-btn frame" aria-label="More">
@@ -57,9 +59,7 @@ export function AccountMenu() {
           )
         }
       />
-      <Dialog open={signingIn} onOpenChange={setSigningIn} title={`Sign in to ${card?.name ?? 'this graph'}`} width={400}>
-        <TokenForm server={server} label="Your token" onDone={signIn} />
-      </Dialog>
+      <SignInDialog open={signingIn} onOpenChange={setSigningIn} />
     </div>
   );
 }

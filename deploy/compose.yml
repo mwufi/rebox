@@ -86,6 +86,8 @@ services:
       PORT: "3000"
       REBOX_ENV: prod
       REBOX_ORIGINS: ${REBOX_URL:?}
+      # Daily backups: one that is two hours late is a problem.
+      REBOX_BACKUP_MAX_AGE_HOURS: "26"
       POSTGRES_PASSWORD: ""
     ports: ["${REBOX_BIND:-127.0.0.1}:${REBOX_PORT:-3000}:3000"]
     depends_on:
