@@ -26,12 +26,16 @@ export function templateRoutes(deps: RouteDeps) {
     const r = body.safeParse(await c.req.json().catch(() => null));
     if (!r.success) throw badRequest(r.error.issues.map((i) => [i.path.join('.'), i.message].filter(Boolean).join(': ')).join('; '));
     const template = TEMPLATES.find((t) => t.id === r.data.id)!;
-    return c.json(await applyTemplate(deps, template, r.data.sample, actorId(p)));
+    const done = await applyTemplate(deps, template, r.data.sample, actorId(p));
+    await deps.audit.note(c, { action: 'template.added', target: template.id, detail: { sample: r.data.sample } });
+    return c.json(done);
   });
 
   app.delete('/v0/admin/sample', async (c) => {
     requireCan(c.get('principal'), 'manage');
-    return c.json(await removeSample(deps.db));
+    const done = await removeSample(deps.db);
+    await deps.audit.note(c, { action: 'sample.removed', detail: done });
+    return c.json(done);
   });
 
   return app;

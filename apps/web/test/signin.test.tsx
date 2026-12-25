@@ -249,4 +249,42 @@ describe('/settings', () => {
     await userEvent.click(screen.getByRole('button', { name: 'More for cleo' }));
     expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual(['Make a sign-in link', 'Remove access']);
   });
+
+  it('tells an owner in words who did what, and shows more or one kind of event on request', async () => {
+    const [ada, ben] = [{ id: 'ada', name: 'Ada' }, { id: 'ben', name: 'Ben' }];
+    const event = (id: number, action: string, more: object = {}) => ({ id, at: new Date().toISOString(), action, actor: ada, target: null, address: '192.0.2.1', detail: {}, ...more });
+    const m = open(
+      '/settings/security',
+      {
+        'GET /v0/admin/log': () => ({
+          events: [
+            event(6, 'token.refused', { actor: null, detail: { times: 39 } }),
+            event(5, 'account.changed', { target: ben, detail: { role: ['member', 'editor'] } }),
+            event(4, 'account.made', { actor: ben, target: ben, detail: { role: 'member' } }),
+            event(3, 'settings.changed', { actor: { id: 'admin', name: null }, detail: { access: ['public', 'private'], name: ['A', 'B'] } }),
+            event(2, 'team.exported', { detail: { format: 'json' } }),
+          ],
+          next: 2,
+        }),
+        'GET /v0/admin/log?before=2': () => ({ events: [event(1, 'sign_in', { detail: { how: 'google' } })], next: null }),
+        'GET /v0/admin/log?action=*': () => ({ events: [event(6, 'token.refused', { actor: null })], next: null }),
+      },
+      owner,
+    );
+    const lines = () => [...document.querySelectorAll('.log .grow')].map((x) => x.textContent);
+    await waitFor(() => expect(lines()).toHaveLength(5));
+    expect(lines()).toEqual([
+      'Someone used an access token that does not work · 39 more times that minute',
+      'Ada changed Ben from Member to Editor',
+      'Ben joined as Member',
+      'The server’s operator changed who can read and the name',
+      'Ada downloaded everything in the Team space',
+    ]);
+    await userEvent.click(screen.getByRole('button', { name: 'More' }));
+    await waitFor(() => expect(lines()[5]).toBe('Ada signed in with Google'));
+    await userEvent.click(screen.getByRole('combobox', { name: 'Show' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Refused' }));
+    await waitFor(() => expect(m.calls.at(-1)!.url).toBe('/v0/admin/log?action=sign_in.refused%2Ctoken.refused%2Caccess.refused'));
+    await waitFor(() => expect(lines()).toEqual(['Someone used an access token that does not work']));
+  });
 });

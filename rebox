@@ -48,6 +48,7 @@ Usage: ./rebox <command>
   upgrade [VERSION]     back up, then move to the newest release (or VERSION)
   rollback [--yes]      go back to the version and data from before the last upgrade
   logs [SERVICE]        follow the logs
+  security-log          print who signed in, changed people or settings, or took data out, as CSV
   stop                  stop the server; the data stays
 EOF
 }
@@ -547,6 +548,11 @@ cmd_rollback() {
   mv "$home/.rollback" "$home/.rollback.done"
 }
 
+cmd_security_log() {
+  need_env
+  api GET /v0/admin/log.csv
+}
+
 cmd_logs() { need_env; compose --profile bots --profile https logs --tail 200 -f "$@"; }
 
 cmd_stop() {
@@ -572,6 +578,7 @@ case "$command" in
   upgrade) cmd_upgrade "$@" ;;
   rollback) cmd_rollback "$@" ;;
   logs) cmd_logs "$@" ;;
+  security-log) cmd_security_log ;;
   stop) cmd_stop ;;
   help | -h | --help) usage ;;
   *) usage >&2; exit 2 ;;

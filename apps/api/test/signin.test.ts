@@ -109,6 +109,22 @@ describe('signing in through a provider', () => {
     expect((await signIn(person(), { invite: codeOf(link) })).body.error).toBe('invalid_invite');
   });
 
+  it('the security log says who came in, how and with which role, and who was turned away', async () => {
+    const who = person({ name: `Logged ${tag}` });
+    const log = async () => (await t.get('/v0/admin/log?limit=6', admin)).body.events.map((e: any) => [e.action, e.actor?.id ?? null, e.detail]);
+    await signIn(who);
+    expect((await log())[0]).toEqual(['sign_in.refused', null, { reason: 'not_invited', route: 'POST /v0/auth/token' }]);
+    const { id: invited, link } = await invite({ role: 'member' });
+    const { id } = (await signIn(who, { invite: codeOf(link) })).body;
+    expect((await log()).slice(0, 2)).toEqual([
+      ['sign_in', id, { how: 'google' }],
+      ['account.made', id, { role: 'member', how: 'google', invite: invited }],
+    ]);
+    const { id: raised, link: higher } = await invite({ role: 'editor' });
+    await signIn(who, { invite: codeOf(higher) });
+    expect((await log())[1]).toEqual(['account.changed', id, { role: ['member', 'editor'], invite: raised }]);
+  });
+
   it('turns away someone who was not invited, and leaves no account', async () => {
     const who = person({ name: `Stranger ${tag}` });
     expect(await signIn(who)).toMatchObject({ status: 403, body: { error: 'not_invited' } });

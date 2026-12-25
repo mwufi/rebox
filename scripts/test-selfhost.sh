@@ -75,6 +75,7 @@ install() {
   owner="$(call GET /v0/admin/users "$admin" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=JSON.parse(s);console.log((v.users??v).find(u=>u.role==="owner").id)})')"
   has "sign-in-link lists the accounts" "$("$home/rebox" sign-in-link)" "$owner  owner  Ada"
   has "sign-in-link lets a locked-out owner back in" "$("$home/rebox" sign-in-link "$owner")" "  http://localhost:$port/"
+  has "the security log says how the owner got in" "$("$home/rebox" security-log)" ",account.made,$owner,Ada,$owner,"
   has "setup-link has nothing more to give" "$("$home/rebox" setup-link)" "already has an owner"
   same "a new graph asks for a template" true "$(card needs_template)"
   if "$home/rebox" bots on hn >/dev/null 2>&1; then fail "bots started without a vocabulary"; else ok "bots wait for a template"; fi

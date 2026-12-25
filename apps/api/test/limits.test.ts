@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { ADMIN, setupApp } from './helpers.js';
 
-const t = setupApp({ config: { limits: { trustProxy: true } } });
+const t = setupApp({ config: { limits: true, trustProxy: true } });
 const admin = { authorization: `Bearer ${ADMIN}` };
 const from = (ip: string) => ({ 'x-forwarded-for': ip });
 const until429 = async (send: () => Promise<{ status: number }>, max = 400) => {
@@ -53,9 +53,9 @@ describe('limits', () => {
 
   it('is on in production and can be turned off', () => {
     const env = { DATABASE_URL: 'postgres://a:b@db/rebox' };
-    expect(loadConfig({ ...env, REBOX_ENV: 'prod' }).limits).toEqual({ trustProxy: false });
-    expect(loadConfig({ ...env, REBOX_ENV: 'prod', REBOX_TRUST_PROXY: 'true' }).limits).toEqual({ trustProxy: true });
-    expect(loadConfig({ ...env, REBOX_ENV: 'prod', REBOX_RATE_LIMITS: 'off' }).limits).toBeNull();
-    expect(loadConfig({ ...env, REBOX_ENV: 'dev' }).limits).toBeNull();
+    expect(loadConfig({ ...env, REBOX_ENV: 'prod' })).toMatchObject({ limits: true, trustProxy: false });
+    expect(loadConfig({ ...env, REBOX_ENV: 'prod', REBOX_TRUST_PROXY: 'true' })).toMatchObject({ limits: true, trustProxy: true });
+    expect(loadConfig({ ...env, REBOX_ENV: 'prod', REBOX_RATE_LIMITS: 'off' }).limits).toBe(false);
+    expect(loadConfig({ ...env, REBOX_ENV: 'dev' }).limits).toBe(false);
   });
 });

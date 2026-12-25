@@ -56,7 +56,7 @@ interface FlowRow {
 }
 
 export function signInRoutes(deps: RouteDeps) {
-  const { config, db, settings } = deps;
+  const { audit, config, db, settings } = deps;
   const app = new Hono<AppEnv>();
   const providers = new Map(config.providers.map((p) => [p.id, createProvider(p)]));
   const callback = (origin: string) => `${origin}/auth/callback`;
@@ -204,6 +204,7 @@ export function signInRoutes(deps: RouteDeps) {
     try {
       who = await provider.finish(new URL(c.req.url).search, { state, nonce: flow.nonce, verifier: flow.verifier, redirectUri: callback(flow.origin) });
     } catch (err) {
+      await audit.note(c, { action: 'sign_in.refused', detail: { reason: 'provider_refused', how: provider.id } });
       deps.log?.({ at: new Date().toISOString(), level: 'warn', msg: 'sign-in failed', provider: provider.id, error: String(err), cause: String((err as Error).cause ?? '') });
       return done({ rebox_error: 'provider_refused' });
     }
@@ -214,6 +215,13 @@ export function signInRoutes(deps: RouteDeps) {
     );
     return kept.count === 1 ? done({ rebox_code: answer }) : expired(c);
   });
+
+  /** Opens the account in this browser, and writes down how the person got in. */
+  async function enter(tx: Tx, c: Context<AppEnv>, account: string, how: string, renews: boolean) {
+    const session = await openSession(tx, account, config.sessionDays, renews);
+    await audit.record(tx, c, { action: 'sign_in', actor: account, detail: { how } });
+    return session;
+  }
 
   app.post('/v0/auth/token', async (c) => {
     const b = await body(c, tokenBody);
@@ -229,9 +237,11 @@ export function signInRoutes(deps: RouteDeps) {
       await db.withView(NO_VIEW, async (tx) => {
         if (flow.link_account) {
           await connect(tx, flow.identity, flow.link_account);
+          await audit.record(tx, c, { action: 'sign_in.connected', actor: flow.link_account, detail: { how: flow.identity.provider } });
           return { connected: flow.identity.provider };
         }
-        return openSession(tx, await admit(tx, flow.identity, flow.invite_hash, rules), config.sessionDays, false);
+        const account = await admit(tx, flow.identity, flow.invite_hash, rules, (e) => audit.record(tx, c, e));
+        return enter(tx, c, account, flow.identity.provider, false);
       }),
     );
   });
@@ -259,18 +269,20 @@ export function signInRoutes(deps: RouteDeps) {
   app.post('/v0/auth/join', async (c) => {
     const b = await body(c, joinBody);
     return c.json(
-      await db.withView(NO_VIEW, async (tx) => openSession(tx, await join(tx, b.code, b.name ?? null, providers.size > 0), config.sessionDays, true)),
+      await db.withView(NO_VIEW, async (tx) => enter(tx, c, await join(tx, b.code, b.name ?? null, providers.size > 0, (e) => audit.record(tx, c, e)), 'link', true)),
     );
   });
 
   app.post('/v0/auth/sign-out', async (c) => {
     const p = c.get('principal');
     requireRole(p, 'user');
+    const all = c.req.query('everywhere') === 'true' ? 'everywhere' : c.req.query('others') === 'true' ? 'others' : 'here';
     const here = sha256Hex(c.req.header('authorization')!.trim().replace(/^Bearer\s+/i, ''));
     return c.json(
       await db.withView(NO_VIEW, async (tx) => {
-        if (c.req.query('everywhere') === 'true') await endAccess(tx, p.viewer!);
-        else if (c.req.query('others') === 'true') {
+        await audit.record(tx, c, { action: 'sign_out', detail: { where: all } });
+        if (all === 'everywhere') await endAccess(tx, p.viewer!);
+        else if (all === 'others') {
           await endAccess(tx, p.viewer!, here);
           // This browser held the account's own token, which has just ended for everyone who knew it.
           const [kept] = await tx`select 1 from account_session where token_hash = ${here}`;
@@ -288,7 +300,9 @@ export function signInRoutes(deps: RouteDeps) {
       await db.withView(NO_VIEW, async (tx) => {
         await tx`select one from graph_setting for update`;
         if (await hasOwner(tx)) throw conflict('this graph is already set up; ask its owner for an invite');
-        return openSession(tx, await createAccount(tx, { name: b.name }, 'owner'), config.sessionDays, true);
+        const owner = await createAccount(tx, { name: b.name }, 'owner');
+        await audit.record(tx, c, { action: 'account.made', actor: owner, target: owner, detail: { role: 'owner', how: 'setup' } });
+        return enter(tx, c, owner, 'setup', true);
       }),
       201,
     );
