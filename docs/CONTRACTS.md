@@ -502,6 +502,7 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 - `options`: `overwrite` (default false: only what is empty is filled, on an entry and on its card), `match_names` (default false: an exact, unique name is a suggestion, not a match), `date_order` (`mdy` or `dmy`).
 - The names of entries, fields, options, pipelines and stages are one line: a line break or control character in one becomes a space.
 - An amount that names another currency than the space's (`€3M`, `3M EUR`) is left out and listed under `problems`: nothing converts it.
+- A value that is not in a field's list (`meta.options`) is left out and listed under `problems`; capital letters do not matter.
 - A CSV cell that a spreadsheet would run as a formula is exported with a leading `'`, which an import takes off again.
 
 **In `POST /v0/query`** (§6), so team knowledge and facts combine in one question. `space` is `team` unless given.

@@ -25,10 +25,11 @@ const LINK_ORDER = ['works_at', 'worked_at', 'founded'];
 const linkRank = (p: Predicate) => (LINK_ORDER.includes(p.id) ? LINK_ORDER.indexOf(p.id) : LINK_ORDER.length);
 
 export function choicesFor(kind: string, pipeline: Pipeline | null, fields: readonly Field[], predicates: readonly Predicate[]): Choice[] {
-  const about = predicates.filter((p) => p.subject_kinds.includes(kind));
+  const shown = predicates.filter((p) => !p.meta.hidden);
+  const about = shown.filter((p) => p.subject_kinds.includes(kind));
   const facts = about.filter((p) => p.object_kind === null && p.id !== 'name' && (p.meta.value_type as string) !== 'json');
   const links = about.filter((p) => p.object_kind !== null && p.object_kind !== '*' && p.id !== 'includes').sort((a, b) => linkRank(a) - linkRank(b));
-  const keys = (of: string) => predicates.filter((p) => p.meta.identity && p.subject_kinds.includes(of) && ['domain', 'linkedin', 'email'].includes(p.id));
+  const keys = (of: string) => shown.filter((p) => p.meta.identity && p.subject_kinds.includes(of) && ['domain', 'linkedin', 'email'].includes(p.id));
   const of = (f: Field): Choice => ({ group: f.pipeline_id ? pipeline!.name : 'Your fields', label: f.name, target: { to: 'field', field: f.id } });
   return [
     { group: 'Name', label: 'Name', target: { to: 'name' } },

@@ -161,8 +161,10 @@ function readRow(cx: Context, row: readonly string[]): ParsedRow {
             else out.problems.push(`${JSON.stringify(v.slice(0, 60))} is not a valid ${p.meta.label ?? p.id}`);
             continue;
           }
-          const value = factValue(p.meta.value_type, v, sp.options.date_order);
-          if (value === null) out.problems.push(`${p.meta.label ?? p.id}: ${JSON.stringify(v.slice(0, 60))} cannot be read`);
+          const { options } = p.meta;
+          const value = options ? options.find((o) => o.toLowerCase() === v.toLowerCase()) : factValue(p.meta.value_type, v, sp.options.date_order);
+          if (value === undefined) out.problems.push(`${p.meta.label ?? p.id}: ${JSON.stringify(v.slice(0, 60))} is not one of its choices`);
+          else if (value === null) out.problems.push(`${p.meta.label ?? p.id}: ${JSON.stringify(v.slice(0, 60))} cannot be read`);
           else out.facts.push({ predicate: p.id, value, many: p.cardinality === 'many' });
         }
         break;

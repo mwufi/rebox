@@ -60,6 +60,12 @@ describe('guessing what columns are', () => {
     expect(labels(null)).not.toContain('Stage');
   });
 
+  it('leaves out what the graph hides', () => {
+    const hide = (id: string) => PREDICATES.map((p) => (p.id === id ? { ...p, meta: { ...p.meta, hidden: true } } : p));
+    expect(guess('person', ['Name', 'Email address'], null, hide('email'))).toEqual([{ to: 'name' }, null]);
+    expect(guess('person', ['Name', 'Company'], null, hide('worked_at'))).toEqual([{ to: 'name' }, null]);
+  });
+
   it('picks the kind of a new field', () => {
     expect(guessType(column('n', '12', '1,400'))).toBe('number');
     expect(guessType(column('n', '$1.2M', '$300k'))).toBe('currency');

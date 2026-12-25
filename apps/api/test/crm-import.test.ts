@@ -190,6 +190,19 @@ describe('importing onto cards that exist', () => {
     await undo(imp.id);
   });
 
+  it('takes only listed values for a graph field that has a list', async () => {
+    const id = `phase_${tag}`;
+    await ok(t.post('/v0/admin/predicates', { predicates: [{ id, subject_kinds: ['company'], object_kind: null, cardinality: 'one', meta: { label: 'Phase', options: ['Seed', 'Growth'] } }] }, admin));
+    const spec = { kind: 'company', mapping: [{ to: 'name' }, { to: 'fact', predicate: id }] };
+    const rows = [[`Listed ${tag}`, 'growth'], [`Unlisted ${tag}`, 'Teenage']];
+    const wrong = 'Phase: "Teenage" is not one of its choices';
+    expect((await ok(t.post(`${T}/imports/preview`, { ...spec, rows }, lead))).rows.map((r: any) => r.problems)).toEqual([[], [wrong]]);
+    const imp = await start(spec);
+    expect((await send(imp.id, rows)).problems.map((p: any) => p.message)).toEqual([wrong]);
+    expect((await t.owner`select value from claim where predicate = ${id}`).map((c) => c.value)).toEqual(['Growth']);
+    await undo(imp.id);
+  });
+
   it('puts an owner it gave an entry back', async () => {
     const { id } = await ok(t.post(`${T}/entries`, { kind: 'company', name: 'Owned', keys: { domain: `owned${tag}.com` }, owner: leadId }, lead));
     const imp = await start({ kind: 'company', mapping: [{ to: 'fact', predicate: 'domain' }, { to: 'owner' }], options: { overwrite: true } });
