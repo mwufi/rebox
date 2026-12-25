@@ -86,6 +86,39 @@ describe('taking an entry down', () => {
     expect(await traces(k.secret)).toEqual([]);
   });
 
+  it('a bot that finds only the name again waits for an owner, who can let a namesake in', async () => {
+    const k = await known();
+    await t.post(`/v0/entities/${k.person}/remove`, { reason: 'asked by email' }, auth.owner);
+    const [back, namesake] = [uid('person'), uid('person')];
+    const add = (id: string, name: string) =>
+      t.write('public/test', [
+        { ...nameClaim(id, name), evidence: [{ url: `https://source.example/${id}` }] },
+        { subject: mint(id), predicate: 'worked_at', object: ref(k.company), source_ref: `j:${id}` },
+      ]);
+    const before = (await t.get('/v0/server', auth.steward)).body.you.waiting;
+    for (const id of [back, back, namesake]) expect((await add(id, `  ${k.secret.toUpperCase()}. `)).body).toEqual({ written: 0, minted: 0, removed: 2 });
+    expect((await t.get('/v0/server', auth.steward)).body.you.waiting).toBe(before + 2);
+    expect(await traces(k.secret)).toEqual([]);
+
+    const held = (await t.get('/v0/removals?status=held', auth.steward)).body;
+    const row = (id: string) => held.find((r: any) => r.entity.id === id);
+    expect(row(back)).toMatchObject({ reason: 'asked by email', entity: { name: null }, found_by: { url: `https://source.example/${back}` } });
+    expect((await t.post(`/v0/removals/${row(back).id}/keep-out`, {}, auth.owner)).status).toBe(200);
+    expect((await t.post(`/v0/removals/${row(back).id}/keep-out`, {}, auth.owner)).status).toBe(404);
+    expect((await t.post(`/v0/removals/${row(namesake).id}/lift`, {}, auth.owner)).status).toBe(200);
+    expect((await add(back, k.secret)).body.removed).toBe(2);
+    expect((await add(namesake, k.secret)).body).toEqual({ written: 2, minted: 1 });
+    expect((await t.get('/v0/server', auth.steward)).body.you.waiting).toBe(before);
+  });
+
+  it('a person can add somebody else with the same name, and so can a bot for another kind', async () => {
+    const k = await known();
+    await t.post(`/v0/entities/${k.person}/remove`, { reason: 'x' }, auth.owner);
+    const add = { new: { p: { kind: 'person' } }, changes: [{ op: 'set', subject: { new: 'p' }, predicate: 'name', value: k.secret }] };
+    expect((await t.post('/v0/edits', add, auth.editor)).body.published).toBe(true);
+    expect((await t.write('public/test', [nameClaim(uid('company'), k.secret)])).body).toEqual({ written: 1, minted: 1 });
+  });
+
   it('does not take down others who share a website, or block them', async () => {
     const k = await known();
     await t.post(`/v0/entities/${k.person}/remove`, { reason: 'x' }, auth.owner);

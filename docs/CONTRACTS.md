@@ -277,7 +277,7 @@ Every write comes from a **worker** (a named, accountable writer) inside a **run
 - **Legacy claims:** claims written before 0005 belong to `<source>-connector-000000` (migration 0008); the 0.5 trust for claims with no worker is only a fallback.
 - `PATCH /v0/admin/workers/:id` also accepts `config` (object, merged shallowly). The pipeline's table-trust PATCH sends `{trust, config: {trust_source: 'table', trust_table}}`. An import registers a bundle worker that is new on the target with the target's table trust and marker; existing workers keep their trust.
 - **`replay <source> --retract-stale`** (CLI only): retracts, as the writing worker, the live claims of the source's workers in its layers whose `source_ref` the replay did not emit — excluding claims written in import runs, resolver-added `<source>:entity:<id>:name` claims, and an entity's last live name while it has other facts. Refuses above 30% of the source's claims in a layer, or on extract errors, unless `--force`.
-- **Registration** (ingest token): `POST /internal/workers {name, kind, source, layers, config?, description?, id?}` → `{id}`; idempotent on `(name, kind, source)` when `id` is omitted (returns the existing worker). External workers: `POST /v0/admin/workers` (admin token) → `{id, token}`, token shown once, format `rbxw_<worker id>_<32 hex>`, stored as sha256 in `worker.token_hash`.
+- **Registration** (ingest token): `POST /internal/workers {name, kind, source, layers, config?, description?, id?}` → `{id}`; idempotent on `(name, kind, source)` when `id` is omitted (returns the existing worker). External workers: `POST /v0/admin/workers` (admin token) → `{id, token}`, token shown once, format `rbxw_<worker id>_<32 hex>`, stored as sha256 in `worker.token_hash`. `POST /v0/admin/workers/:id/token` → `{token}` gives it a new one, and the old one stops working at once.
 - **Runs:** `POST /internal/runs {worker, kind}` → `{run_id}`; `PATCH /internal/runs/:id {status?, stats?, error?}` (stats merge). The worker pipeline opens a run per sync/replay/parse and closes it with final stats (`fetched, claims, written, minted, matched, review, rejected, api_calls, cost_usd`).
 - **Writer (§5) additions:** request body gains `"worker": "<id>"` (required) and `"run_id"` (optional); each claim may carry `"evidence": [{"url", "author"?, "quote"?, "observed_at"?}]`. Validation: worker exists and is `active`; `layer` ∈ `worker.layers` (a `public/<source>` layer is still auto-created); evidence is **required** when the worker kind is `parser`, `enricher` or `external`. The ingest token may act as any internal worker (`owner = 'rebox'`); an external token acts only as its own worker. `last_seen_at` is updated on every write.
 - **Worker models:** `ClaimInput` gains `evidence: list[{url, author?, quote?, observed_at?}] | None`; the resolver copies it onto the `ClaimWrite` it sends.
@@ -438,20 +438,22 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 - **Undo** puts back every fact the action changed, as a new action. It is refused while a newer change to any of them stands. On the public graph a steward may undo anything, and a person who may publish their own; in the Team space anyone in the Team. Undoing the change that created a page removes the page if nothing else mentions it.
 - `you.waiting` on the card of a steward counts open suggestions, review items and removal requests.
 
-## 20. Removal on request (migration 0023)
+## 20. Removal on request (migrations 0023 and 0025)
 
 | Method + path | Effect |
 | --- | --- |
 | `POST /v0/entities/:id/removal-request {"reason"}` | anyone signed in: asks for an entry to be taken down → 201 `{id}`. People without an account use the card's `contact` |
-| `GET /v0/removals?status=open` | stewards: `[{id, entity, status, requested_by, requested_at, reason, decided_by, decided_at}]`; `status` is `open`, `done`, `dismissed` or `lifted` |
+| `GET /v0/removals?status=open` | stewards: `[{id, entity, status, requested_by, requested_at, reason, decided_by, decided_at}]`; `status` is `open`, `done`, `dismissed`, `lifted` or `held`; a held entry also has `found_by: {worker, url}`, and the reason of the takedown whose name it has |
 | `POST /v0/removals/:id/dismiss` | steward |
 | `POST /v0/entities/:id/remove {"reason"}` | owner: takes the entry down → `{removal_id, entities, claims}`. It cannot be undone |
-| `POST /v0/removals/:id/lift` | owner: allows it to be added again. It does not bring anything back |
+| `POST /v0/removals/:id/lift` | owner: allows it to be added again, or lets a held entry in. It does not bring anything back: a bot has to send it again |
+| `POST /v0/removals/:id/keep-out` | owner: a held entry is the one that was taken down, so it stays out |
 
 - A takedown deletes the entity, everything merged into it and every claim about it in **every** layer, the Team's and people's own included. It also clears what other tables say about it: edits, suggestions, review items, the merge and resolution logs, the frontier, and generated articles about it and its neighbours, and everything the CRM keeps about it (§21). The change feed carries the deletes, so copies can follow.
 - It stays down. `removed_key` holds the entity's ids and a sha256 of each identity it had (handle, domain, email…), except a website, which people share with their employer, and any value another entity also has. A write to `public/*` or `firm/*` that names one is left out: a bot gets `removed: n` next to `written`, a person who publishes a 409 `removed`. A member's suggestion is filed as usual, so nobody can use it to find out who asked to be removed; the steward who accepts it gets the 409. A new entity that arrives with a removed identity is blocked whatever its id.
+- A name alone does not tell who someone is. When a bot adds a new entity whose only match is the name (same kind, ignoring case, accents and punctuation), nothing is written and the new id is held for an owner, with the bot and its source page but not the name. A person who adds a namesake by hand is not stopped.
 - The reason an owner gives is kept with the opaque id. Do not write the person's name in it.
-- What it does not reach: files in the raw store (`RAW_STORE`), backups, copies on other servers, and the text of other entries' facts, such as a milestone that names the person. Someone known only by name, with no handle or site, can be collected again under a new id.
+- What it does not reach: files in the raw store (`RAW_STORE`), backups, copies on other servers, and the text of other entries' facts, such as a milestone that names the person. Takedowns made before migration 0025 do not hold names.
 
 ## 21. The CRM (migrations 0030 to 0032)
 
