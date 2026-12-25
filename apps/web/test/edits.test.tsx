@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { createClient, type HistoryEvent, type ServerCard } from '../src/api';
 import { EditFact, NewEntry, readDate } from '../src/components/EditFact';
@@ -9,14 +9,17 @@ import { History } from '../src/components/History';
 import { clearCache } from '../src/lib/hooks';
 import { HOME } from '../src/lib/servers';
 import { ServerProvider } from '../src/lib/session';
+import { EntityPage } from '../src/pages/Entity';
+import { HistoryPage } from '../src/pages/History';
+import { TablePage } from '../src/pages/Table';
 import { Toaster } from '../src/ui';
-import { ODILE, PREDICATES, QUILLWORK, mockFetch, ref } from './fixtures';
+import { ODILE, PREDICATES, QUILLWORK, fact, mockFetch, ref } from './fixtures';
 
 const quill = ref(QUILLWORK.id, 'Quillwork');
 const PUBLISHER: ServerCard['you'] = { role: 'user', id: 'ada', name: 'Ada', can_read: true, can: { publish: true, suggest: true } };
 const MEMBER: ServerCard['you'] = { role: 'user', id: 'cy', name: 'Cy', can_read: true, can: { suggest: true } };
 
-function show(you: ServerCard['you'], ui: ReactNode, routes: Parameters<typeof mockFetch>[0] = {}) {
+function show(you: ServerCard['you'], ui: ReactNode, routes: Parameters<typeof mockFetch>[0] = {}, path = '/') {
   clearCache();
   const m = mockFetch({
     'GET /v0/server': () => ({ rebox: 'v0', name: 'North Beam', description: null, access: 'public', kinds: [], you }),
@@ -26,7 +29,7 @@ function show(you: ServerCard['you'], ui: ReactNode, routes: Parameters<typeof m
   });
   render(
     <ServerProvider serverKey={HOME} client={createClient({ fetch: m.fetch })}>
-      <MemoryRouter>{ui}</MemoryRouter>
+      <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>{ui}</MemoryRouter>
       <Toaster />
     </ServerProvider>,
   );
@@ -146,5 +149,69 @@ describe('History', () => {
     await userEvent.click(within(items[0]!).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(onChange).toHaveBeenCalled());
     expect(m.calls.some((c) => c.url === '/v0/edits/a1/undo')).toBe(true);
+  });
+});
+
+describe('on the pages', () => {
+  const at = '/v0/entities/rbx%3Acompany%3Aquillwork';
+  const open = (you: ServerCard['you'], path: string, routes: Parameters<typeof mockFetch>[0] = {}) =>
+    show(
+      you,
+      <Routes>
+        <Route path="/e/:id" element={<EntityPage />} />
+        <Route path="/e/:id/history" element={<HistoryPage />} />
+        <Route path="/t/:kind" element={<TablePage />} />
+      </Routes>,
+      { [`GET ${at}`]: () => QUILLWORK, [`GET ${at}/timeline`]: () => ({ events: [] }), [`GET ${at}/wiki`]: () => new Response('{"error":"not_found"}', { status: 404 }), ...routes },
+      path,
+    );
+
+  it('shows a changed fact on the entry without a reload', async () => {
+    let batch = 'W24';
+    const m = open(PUBLISHER, '/e/rbx%3Acompany%3Aquillwork', {
+      [`GET ${at}`]: () => ({ ...QUILLWORK, facts: QUILLWORK.facts.map((f) => (f.predicate === 'yc_batch' ? { ...f, value: batch } : f)) }),
+      'POST /v0/edits': () => ((batch = 'S24'), { published: true, entities: {}, action: 'a1' }),
+    });
+    const facts = await screen.findByRole('region', { name: 'Facts' });
+    await userEvent.click(await within(facts).findByRole('button', { name: 'Edit YC batch' }));
+    const field = await screen.findByLabelText('YC batch');
+    await userEvent.clear(field);
+    await userEvent.type(field, 'S24');
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }));
+    expect(await within(facts).findByText('S24')).toBeTruthy();
+    expect(screen.queryByLabelText('YC batch')).toBeNull();
+    expect(m.posts()).toHaveLength(1);
+  });
+
+  it('offers a visitor the sources and the history, and nothing to change', async () => {
+    open({ role: 'anonymous', can_read: true, can: {} }, '/e/rbx%3Acompany%3Aquillwork');
+    const facts = await screen.findByRole('region', { name: 'Facts' });
+    await waitFor(() => expect(within(facts).getAllByRole('button').length).toBeGreaterThan(0));
+    expect(screen.queryByRole('button', { name: /^(Edit|Add)/ })).toBeNull();
+    await userEvent.click(within(facts).getAllByRole('button', { name: /^Source/ })[0]!);
+    expect(await screen.findByText('Visible to')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'History' }).getAttribute('href')).toBe('/e/rbx%3Acompany%3Aquillwork/history');
+  });
+
+  it('saves the ticked rows a list does not hold yet', async () => {
+    let pages = 0;
+    const m = open({ ...MEMBER, local_ids: 'u1-' }, '/t/company', {
+      'POST /v0/query': (body) =>
+        (body as { find: string }).find === 'list'
+          ? { results: [{ id: 'local:list:u1-aa', kind: 'list', name: 'Meet' }], next: null }
+          : { results: [quill, ref('rbx:company:halyard', 'Halyard')], next: null, count: 2 },
+      'GET /v0/entities/local%3Alist%3Au1-aa': () => ({ id: 'local:list:u1-aa', kind: 'list', name: 'Meet', merged_from: [], facts: [], incoming: [], facts_counts: {}, incoming_counts: {} }),
+      'GET /v0/entities/local%3Alist%3Au1-aa/edges*': () => (pages++ ? { edges: [fact({ predicate: 'includes', object: ref('rbx:company:halyard', 'Halyard') })], next: null } : { edges: [], next: 'c2' }),
+      'POST /v0/me/claims': () => ({ written: 2, minted: 0 }),
+    });
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select Quillwork' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select Halyard' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Meet/ }));
+    expect(await screen.findByText('1 entry added to Meet')).toBeTruthy();
+    const sent = m.calls.filter((c) => c.url === '/v0/me/claims').map((c) => c.body as { claims: { object: { id: string } }[] });
+    expect(sent.map((b) => b.claims.map((c) => c.object.id))).toEqual([[quill.id]]);
+    expect(screen.queryByRole('checkbox', { checked: true })).toBeNull();
   });
 });

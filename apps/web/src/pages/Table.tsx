@@ -1,10 +1,12 @@
 /** Every entry of one kind, as a table or a gallery. All of its state is in the address, so a link reopens it. */
-import { Columns3, Download, Ellipsis, LayoutGrid, Link2, Pencil, Rows3, Save, Trash2 } from 'lucide-react';
+import { Columns3, Download, Ellipsis, LayoutGrid, Link2, Pencil, Plus, Rows3, Save, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Filters, canFilter } from '../components/Filters';
 import { Gallery } from '../components/Gallery';
 import { KindGlyph } from '../components/bits';
+import { NewEntry, useMayEdit } from '../components/EditFact';
+import { SaveMany } from '../components/SaveToList';
 import { AddManyTo, useSpaceTable } from '../crm/table';
 import { downloadCsv, toCsv } from '../lib/csv';
 import { kindLabel } from '../lib/format';
@@ -62,6 +64,9 @@ function KindTable({ kind }: { kind: string }) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [starting, setStarting] = useState<string | null>(null);
   const [naming, setNaming] = useState<'new' | 'rename' | null>(null);
+
+  const [adding, setAdding] = useState(false);
+  const mayAdd = useMayEdit() !== null;
 
   const team = useSpaceTable(kind);
   const fields = useMemo(() => [...team.fields, ...fieldsFor(preds, kind)], [team.fields, preds, kind]);
@@ -201,6 +206,11 @@ function KindTable({ kind }: { kind: string }) {
             )}
             <IconButton label="Copy link" icon={<Link2 size={16} />} onClick={() => void copyLink()} />
             <Menu label="More" align="end" items={more} trigger={<IconButton label="More" icon={<Ellipsis size={16} />} tooltip={false} />} />
+            {mayAdd && (
+              <Button variant="primary" size="sm" icon={<Plus size={15} />} onClick={() => setAdding(true)}>
+                Add
+              </Button>
+            )}
           </>
         }
       />
@@ -278,6 +288,7 @@ function KindTable({ kind }: { kind: string }) {
           selectionActions={(ids, clear) => (
             <>
               {team.space && <AddManyTo space={team.space} kind={kind} ids={ids} onDone={clear} />}
+              <SaveMany ids={ids} onDone={clear} />
               <Button variant="frame" size="sm" icon={<Download size={15} />} onClick={() => void exportRows(ids)}>
                 Export
               </Button>
@@ -286,11 +297,12 @@ function KindTable({ kind }: { kind: string }) {
           empty={
             <EmptyState
               title={filters.length ? 'Nothing matches these filters' : `No ${kindLabel(kind)} yet`}
-              action={filters.length ? <Button onClick={() => setFilters([])}>Clear filters</Button> : undefined}
+              action={filters.length ? <Button onClick={() => setFilters([])}>Clear filters</Button> : mayAdd ? <Button variant="primary" onClick={() => setAdding(true)}>{`Add a ${kindLabel(kind, 1)}`}</Button> : undefined}
             />
           }
         />
       )}
+      <NewEntry kind={kind} open={adding} onClose={() => setAdding(false)} />
       <NameDialog key={naming} mode={naming} initial={naming === 'rename' ? (view?.name ?? '') : ''} onClose={() => setNaming(null)} onSave={(name) => keep(name, naming === 'rename' && view ? view.id : newViewId())} />
     </div>
   );

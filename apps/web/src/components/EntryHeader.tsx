@@ -1,13 +1,16 @@
 /** The top of an entry: who or what it is, what can be done with it, and the ways to look at it. */
-import { Braces, Copy, Ellipsis, Link2 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Braces, Copy, Ellipsis, Link2, Pencil } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { EntityView } from '../api';
 import { AddToWorkspace } from '../crm';
 import { displayName, handleOf, kindLabel, valueText } from '../lib/format';
 import { useApi } from '../lib/hooks';
-import { Avatar, IconButton, Menu, toast, type MenuItem } from '../ui';
-import { HandleHint, entityPath, graphPath } from './bits';
+import { Avatar, Dialog, IconButton, Menu, toast, type MenuItem } from '../ui';
+import { HandleHint, entityPath, graphPath, historyPath } from './bits';
+import { EditFact, useMayEdit } from './EditFact';
+import { EditButton } from './Editing';
+import { useEntryActions } from './EntryActions';
 import { SaveToList } from './SaveToList';
 import { SourceButton } from './Source';
 
@@ -20,16 +23,22 @@ const copy = async (text: string, said: string) => {
   }
 };
 
-export function EntryHeader({ view, tab, children }: { view: EntityView; tab: 'overview' | 'graph'; children?: ReactNode }) {
+export function EntryHeader({ view, tab, children }: { view: EntityView; tab: 'overview' | 'graph' | 'history'; children?: ReactNode }) {
   const client = useApi();
   const handle = handleOf(view);
   const about = view.facts.find((f) => f.predicate === 'description') ?? view.facts.find((f) => f.predicate === 'headline');
   const entity = { id: view.id, kind: view.kind, name: view.name };
   const kind = kindLabel(view.kind, 1);
+  const may = useMayEdit();
+  const [renaming, setRenaming] = useState(false);
+  const actions = useEntryActions(view);
+  const mine = may && view.id.startsWith('rbx:');
   const more: MenuItem[] = [
+    ...(mine ? [{ label: 'Rename', icon: <Pencil size={15} />, onSelect: () => setRenaming(true) }] : []),
     { label: 'Copy link', icon: <Link2 size={15} />, onSelect: () => void copy(window.location.href, 'Link copied') },
     { label: 'Copy id', icon: <Copy size={15} />, onSelect: () => void copy(view.id, 'Id copied') },
     { label: 'View JSON', icon: <Braces size={15} />, onSelect: () => window.open(`${client.base}/v0/entities/${encodeURIComponent(view.id)}`, '_blank', 'noopener') },
+    ...(actions.items.length ? (['separator', ...actions.items] as MenuItem[]) : []),
   ];
   return (
     <header className="entry-head">
@@ -43,6 +52,7 @@ export function EntryHeader({ view, tab, children }: { view: EntityView; tab: 'o
           {about ? (
             <p>
               <span>{valueText(about.value)}</span> <SourceButton fact={about} />
+              <EditButton fact={about} />
             </p>
           ) : (
             <p className="muted">{kind.charAt(0).toUpperCase() + kind.slice(1)}</p>
@@ -61,8 +71,17 @@ export function EntryHeader({ view, tab, children }: { view: EntityView; tab: 'o
         <Link to={graphPath(view.id)} className="tab" aria-current={tab === 'graph' ? 'page' : undefined}>
           Graph
         </Link>
+        {view.id.startsWith('rbx:') && (
+          <Link to={historyPath(view.id)} className="tab" aria-current={tab === 'history' ? 'page' : undefined}>
+            History
+          </Link>
+        )}
         {children}
       </nav>
+      {actions.dialogs}
+      <Dialog open={renaming} onOpenChange={setRenaming} title={`Rename ${displayName(view)}`} width={400}>
+        <EditFact entity={entity} predicate="name" fact={view.facts.find((f) => f.predicate === 'name')} onDone={() => setRenaming(false)} />
+      </Dialog>
     </header>
   );
 }

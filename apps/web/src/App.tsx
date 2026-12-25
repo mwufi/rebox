@@ -9,6 +9,7 @@ import { NotFound } from './pages/NotFound';
 
 // The pages most visits never open load when they are.
 const GraphPage = lazy(() => import('./pages/Graph'));
+const HistoryPage = lazy(() => import('./pages/History').then((m) => ({ default: m.HistoryPage })));
 const CrmRoutes = lazy(() => import('./crm/Pages'));
 const ReviewPage = lazy(() => import('./pages/Review').then((m) => ({ default: m.ReviewPage })));
 const WorkersPage = lazy(() => import('./pages/Workers').then((m) => ({ default: m.WorkersPage })));
@@ -39,6 +40,7 @@ export function AppRoutes() {
               </Suspense>
             }
           />
+          <Route path="e/:id/history" element={<HistoryPage />} />
           <Route path="t/:kind" element={<TablePage />} />
           <Route path="query" element={<QueryRedirect />} />
           <Route path="review" element={<ReviewPage />} />

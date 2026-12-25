@@ -317,14 +317,6 @@ a.elink:hover .elink-name {
   }
 }
 
-.elink-name.is-handle {
-  font-family: var(--mono);
-  letter-spacing: -0.01em;
-}
-.elink-name.is-handle::before {
-  content: '@';
-  color: var(--ink-4);
-}
 .handle-hint {
   font-size: 12px;
   display: inline-flex;

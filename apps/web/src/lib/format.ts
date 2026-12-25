@@ -64,7 +64,7 @@ export function edgeProps(v: unknown): string {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return '';
   return Object.entries(v as Record<string, unknown>)
     .filter(([, x]) => x !== null && x !== undefined && x !== '')
-    .map(([k, x]) => (k === 'title' || k === 'role' ? valueText(x) : `${k} ${valueText(x)}`))
+    .map(([k, x]) => (k === 'title' || k === 'role' || k === 'note' ? valueText(x) : `${k} ${valueText(x)}`))
     .join(' · ');
 }
 
