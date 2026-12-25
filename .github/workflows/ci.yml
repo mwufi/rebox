@@ -10,7 +10,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # The caller's name, so that a merge to main does not cancel the checks of a release.
+  group: ${{ github.workflow }}-ci-${{ github.ref }}
   cancel-in-progress: true
 
 # App directories land in parallel slices; every app step is skipped until its manifest exists.
