@@ -1,16 +1,19 @@
 /**
- * Forms that change the public graph: one fact, or a new entry. What the person may do decides whether
- * it is published or goes to a steward. They render nothing for someone who may do neither.
+ * Forms that change a graph: one fact, or a new entry. The person chooses who can see what they add:
+ * everyone, where what they may do decides whether it is published or goes to a steward, their team, or
+ * only they. The button says which. They render nothing for someone who may add for nobody.
  */
 import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ApiError, type EditBody, type EntityRef, type Fact, type Predicate } from '../api';
+import { ApiError, type EditBody, type EntityRef, type Fact, type Predicate, type ServerCard } from '../api';
+import { spaceKeeping, spaceOfId, type AddTo } from '../lib/audience';
 import { labelOf } from '../lib/facts';
 import { KINDS, POINT_IN_TIME, isUrlLike, kindLabel, oneKind, titled } from '../lib/format';
 import { clearCache, useApi, usePredicates } from '../lib/hooks';
 import { useKinds, useSession } from '../lib/session';
 import { sentence } from '../lib/signin';
 import { Button, Dialog, Input, Labeled, Select, TextArea, toast } from '../ui';
+import { AudiencePicker } from './Audience';
 import { EntityPicker } from './EntityPicker';
 
 /** 'publish', 'suggest', or null when this person may not change the public graph. */
@@ -18,6 +21,27 @@ export function useMayEdit(): 'publish' | 'suggest' | null {
   const you = useSession().card?.you;
   if (you?.role !== 'user') return null;
   return you.can?.publish ? 'publish' : you.can?.suggest ? 'suggest' : null;
+}
+
+/** Who this person may add things for; to an entry that is private itself, only those who can see it. */
+export function useAddTo(entry?: string): AddTo[] {
+  const spaces = useSession().card?.you.spaces;
+  const may = useMayEdit();
+  const own = entry ? spaceOfId(entry) : null;
+  return useMemo(() => [...(may && !own ? (['everyone'] as const) : []), ...(spaces ?? []).filter((s) => own !== 'me' || s === 'me')], [spaces, may, own]);
+}
+
+/** The last choice in this tab, so that adding ten things for the team takes one. */
+let lastFor: AddTo | null = null;
+function useChoice(options: AddTo[]): [AddTo, (to: AddTo) => void] {
+  const [picked, setPicked] = useState(lastFor);
+  return [
+    picked && options.includes(picked) ? picked : (options[0] ?? 'everyone'),
+    (to) => {
+      lastFor = to;
+      setPicked(to);
+    },
+  ];
 }
 
 const YES_NO = [
@@ -41,9 +65,10 @@ export function readDate(text: string): string | null {
 }
 const showDate = (iso: string | null | undefined) => (iso ? iso.slice(0, 10).replace(/-01-01$/, '') : '');
 
-function useSend(onDone?: () => void) {
+function useSend(to: AddTo, onDone?: () => void) {
   const client = useApi();
-  const may = useMayEdit();
+  const mayPublic = useMayEdit();
+  const may = to === 'everyone' ? mayPublic : 'publish';
   const { refresh } = useSession();
   const [error, setError] = useState<ReactNode>(null);
   const [busy, setBusy] = useState(false);
@@ -59,10 +84,10 @@ function useSend(onDone?: () => void) {
     setError(null);
     const asked = JSON.stringify(body);
     try {
-      const done = await client.edit({ ...body, ...(warned.current === asked && { taken_down: true }), ...(source ? (/^https?:\/\/\S+$/.test(source) ? { source } : { note: source }) : {}) });
+      const done = await client.edit({ ...body, ...(warned.current === asked && { taken_down: true }), ...(source ? (/^https?:\/\/\S+$/.test(source) ? { source } : { note: source }) : {}) }, to === 'everyone' ? undefined : to);
       clearCache();
       refresh();
-      toast(done.published ? 'Published' : 'Sent to the stewards');
+      toast(!done.published ? 'Sent to the stewards' : body.changes.every((c) => c.op === 'remove') ? 'Removed' : to === 'team' ? 'Only your team can see it' : to === 'me' ? 'Only you can see it' : 'Published');
       onDone?.();
       return done;
     } catch (err) {
@@ -89,6 +114,9 @@ function Source({ value, onChange, needed }: { value: string; onChange: (v: stri
   );
 }
 
+/** What the button does, in full: nobody should have to look elsewhere to know who will see it. */
+const addFor = (to: AddTo, card: ServerCard | undefined) => (to === 'team' ? 'Add for the team' : to === 'me' ? 'Add for only me' : card?.access === 'private' ? 'Add for all members' : 'Publish to everyone');
+
 const problem = (error: ReactNode) =>
   error && (
     <p className="field-error" role="alert">
@@ -106,27 +134,31 @@ export interface EditFactProps {
 }
 
 export function EditFact({ entity, predicate: given, fact, onDone }: EditFactProps) {
-  const may = useMayEdit();
+  const all = useAddTo(entity.id);
+  const kept = fact && spaceKeeping(fact.layer);
+  const options = fact ? all.filter((to) => to === (kept ?? 'everyone')) : all;
   const { list, byId } = usePredicates();
   const [picked, setPicked] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
-  if (!may) return null;
+  if (!options.length) return null;
   const id = given ?? fact?.predicate ?? picked;
   const predicate = id ? byId.get(id) : undefined;
-  const options = editable(list, entity.kind).map((p) => ({ value: p.id, label: p.object_kind || p.id !== 'founded_year' ? labelOf(p.id, byId) : 'Year founded' }));
+  const fields = editable(list, entity.kind).map((p) => ({ value: p.id, label: p.object_kind || p.id !== 'founded_year' ? labelOf(p.id, byId) : 'Year founded' }));
   return (
     <div className="edit-fact" ref={box}>
       {!given && !fact && (
-        <Labeled label="Add">{(fieldId) => <Select id={fieldId} label="What to add" placeholder="Choose what to add" value={picked} onChange={setPicked} options={options} next={() => box.current?.querySelector<HTMLElement>('form :is(input, textarea, .select)')} />}</Labeled>
+        <Labeled label="Add">{(fieldId) => <Select id={fieldId} label="What to add" placeholder="Choose what to add" value={picked} onChange={setPicked} options={fields} next={() => box.current?.querySelector<HTMLElement>('form :is(input, textarea, .select)')} />}</Labeled>
       )}
-      {predicate && <FactForm key={predicate.id} entity={entity} predicate={predicate} fact={fact} onDone={onDone} />}
+      {predicate && <FactForm key={predicate.id} entity={entity} predicate={predicate} fact={fact} options={options} onDone={onDone} />}
     </div>
   );
 }
 
-function FactForm({ entity, predicate, fact, onDone }: { entity: EditFactProps['entity']; predicate: Predicate; fact?: Fact; onDone?: () => void }) {
-  const { may, send, busy, error, setError } = useSend(onDone);
+function FactForm({ entity, predicate, fact, options, onDone }: { entity: EditFactProps['entity']; predicate: Predicate; fact?: Fact; options: AddTo[]; onDone?: () => void }) {
+  const [to, setTo] = useChoice(options);
+  const { may, send, busy, error, setError } = useSend(to, onDone);
   const { byId } = usePredicates();
+  const { card } = useSession();
   const label = labelOf(predicate.id, byId);
   const edge = predicate.object_kind !== null;
   const details = Object.entries(predicate.meta.props ?? {}).filter(([, type]) => type === 'text' || type === 'url');
@@ -137,7 +169,7 @@ function FactForm({ entity, predicate, fact, onDone }: { entity: EditFactProps['
   const [typed, setTyped] = useState('');
   const [fresh, setFresh] = useState<string | null>(null);
   const [from, setFrom] = useState(showDate(fact?.valid_from));
-  const [to, setTo] = useState(showDate(fact?.valid_to));
+  const [until, setUntil] = useState(showDate(fact?.valid_to));
   const [source, setSource] = useState('');
   const [removing, setRemoving] = useState(false);
   const number = predicate.meta.value_type === 'int' || predicate.meta.value_type === 'number';
@@ -153,9 +185,9 @@ function FactForm({ entity, predicate, fact, onDone }: { entity: EditFactProps['
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (removing) return void (await send({ changes: [old!] }, source));
-    const [start, end] = [readDate(from), readDate(to)];
+    const [start, end] = [readDate(from), readDate(until)];
     const written = predicate.meta.value_type !== 'date' || !!readDate(value);
-    if (!written || (from.trim() && !start) || (to.trim() && !end)) return setError('Write a date as 2023, 2023-05 or 2023-05-01.');
+    if (!written || (from.trim() && !start) || (until.trim() && !end)) return setError('Write a date as 2023, 2023-05 or 2023-05-01.');
     const filled = Object.fromEntries(Object.entries(props).flatMap(([k, v]) => (v.trim() ? [[k, v.trim()]] : [])));
     const extra = { ...(record ?? {}), ...Object.fromEntries(details.map(([k]) => [k, filled[k]])) };
     const kept = Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined));
@@ -225,11 +257,12 @@ function FactForm({ entity, predicate, fact, onDone }: { entity: EditFactProps['
           {dated && showDates && (
             <div className="edit-dates">
               <Labeled label={once ? 'When' : 'From'}>{(id) => <Input id={id} placeholder="2023" value={from} onChange={(e) => setFrom(e.target.value)} />}</Labeled>
-              {!once && <Labeled label="Until">{(id) => <Input id={id} placeholder="now" value={to} onChange={(e) => setTo(e.target.value)} />}</Labeled>}
+              {!once && <Labeled label="Until">{(id) => <Input id={id} placeholder="now" value={until} onChange={(e) => setUntil(e.target.value)} />}</Labeled>}
             </div>
           )}
         </>
       )}
+      {!fact && <AudiencePicker value={to} options={options} onChange={setTo} />}
       <Source value={source} onChange={setSource} needed={may === 'suggest'} />
       {problem(error)}
       <div className="edit-actions">
@@ -244,7 +277,7 @@ function FactForm({ entity, predicate, fact, onDone }: { entity: EditFactProps['
           </Button>
         )}
         <Button type="submit" variant={removing ? 'danger' : 'primary'} disabled={busy || !ready}>
-          {removing ? (may === 'publish' ? 'Remove' : 'Suggest removing') : may === 'publish' ? 'Save' : 'Suggest'}
+          {removing ? (may === 'publish' ? 'Remove' : 'Suggest removing') : may !== 'publish' ? 'Suggest' : fact || options.length < 2 ? 'Save' : addFor(to, card)}
         </Button>
       </div>
     </form>
@@ -274,7 +307,7 @@ export interface Asked {
 
 /** A dialog that adds an entry and opens it. Without a kind, the person picks one. */
 export function NewEntry({ kind, name, open, onClose }: Asked & { open: boolean; onClose: () => void }) {
-  if (!useMayEdit()) return null;
+  if (!useAddTo().length) return null;
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()} title={kind ? `Add ${oneKind(kind)}` : 'Add an entry'} width={400}>
       <NewEntryForm kind={kind} name={name} onDone={onClose} />
@@ -283,7 +316,10 @@ export function NewEntry({ kind, name, open, onClose }: Asked & { open: boolean;
 }
 
 function NewEntryForm({ kind: given, name: called = '', onDone }: Asked & { onDone: () => void }) {
-  const { may, send, busy, error } = useSend();
+  const options = useAddTo();
+  const [to, setTo] = useChoice(options);
+  const { may, send, busy, error } = useSend(to);
+  const { card } = useSession();
   const { byId } = usePredicates();
   const navigate = useNavigate();
   const kinds = useNamedKinds();
@@ -319,11 +355,12 @@ function NewEntryForm({ kind: given, name: called = '', onDone }: Asked & { onDo
       )}
       <Labeled label="Name">{(id) => <Input ref={nameField} id={id} required autoFocus={!!given} maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}</Labeled>
       {identity && <Labeled label={identity.id === 'x_handle' ? 'X handle' : labelOf(identity.id, byId)}>{(id) => <Input id={id} maxLength={500} value={key} onChange={(e) => setKey(e.target.value)} />}</Labeled>}
+      <AudiencePicker value={to} options={options} onChange={setTo} />
       <Source value={source} onChange={setSource} needed={may === 'suggest'} />
       {problem(error)}
       <div className="edit-actions">
         <Button type="submit" variant="primary" disabled={busy || !kind || !name.trim()}>
-          {may === 'publish' ? 'Add' : 'Suggest'}
+          {may !== 'publish' ? 'Suggest' : options.length < 2 ? 'Add' : addFor(to, card)}
         </Button>
       </div>
     </form>

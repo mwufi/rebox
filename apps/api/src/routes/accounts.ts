@@ -23,6 +23,7 @@ import { toCsv } from '../crm/csv.js';
 import { NO_VIEW, type Tx } from '../db.js';
 import { claimStates, recordEdits, type ClaimKey } from '../edits.js';
 import { badRequest, conflict, notFound, validation, type ErrorDetail } from '../errors.js';
+import { forgetClaims } from '../forget.js';
 import { changed } from '../audit.js';
 import { endAccess, enteredBy, RESERVED_IDS } from '../signin/accounts.js';
 import { requireEnterable } from './invites.js';
@@ -252,28 +253,9 @@ export function accountRoutes(deps: RouteDeps) {
       return [];
     });
     if (details.length) throw validation(details);
-    const result = await db.withView({ visible: [...new Set([layer.id, ...actor.visible])], writable: [layer.id] }, async (tx) => {
-      const rows = items.map((i) => ({ subject: i.subject, predicate: i.predicate ?? null, object: i.object ?? null, source_ref: i.source_ref ?? null }));
-      const keys = await tx<ClaimKey[]>`
-        select distinct c.source_ref, c.subject, c.predicate, c.object_id
-        from claim c
-        join jsonb_to_recordset(${tx.json(rows as never)}::jsonb) as x(subject text, predicate text, object text, source_ref text)
-          on c.subject = x.subject
-         and (x.predicate is null or c.predicate = x.predicate)
-         and (x.object is null or c.object_id = x.object)
-         and (x.source_ref is null or c.source_ref = x.source_ref)
-        where c.layer_id = ${layer.id}`;
-      const gone = await claimStates(tx, layer.id, keys);
-      if (layer.scope !== 'user') await recordEdits(tx, layer.id, actor.userId, gone, []);
-      const result = await tx`delete from claim where id = any(${gone.map((g) => g.claim_id)}::bigint[])`;
-      const entities = await tx`
-        delete from entity e
-        where e.id = any(${[...new Set(rows.map((r) => r.subject))]}::text[])
-          and e.id like 'local:%'
-          and e.home_layer = ${layer.id}
-          and not exists (select 1 from claim c where c.subject = e.id or c.object_id = e.id)`;
-      return { deleted: result.count, entities: entities.count };
-    });
+    const result = await db.withView({ visible: [...new Set([layer.id, ...actor.visible])], writable: [layer.id] }, (tx) =>
+      forgetClaims(tx, layer, actor.userId, items),
+    );
     return c.json(result);
   });
 

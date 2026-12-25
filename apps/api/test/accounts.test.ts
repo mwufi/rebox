@@ -103,6 +103,7 @@ describe('signing in', () => {
       graph_role: 'member',
       layers: [],
       local_ids: a.prefix,
+      spaces: ['me'],
     });
     await t.post('/v0/me/claims', { layer: `user/${a.id}/lists`, claims: [newList(listId(a, 'one'), 'One')] }, a.auth);
     expect((await t.get('/v0/server', a.auth)).body.you.layers).toEqual([`user/${a.id}/lists`]);

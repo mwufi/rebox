@@ -15,19 +15,23 @@ import type { PeopleActor, Writer } from './writer.js';
 
 const publicId = z.string().regex(/^rbx:[a-z]+:[a-z0-9-]+$/, 'must be the id of something on the public graph');
 const newKey = z.string().regex(/^[a-z0-9]{1,20}$/);
-const target = z.union([z.object({ id: publicId }).strict(), z.object({ new: newKey }).strict()]);
+/** In a private space a change may name anything its people can see. */
+const anyId = z.string().regex(/^(rbx|local):[a-z]+:[a-z0-9-]+$/, 'must be the id of an entry');
 const date = z.string().refine(isIsoDate, 'must be a date').nullish();
-const change = z
-  .object({
-    op: z.enum(['set', 'remove']),
-    subject: target,
-    predicate: z.string().min(1).max(100),
-    value: z.unknown().optional(),
-    object: target.nullish(),
-    valid_from: date,
-    valid_to: date,
-  })
-  .strict();
+const changeOf = (id: typeof publicId) => {
+  const target = z.union([z.object({ id }).strict(), z.object({ new: newKey }).strict()]);
+  return z
+    .object({
+      op: z.enum(['set', 'remove']),
+      subject: target,
+      predicate: z.string().min(1).max(100),
+      value: z.unknown().optional(),
+      object: target.nullish(),
+      valid_from: date,
+      valid_to: date,
+    })
+    .strict();
+};
 const httpUrl = z
   .string()
   .trim()
@@ -35,20 +39,23 @@ const httpUrl = z
   .refine((u) => URL.canParse(u) && /^https?:$/.test(new URL(u).protocol), 'must be an http(s) address');
 export const noteText = z.string().trim().min(1).max(1000);
 
-export const changesBody = z
-  .object({
-    /** Things that do not exist yet; changes name them as {"new": key}. */
-    new: z.record(newKey, z.object({ kind: z.string().regex(/^[a-z]+$/) }).strict()).default({}),
-    changes: z.array(change).min(1).max(50),
-    note: noteText.nullish(),
-    source: httpUrl.nullish(),
-    /** The person knows that a new thing has the name of one that was taken down. */
-    taken_down: z.boolean().optional(),
-  })
-  .strict();
+const bodyOf = (id: typeof publicId) =>
+  z
+    .object({
+      /** Things that do not exist yet; changes name them as {"new": key}. */
+      new: z.record(newKey, z.object({ kind: z.string().regex(/^[a-z]+$/) }).strict()).default({}),
+      changes: z.array(changeOf(id)).min(1).max(50),
+      note: noteText.nullish(),
+      source: httpUrl.nullish(),
+      /** The person knows that a new thing has the name of one that was taken down. */
+      taken_down: z.boolean().optional(),
+    })
+    .strict();
+export const changesBody = bodyOf(publicId);
+export const privateChangesBody = bodyOf(anyId);
 
-export type Target = z.infer<typeof target>;
-export type Change = z.infer<typeof change>;
+export type Change = Changes['changes'][number];
+export type Target = Change['subject'];
 export type Changes = z.infer<typeof changesBody>;
 
 /** Identity keys, strongest first, as the worker mints with them (CONTRACTS §3). */
@@ -104,7 +111,7 @@ export function prepare(body: Changes, vocab: Vocab): Changes {
   return { ...body, changes };
 }
 
-function identityOf(body: Changes, key: string, vocab: Vocab): Map<string, string[]> {
+export function identityOf(body: Changes, key: string, vocab: Vocab): Map<string, string[]> {
   const out = new Map<string, string[]>();
   const { kind } = body.new[key]!;
   const own = body.changes.flatMap((c) => (c.op === 'set' && 'new' in c.subject && c.subject.new === key && typeof c.value === 'string' ? [{ predicate: c.predicate, value: c.value }] : []));

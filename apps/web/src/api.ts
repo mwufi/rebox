@@ -376,6 +376,8 @@ export interface ServerCard {
     local_ids?: string;
     /** The same for ids this person mints in the Team space. */
     team_ids?: string;
+    /** The private spaces this person may add facts and entries to; absent on a server from before that. */
+    spaces?: ('team' | 'me')[];
     /** Answered as the rest of the team is: what only this person can see is left out. */
     seeing?: 'team';
     /** What this caller may do; absent on a server from before roles. */
@@ -690,8 +692,9 @@ export function createClient(opts: ClientOptions = {}) {
     cancelInvite: (id: string) => call<{ ok: true }>('POST', `/v0/admin/invites/${enc(id)}/cancel`, { body: {} }),
 
     // ── Changing the public graph (§19, §20) ──
-    edit: (body: EditBody) =>
-      call<{ published: true; entities: Record<string, string>; action: string | null } | { published: false; suggestion: Suggestion }>('POST', '/v0/edits', { body }),
+    /** Changes the public graph, or what a private space says (CONTRACTS §19, §21). */
+    edit: (body: EditBody, space?: 'team' | 'me') =>
+      call<{ published: true; entities: Record<string, string>; action: string | null } | { published: false; suggestion: Suggestion }>('POST', space ? `/v0/crm/${space}/edits` : '/v0/edits', { body }),
     undo: (action: string) => call<{ action: string; kept?: number }>('POST', `/v0/edits/${enc(action)}/undo`, { body: {} }),
     history: (id: string, p: { before?: string | null } & Sig = {}) =>
       call<{ events: HistoryEvent[]; next: string | null }>('GET', `/v0/entities/${enc(id)}/history${qs({ before: p.before })}`, p),

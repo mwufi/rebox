@@ -77,6 +77,48 @@ a.note {
   width: 100%;
 }
 
+/* Who will see it: the chosen one in the colour its facts are marked with. */
+.audiences {
+  display: flex;
+  gap: 4px;
+}
+
+.audiences label {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: center;
+  height: 34px;
+  align-items: center;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  font-size: var(--t-sm);
+  cursor: pointer;
+}
+
+.audiences label:not(:has(:checked)) .space-tag {
+  color: var(--ink-2);
+}
+
+.audiences label:has(:checked) {
+  border-color: var(--space-ink, var(--ink));
+  background: var(--space-paper, var(--paper));
+}
+
+.audiences label:has(:checked) .space-tag:not([data-space]) {
+  color: var(--ink);
+}
+
+.audiences label:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.audiences input {
+  position: absolute;
+  opacity: 0;
+}
+
 .link-btn {
   justify-self: start;
   padding: 0;

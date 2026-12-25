@@ -1,7 +1,8 @@
 /** Who can see a graph, an entry or a fact, in the same words, icons and colours everywhere. */
 import { Globe, Lock } from 'lucide-react';
+import { useId } from 'react';
 import type { ServerCard } from '../api';
-import { PRIVATE_NAME, everyoneOn, type PrivateSpace } from '../lib/audience';
+import { PRIVATE_NAME, everyoneOn, type AddTo, type PrivateSpace } from '../lib/audience';
 import { useSession } from '../lib/session';
 import { SpaceIcon } from '../ui';
 
@@ -22,5 +23,27 @@ export function Audience({ space }: { space: PrivateSpace | null }) {
       {space ? <SpaceIcon space={space} size={13} /> : <AccessIcon access={card?.access} />}
       {space ? PRIVATE_NAME[space] : everyoneOn(card)}
     </span>
+  );
+}
+
+/** Chooses who will see what is being added. Nothing to choose, nothing shown. */
+export function AudiencePicker({ value, options, onChange }: { value: AddTo; options: AddTo[]; onChange: (to: AddTo) => void }) {
+  const label = useId();
+  const name = useId();
+  if (options.length < 2) return null;
+  return (
+    <div className="labeled" role="radiogroup" aria-labelledby={label}>
+      <span className="labeled-name" id={label}>
+        Who can see it
+      </span>
+      <div className="audiences">
+        {options.map((to) => (
+          <label key={to} data-space={to === 'everyone' ? undefined : to}>
+            <input type="radio" name={name} checked={to === value} onChange={() => onChange(to)} />
+            <Audience space={to === 'everyone' ? null : to} />
+          </label>
+        ))}
+      </div>
+    </div>
   );
 }
