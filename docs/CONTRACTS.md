@@ -241,6 +241,7 @@ Every decision writes `resolution_log`. Batch-local cache so one batch resolves 
 | `REBOX_MOVED_TO` | api | set at an address the server has left: the address it lives at now, shown as `moved_to` on the card so explorers follow it (§15) |
 | `REBOX_SETUP_TOKEN` | api | 32 or more characters; makes the first owner (§18) |
 | `REBOX_SESSION_DAYS` | api | `30` (how long a browser stays signed in, §18) |
+| `REBOX_IDLE_MINUTES` | api | `0` (never; ends a session nobody used for this long, §18) |
 | `REBOX_LOG_DAYS` | api | `400` (how long the security log keeps an event, §53) |
 | `REBOX_ALERT_URL`, `REBOX_BACKUP_MAX_AGE_HOURS` | api | unset (§51) |
 | `REBOX_TRUST_PROXY`, `REBOX_RATE_LIMITS` | api | `false`, on in production (§52) |
@@ -336,9 +337,11 @@ An account is a person who signs in to one server with a token. It reads the pub
 | Method + path | Effect |
 | --- | --- |
 | `POST /v0/admin/users {"id", "name?", "role?"}` | owner: creates the account, as a `member` by default → `201 {id, name, avatar, role, status, created_at, last_seen_at, token}`. The token (`rbxu_<id>_<32 hex>`) is shown once; only its sha256 is stored. 409 if the id is taken |
-| `GET /v0/admin/users` | owner: `[{id, name, avatar, role, status, created_at, last_seen_at, sign_ins: [{provider, email}]}]` |
+| `GET /v0/admin/users` | owner: `[{id, name, avatar, role, status, created_at, last_seen_at, sign_ins: [{provider, email}], sessions, has_token, token_used_at}]`: `sessions` is how many browsers are signed in, `has_token` whether the account has an API token |
+| `GET /v0/admin/users.csv` | owner: the same as a file, for an access review |
 | `PATCH /v0/admin/users/:id {"name?", "role?", "status?"}` | owner: `status` is `active` or `revoked`; revoking ends every session and token of the account for good, and making it active again needs a new sign-in. 409 when it would leave the graph without an active owner |
 | `POST /v0/admin/users/:id/token` | owner: replaces the token → `{id, token}`. For a person who signs in with a provider, only the admin token may do this (§18) |
+| `DELETE /v0/admin/users/:id/token` | owner: ends the token, for any account; browsers stay signed in. 404 when there is none |
 | `GET /v0/me`, `PATCH /v0/me {"name"}` | account: its own row, with `sign_ins` and `sessions` (how many browsers are signed in) |
 | `POST /v0/me/claims {"layer", "claims"}` | account: the §5 body without `worker` and `run_id` → `{written, minted}`. `layer` must be `user/<its id>/<source>`, or `firm/<source>` for an editor and up (403 otherwise), and is created on first write |
 | `POST /v0/me/forget {"layer", "claims": [{"subject", "predicate?", "object?", "source_ref?"}]}` | account: deletes every claim in that layer matching each item (a bare `subject` matches all of them) → `{deleted, entities}`. A `local:` entity of that layer left with no claims is deleted too |
@@ -412,7 +415,7 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 - `OIDC_TRUST_EMAIL=true` counts the address as verified for a provider that does not say (Microsoft Entra). Use it only with an issuer that holds one organisation.
 - Account ids come from the handle, else the name, with a number when taken.
 
-**Sessions.** One made through a provider ends `REBOX_SESSION_DAYS` after signing in, so someone removed at the provider loses access here too. One made with a link has no provider to go back to, so each use renews it. The account's status and role are read on every request.
+**Sessions.** One made through a provider ends `REBOX_SESSION_DAYS` after signing in, so someone removed at the provider loses access here too. One made with a link has no provider to go back to, so each use renews it. With `REBOX_IDLE_MINUTES` a session also ends when nobody used it for that long; the explorer asks for nothing by itself, so an open tab does not keep one alive. The account's status and role are read on every request.
 
 **Another person's account.** An owner can make a sign-in link or a new token only for an account with no provider. An account that signs in with a provider can be entered by that person alone, or recovered by the operator with the admin token. Either way the person can tell: using a link someone else made, or someone else making a token, ends every session, token and unused link the account had, and adds an entry to `entries` in `GET /v0/me` (`[{by: {id, name}, how: "link"|"token", at}]`, newest first), which the account page shows and no route deletes.
 

@@ -10,11 +10,11 @@ import type { ApiError } from './errors.js';
 
 export const ACTIONS = [
   'sign_in', 'sign_in.refused', 'sign_in.connected', 'sign_out', 'token.refused', 'access.refused',
-  'account.made', 'account.changed', 'account.token_made', 'account.link_made', 'invite.made', 'invite.cancelled',
+  'account.made', 'account.changed', 'account.token_made', 'account.token_ended', 'account.link_made', 'invite.made', 'invite.cancelled',
   'settings.changed', 'template.added', 'sample.removed', 'vocabulary.changed', 'alert.tested',
   'bot.made', 'bot.changed', 'bot.token_made',
   'entry.removed', 'removal.dismissed', 'removal.lifted', 'removal.kept_out',
-  'team.exported', 'team.deleted', 'log.exported',
+  'team.exported', 'team.deleted', 'log.exported', 'people.exported',
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
