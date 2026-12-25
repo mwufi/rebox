@@ -21,7 +21,7 @@ type Role = 'editor' | 'member' | 'visitor';
 const cardFor = (role: Role): ServerCard =>
   ({
     rebox: 'v0', name: 'Harbour', description: null, access: 'public', kinds: ['company', 'person'],
-    you: role === 'visitor' ? { role: 'public', can_read: true } : { role: 'user', can_read: true, id: 'ada', name: 'Ada', level: role, can: { team: role === 'editor', publish: role === 'editor' } },
+    you: role === 'visitor' ? { role: 'public', can_read: true } : { role: 'user', can_read: true, id: 'ada', name: 'Ada', level: role, can: { team: role === 'editor', publish: role !== 'visitor' } },
   }) as unknown as ServerCard;
 
 const QUILL = ref('rbx:company:quillwork', 'Quillwork');
@@ -360,7 +360,7 @@ describe('importing into the graph itself', () => {
     expect(t.sent('POST', `/v0/edits/${id}/undo`)).toHaveLength(1);
   });
 
-  it('is offered in a table only to people who may publish', async () => {
+  it('is offered in a table only to editors, not to a member who may publish', async () => {
     const user = userEvent.setup();
     open('/t/company', { 'POST /v0/query': () => ({ results: [], next_cursor: null }) }, 'member');
     await user.click(await screen.findByRole('button', { name: 'More' }));

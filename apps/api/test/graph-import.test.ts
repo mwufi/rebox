@@ -154,7 +154,10 @@ describe('importing a CSV into the public graph', () => {
     await ok(send(id, { ...spec, options: {} }, twice, { decisions: { 0: 'new' } }));
     expect(await find(novel, `Twin ${tag}`)).toHaveLength(2);
     expect((await send(id, spec, twice, {}, other)).status).toBe(409);
-    expect((await send(id, spec, twice, {}, member)).status).toBe(403);
+    await ok(t.patch('/v0/settings', { writes: 'open' }, admin));
+    expect((await send(newImport(), spec, twice, {}, member)).status).toBe(403);
+    expect((await t.post('/v0/imports/preview', { ...spec, rows: twice }, member)).status).toBe(403);
+    await ok(t.patch('/v0/settings', { writes: 'reviewed' }, admin));
     expect((await send('import-1', spec, twice)).status).toBe(400);
     for (const m of [{ to: 'note' }, { to: 'fact', predicate: 'no_such' }, { to: 'link_from', predicate: wrote, kind: style, by: 'name' }]) {
       expect((await send(newImport(), { ...spec, mapping: [{ to: 'name' }, m] }, [['a', 'b']])).status).toBe(400);

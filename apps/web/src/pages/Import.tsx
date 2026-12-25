@@ -1,7 +1,6 @@
-/** /import: a CSV file into the graph itself, for people who may publish. */
+/** /import: a CSV file into the graph itself, for editors and up. */
 import { FileUp } from 'lucide-react';
 import { ApiError } from '../api';
-import { useMayEdit } from '../components/EditFact';
 import type { BatchResult, PreviewRow } from '../crm/client';
 import { Import } from '../crm/Import';
 import { plural } from '../lib/format';
@@ -15,9 +14,8 @@ const newId = () => `import-${Array.from(crypto.getRandomValues(new Uint8Array(1
 export function GraphImportPage() {
   const client = useApi();
   const { card, refresh } = useSession();
-  const may = useMayEdit();
   if (!card) return <div aria-busy="true" />;
-  if (may !== 'publish')
+  if (!card.you?.can?.team)
     return (
       <EmptyState title="Only editors can import a file" icon={<FileUp />} action={<ButtonLink to="/">Go home</ButtonLink>}>
         An owner of this graph can make you one.
