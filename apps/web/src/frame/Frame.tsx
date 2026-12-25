@@ -3,7 +3,9 @@ import { Dialog as Base } from '@base-ui/react/dialog';
 import { Menu as MenuIcon, Search } from 'lucide-react';
 import { Suspense, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
+import { AddContext } from '../components/AddEntry';
 import { Boundary } from '../components/Boundary';
+import { NewEntry, type Asked } from '../components/EditFact';
 import { MovedNotice, StaleNotice } from '../components/Notices';
 import { ServerGate } from '../components/Servers';
 import { SignInReturn } from '../components/SignIn';
@@ -40,11 +42,18 @@ export function Layout() {
   const phone = usePhone();
   const [searching, setSearching] = useState(false);
   const [drawer, setDrawer] = useState(false);
+  const [asked, setAsked] = useState<Asked>({});
+  const [adding, setAdding] = useState(false);
   const sheet = useRef<HTMLElement>(null);
   const kindCss = useMemo(() => kindStyles(kindLooks(card?.kinds ?? [])), [card]);
   const openSearch = useCallback(() => {
     setDrawer(false);
     setSearching(true);
+  }, []);
+  const openAdd = useCallback((ask: Asked) => {
+    setDrawer(false);
+    setAsked(ask);
+    setAdding(true);
   }, []);
   useGraphColor();
 
@@ -67,7 +76,7 @@ export function Layout() {
 
   const rail = servers.length > 1;
   const page = (
-    <main id="main" ref={sheet} className={`sheet${pathname === '/' && !problem ? ' on-frame' : ''}`}>
+    <main id="main" ref={sheet} className={`sheet${pathname === '/' || problem ? ' on-frame' : ''}`}>
       <MovedNotice />
       <StaleNotice />
       {problem ? (
@@ -85,39 +94,42 @@ export function Layout() {
   return (
     <TooltipProvider delay={400}>
       <SearchContext.Provider value={openSearch}>
-        {kindCss && <style>{kindCss}</style>}
-        <a href="#main" className="skip">
-          Skip to content
-        </a>
-        {phone ? (
-          <div className="app phone">
-            <header className="topbar">
-              <Base.Root open={drawer} onOpenChange={setDrawer}>
-                <Base.Trigger render={<IconButton variant="frame" label="Menu" icon={<MenuIcon size={20} />} tooltip={false} />} />
-                <Base.Portal>
-                  <Base.Backdrop className="backdrop" />
-                  <Base.Popup className="drawer">
-                    <Base.Title className="sr-only">Menu</Base.Title>
-                    {rail && <GraphRail />}
-                    <Sidebar onSearch={openSearch} />
-                  </Base.Popup>
-                </Base.Portal>
-              </Base.Root>
-              <span className="topbar-name">{card?.name ?? server.name ?? hostLabel(server, window.location.host)}</span>
-              {!problem && <IconButton variant="frame" label="Search" icon={<Search size={20} />} onClick={openSearch} tooltip={false} />}
-            </header>
-            {page}
-          </div>
-        ) : (
-          <div className="app" style={{ '--rail': rail ? '56px' : '0px' } as CSSProperties}>
-            {rail && <GraphRail />}
-            <Sidebar onSearch={openSearch} />
-            {page}
-          </div>
-        )}
-        <CommandPalette open={searching} onOpenChange={setSearching} />
-        <SignInReturn />
-        <Toaster />
+        <AddContext.Provider value={openAdd}>
+          {kindCss && <style>{kindCss}</style>}
+          <a href="#main" className="skip">
+            Skip to content
+          </a>
+          {phone ? (
+            <div className="app phone">
+              <header className="topbar">
+                <Base.Root open={drawer} onOpenChange={setDrawer}>
+                  <Base.Trigger render={<IconButton variant="frame" label="Menu" icon={<MenuIcon size={20} />} tooltip={false} />} />
+                  <Base.Portal>
+                    <Base.Backdrop className="backdrop" />
+                    <Base.Popup className="drawer">
+                      <Base.Title className="sr-only">Menu</Base.Title>
+                      {rail && <GraphRail />}
+                      <Sidebar onSearch={openSearch} />
+                    </Base.Popup>
+                  </Base.Portal>
+                </Base.Root>
+                <span className="topbar-name">{card?.name ?? server.name ?? hostLabel(server, window.location.host)}</span>
+                {!problem && <IconButton variant="frame" label="Search" icon={<Search size={20} />} onClick={openSearch} tooltip={false} />}
+              </header>
+              {page}
+            </div>
+          ) : (
+            <div className="app" style={{ '--rail': rail ? '56px' : '0px' } as CSSProperties}>
+              {rail && <GraphRail />}
+              <Sidebar onSearch={openSearch} />
+              {page}
+            </div>
+          )}
+          <CommandPalette open={searching} onOpenChange={setSearching} />
+          <NewEntry {...asked} open={adding} onClose={() => setAdding(false)} />
+          <SignInReturn />
+          <Toaster />
+        </AddContext.Provider>
       </SearchContext.Provider>
     </TooltipProvider>
   );
