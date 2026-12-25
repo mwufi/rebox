@@ -97,7 +97,7 @@ const byPerson = (a: Actor): a is AccountActor | PeopleActor => a.kind === 'user
 export interface AccountActor {
   kind: 'user';
   userId: string;
-  /** May write firm/*. */
+  /** May write firm/*, and has no limit on their own layers. */
   team: boolean;
   /** The private layers this account sees, so its claims may refer to what is in them. */
   visible: readonly string[];
@@ -502,7 +502,7 @@ function compactEvidence(e: Evidence): Evidence {
 }
 
 /** What a member may keep in their own layers. On an open graph anyone can be one, so it has an end. */
-export const MEMBER_LIMITS = { layers: 20, claims: 50_000 };
+export const MEMBER_LIMITS = { layers: 20, claims: 50_000, crmBytes: 50_000_000 };
 
 async function checkRoom(tx: Tx, userId: string): Promise<void> {
   const layers = (await tx<{ id: string }[]>`select id from layer where scope = 'user' and owner = ${userId}`).map((l) => l.id);

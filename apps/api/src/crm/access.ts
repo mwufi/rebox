@@ -52,7 +52,7 @@ export async function openSpace(db: Db, identity: () => Promise<Identity>, p: Pr
     idPrefix: team ? TEAM_ID_PREFIX : localIdPrefix(account),
     // With the layer in it, the same company in someone else's space says nothing about its id here.
     digest: (seed) => me.digest(`${layer}\n${seed}`),
-    actor: { kind: 'user', userId: account, team, visible },
+    actor: { kind: 'user', userId: account, team: can(p, 'closed').team, visible },
   };
 }
 
