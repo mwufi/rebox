@@ -105,7 +105,7 @@ export function WhoToAsk({ entity, contact, onClose }: { entity: Entry; contact:
   return (
     <Dialog open onOpenChange={onClose} title={`Ask to remove ${name}`}>
       <p>
-        Write to {href ? <a href={href}>{contact}</a> : <b>{contact}</b>} and say which page it is. You do not need an account.
+        Write to {href ? <a className="text-link" href={href}>{contact}</a> : <b>{contact}</b>} and say which page it is. You do not need an account.
       </p>
     </Dialog>
   );
