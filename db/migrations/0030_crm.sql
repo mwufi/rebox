@@ -200,9 +200,6 @@ create table crm_event (
 create index crm_event_layer_idx on crm_event (layer_id, at desc, id desc);
 create index crm_event_entity_idx on crm_event (layer_id, entity_id, at desc, id desc);
 
--- An import looks up thousands of exact names at once.
-create index if not exists search_name_lower_idx on search_name (lower(name));
-
 do $$
 declare t text;
 begin
