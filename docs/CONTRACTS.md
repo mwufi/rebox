@@ -319,7 +319,7 @@ A Rebox server holds one graph with its own vocabulary. An explorer served from 
 
 ## 16. Accounts and personal layers (migration 0009)
 
-An account is a person who signs in to one server with a token. It reads the public graph plus its own `user/<id>/*` layers, and writes those layers: lists, bookmarks, private notes. Nobody else, the admin token included, reads them through the API.
+An account is a person who signs in to one server with a token. It reads the public graph plus its own `user/<id>/*` layers, and writes those layers: lists, bookmarks, private notes. No other account and no admin token reads them through the API. An owner can still make a way into an account that has no provider, and then read what that person reads; §18 says how the person sees it.
 
 | Method + path | Effect |
 | --- | --- |
@@ -331,7 +331,8 @@ An account is a person who signs in to one server with a token. It reads the pub
 | `POST /v0/me/claims {"layer", "claims"}` | account: the §5 body without `worker` and `run_id` → `{written, minted}`. `layer` must be `user/<its id>/<source>`, or `firm/<source>` for an editor and up (403 otherwise), and is created on first write |
 | `POST /v0/me/forget {"layer", "claims": [{"subject", "predicate?", "object?", "source_ref?"}]}` | account: deletes every claim in that layer matching each item (a bare `subject` matches all of them) → `{deleted, entities}`. A `local:` entity of that layer left with no claims is deleted too |
 
-- An account mints only `local:<kind>:<local_ids><id>` ids, where `local_ids` is `u` + the first 10 hex of sha256(account id) + `-`. A private id can therefore never be the id a public source would mint, nor another account's.
+- An account mints only `local:<kind>:<local_ids><id>` ids, where `local_ids` is `u` + the first 10 hex of sha256(account id) + `-`. A private id can therefore never be the id a public source would mint, nor another account's: an account id whose 10 hex are taken is refused (migration 0024).
+- A member may keep 20 layers and 50,000 claims of their own; past that a write is a 409. Editors and up have no limit.
 - An account may also write claims about entities it can see. In the fold its claim wins for it alone (§2 precedence), e.g. its own `description` of a public company.
 - Claims in a personal layer have no worker and no run (`worker` is null on their facts).
 - "Owner" in this table means an account with that role, or the admin token.
@@ -351,7 +352,7 @@ An account has one role on the graph. It is read on every request, so a change o
 | `editor` | `suggest`, `publish`, `team` |
 | `steward` | all of the above, `review`, `vocabulary` |
 | `owner` | all of the above, `manage`, `remove` |
-| the admin token | `review`, `vocabulary`, `manage`, `remove` (it is not a person, so it writes no facts and reads no private layer) |
+| the admin token | `review`, `vocabulary`, `manage`, `remove` (it is not a person, so it writes no facts and reads no private layer. It can make an owner's account or a bot that does, so whoever holds it can reach everything) |
 
 - `suggest` / `publish`: propose, or make, a change to the public graph. `team`: read and write the Team space. `review`: §7, and creating and changing external workers. `vocabulary`: `POST /v0/admin/predicates`. `manage`: settings and accounts. `remove`: take an entity down for good.
 - `apps/api/src/auth.ts` `can()` is the only place that maps roles to abilities. A route checks with `requireCan`: 401 when nobody is signed in, 403 when the role does not allow it.
@@ -385,7 +386,8 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 | `POST /v0/auth/token {"code", "verifier"}` | → `{id, name, token}`, or `{connected}`. 403 `not_invited`, `wrong_email` or `access_ended`; 404 `invalid_invite`; 400 `invalid_code` |
 | `POST /v0/auth/invite {"code"}` | what a link offers → `{role, invited_by, for_email, account, expires_at}` |
 | `POST /v0/auth/join {"code", "name?"}` | uses a link without a provider → `{id, name, token}`: a sign-in link always, an invite only on a graph with no provider |
-| `POST /v0/auth/sign-out[?everywhere=true]` | account: ends this session, or every session and token of the account |
+| `POST /v0/auth/sign-out[?others=true\|?everywhere=true]` | account: ends this session; or every other session, the account's token and its unused links; or all of them. With `others`, a caller using the account's token gets a new session as `token` |
+| `POST /v0/me/sign-in-link` | account without a provider: a one-day, one-use link to sign in on another device → `{link, expires_at}` |
 | `POST /v0/setup {"token", "name"}` | makes the first owner → 201 `{id, name, token}`. 409 once there is one |
 | `GET /v0/admin/invites`, `POST /v0/admin/invites {"role?", "email?", "days?", "uses?"}` | owner: open invites; a new one (a member, 7 days, one use by default), whose `link` is shown once |
 | `POST /v0/admin/invites/:id/cancel` | owner |
@@ -399,7 +401,9 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 
 **Sessions.** One made through a provider ends `REBOX_SESSION_DAYS` after signing in, so someone removed at the provider loses access here too. One made with a link has no provider to go back to, so each use renews it. The account's status and role are read on every request.
 
-**Another person's account.** An owner can make a sign-in link or a new token only for an account with no provider. An account that signs in with a provider can be entered by that person alone, or recovered by the operator with the admin token.
+**Another person's account.** An owner can make a sign-in link or a new token only for an account with no provider. An account that signs in with a provider can be entered by that person alone, or recovered by the operator with the admin token. Either way the person can tell: using a link someone else made, or someone else making a token, ends every session, token and unused link the account had, and adds an entry to `entries` in `GET /v0/me` (`[{by: {id, name}, how: "link"|"token", at}]`, newest first), which the account page shows and no route deletes.
+
+**The account's token** is an API key: signing out ends the session it is sent with, not the token. `others` and `everywhere` end it.
 
 **The flow.** The secret that turns a code into a token never leaves the page that started, so a code on its own is worth nothing. A cookie ties the trip through the provider to one browser. When `return_to` is not at one of `REBOX_ORIGINS`, `/auth/go` first shows a page that names the other site, and goes on only when the person agrees there. A sign-in lasts ten minutes and a code two, each for one use. Codes travel after `#`, so no server log or `Referer` holds them.
 
@@ -420,7 +424,7 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 
 - What people write goes to the layer `public/people`, by the worker of §17, so it wins over every bot until another person changes it. `source` becomes the claim's evidence. There is one claim per fact, not per person.
 - A new thing gets the id the worker would mint for the same identity (§3), or a random one when it has none. If something of that kind already has the same website, domain or handle, the request is refused with the entity to use. A suggestion that hits this when it is accepted adds its facts to the existing entity, which keeps its name.
-- **Suggestions** need a source or a note. They are checked in full when filed (the write is run and rolled back), are visible only to their author and to stewards, and are not claims until accepted. Accepting publishes them under the author's name with `approved_by`. An account can have 100 open.
+- **Suggestions** need a source or a note. They are checked in full when filed (the write is run and rolled back), are visible only to their author and to stewards, and are not claims until accepted. Accepting publishes them under the author's name with `approved_by`. An account can have 100 open, and 100 open duplicate reports.
 - `current` on each change of a suggestion is what the public graph says at that moment.
 - **History** events have a `type`: `edit` (`id`, `by`, `approved_by`, `note`, `layer`, `undoes`, `undone`, `changes: [{subject, predicate, object, before, after}]`), `merge` / `split` (`from`, `into`, `by`), and `bot` (`worker`, `source`, `layer`, `facts` first written that day). Row-level security applies: Team edits show only to the Team.
 - **Undo** puts back every fact the action changed, as a new action. It is refused while a newer change to any of them stands. On the public graph a steward may undo anything, and a person who may publish their own; in the Team space anyone in the Team. Undoing the change that created a page removes the page if nothing else mentions it.
@@ -437,7 +441,7 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 | `POST /v0/removals/:id/lift` | owner: allows it to be added again. It does not bring anything back |
 
 - A takedown deletes the entity, everything merged into it and every claim about it in **every** layer, the Team's and people's own included. It also clears what other tables say about it: edits, suggestions, review items, the merge and resolution logs, the frontier, and generated articles about it and its neighbours, and everything the CRM keeps about it (§21). The change feed carries the deletes, so copies can follow.
-- It stays down. `removed_key` holds the entity's ids and a sha256 of each identity it had (handle, domain, email…), except a website, which people share with their employer, and any value another entity also has. A write to `public/*` or `firm/*` that names one is left out: a bot gets `removed: n` next to `written`, a person a 409 `removed`. A new entity that arrives with a removed identity is blocked whatever its id.
+- It stays down. `removed_key` holds the entity's ids and a sha256 of each identity it had (handle, domain, email…), except a website, which people share with their employer, and any value another entity also has. A write to `public/*` or `firm/*` that names one is left out: a bot gets `removed: n` next to `written`, a person who publishes a 409 `removed`. A member's suggestion is filed as usual, so nobody can use it to find out who asked to be removed; the steward who accepts it gets the 409. A new entity that arrives with a removed identity is blocked whatever its id.
 - The reason an owner gives is kept with the opaque id. Do not write the person's name in it.
 - What it does not reach: files in the raw store (`RAW_STORE`), backups, copies on other servers, and the text of other entries' facts, such as a milestone that names the person. Someone known only by name, with no handle or site, can be collected again under a new id.
 

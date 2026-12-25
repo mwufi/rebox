@@ -106,7 +106,9 @@ describe('taking an entry down', () => {
       note: 'n',
     };
     expect((await t.post('/v0/edits', add, auth.editor)).body.error).toBe('removed');
-    expect((await t.post('/v0/edits', add, auth.member)).body.error).toBe('removed');
+    // A member is not told: the answer would say who asked to be removed. The steward who accepts it is.
+    const { suggestion } = (await t.post('/v0/edits', add, auth.member)).body;
+    expect((await t.post(`/v0/suggestions/${suggestion.id}/accept`, {}, auth.steward)).body.error).toBe('removed');
     await t.post(`/v0/removals/${removal_id}/lift`, {}, auth.owner);
     expect((await t.post('/v0/edits', add, auth.editor)).body.published).toBe(true);
   });

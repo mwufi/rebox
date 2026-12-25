@@ -82,6 +82,7 @@ const ROUTES: Walk[] = [
   { route: 'PATCH /v0/admin/workers/:id', allowed: stewards, path: '/v0/admin/workers/none' },
   { route: 'GET /v0/me', allowed: signedIn },
   { route: 'PATCH /v0/me', allowed: signedIn },
+  { route: 'POST /v0/me/sign-in-link', allowed: signedIn },
   { route: 'POST /v0/auth/start', allowed: everyone },
   { route: 'POST /v0/auth/token', allowed: everyone },
   { route: 'POST /v0/auth/invite', allowed: everyone },

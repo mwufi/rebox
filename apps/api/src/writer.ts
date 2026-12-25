@@ -8,7 +8,7 @@ import type { Db, Tx, View } from './db.js';
 import { isIsoDate, isoToMs } from './dates.js';
 import { forbidden, mintPrefix } from './auth.js';
 import { claimStates, PEOPLE_WORKER, recordEdits, type ClaimKey, type EditMeta } from './edits.js';
-import { ApiError, validation, type ErrorDetail } from './errors.js';
+import { ApiError, conflict, validation, type ErrorDetail } from './errors.js';
 import { checkNormalized, isNormalizerName } from './normalize.js';
 import { removedClaims } from './removal.js';
 import { isEdge, type Predicate, type Vocab, type VocabCache } from './vocab.js';
@@ -88,6 +88,8 @@ export interface PeopleActor {
   kind: 'people';
   userId: string;
   meta: EditMeta;
+  /** A suggestion being tried out: the steward who accepts it is told of a removal, not its author. */
+  rehearsal?: boolean;
   /** Runs in the same transaction, after the write; throwing undoes the write. */
   then?: (tx: Tx, action: string | null) => Promise<void>;
 }
@@ -499,9 +501,24 @@ function compactEvidence(e: Evidence): Evidence {
   return out;
 }
 
+/** What a member may keep in their own layers. On an open graph anyone can be one, so it has an end. */
+export const MEMBER_LIMITS = { layers: 20, claims: 50_000 };
+
+async function checkRoom(tx: Tx, userId: string): Promise<void> {
+  const layers = (await tx<{ id: string }[]>`select id from layer where scope = 'user' and owner = ${userId}`).map((l) => l.id);
+  if (layers.length > MEMBER_LIMITS.layers) throw conflict(`a member may have ${MEMBER_LIMITS.layers} layers of their own`);
+  const [row] = await tx<{ full: boolean }[]>`
+    select count(*) > ${MEMBER_LIMITS.claims} as full from (select 1 from claim where layer_id = any(${layers}::text[]) limit ${MEMBER_LIMITS.claims + 1}) c`;
+  if (row!.full) throw conflict(`a member may keep ${MEMBER_LIMITS.claims.toLocaleString('en-US')} facts of their own; forget some first`);
+}
+
 /** Upserts an account's claims; in a shared layer they belong to the people worker and are recorded as edits. */
 async function upsertPersonClaims(tx: Tx, layer: ParsedLayer, actor: AccountActor | PeopleActor, rows: ClaimRow[]): Promise<number> {
-  if (layer.scope === 'user') return upsertClaims(tx, layer.id, null, null, rows);
+  if (layer.scope === 'user') {
+    const written = await upsertClaims(tx, layer.id, null, null, rows);
+    if (actor.kind === 'user' && !actor.team && written) await checkRoom(tx, actor.userId);
+    return written;
+  }
   const keys = rows.map((r) => r.row as unknown as ClaimKey);
   const before = await claimStates(tx, layer.id, keys);
   const written = await upsertClaims(tx, layer.id, PEOPLE_WORKER, null, rows);
@@ -544,7 +561,7 @@ export function createWriter(db: Db, vocabCache: VocabCache): Writer {
       try {
         const result = await db.withView(view, async (tx) => {
           await checkProvenance(tx, actor, parsed);
-          if (layer.scope !== 'user') {
+          if (layer.scope !== 'user' && !(actor.kind === 'people' && actor.rehearsal)) {
             kept = await withoutRemoved(tx, actor, claims, [...mints.keys()], vocab);
             if (kept.length < claims.length) {
               ({ mints } = collectMints(kept));

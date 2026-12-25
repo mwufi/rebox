@@ -367,6 +367,12 @@ export interface Account {
   sign_ins: { provider: string; email: string | null }[];
 }
 
+export interface Me extends Account {
+  sessions: number;
+  /** Each time someone else could get in: their sign-in link was used, or they made a token. Newest first. */
+  entries: { by: { id: string; name: string | null }; how: 'link' | 'token'; at: string }[];
+}
+
 export interface GraphSettings {
   name: string;
   description: string | null;
@@ -567,9 +573,11 @@ export function createClient(opts: ClientOptions = {}) {
     invite: (code: string, o: Sig = {}) => call<InviteOffer>('POST', '/v0/auth/invite', { body: { code }, ...o }),
     join: (body: { code: string; name?: string }) => call<SignedIn>('POST', '/v0/auth/join', { body }),
     setup: (body: { token: string; name: string }) => call<SignedIn>('POST', '/v0/setup', { body }),
-    signOut: (everywhere = false) => call<{ ok: true }>('POST', `/v0/auth/sign-out${everywhere ? '?everywhere=true' : ''}`),
-    me: (o: Sig = {}) => call<Account & { sessions: number }>('GET', '/v0/me', o),
-    renameMe: (name: string) => call<Account & { sessions: number }>('PATCH', '/v0/me', { body: { name } }),
+    signOut: () => call<{ ok: true }>('POST', '/v0/auth/sign-out'),
+    signOutOthers: () => call<{ ok: true; token?: string }>('POST', '/v0/auth/sign-out?others=true'),
+    ownSignInLink: () => call<{ link: string; expires_at: string }>('POST', '/v0/me/sign-in-link', { body: {} }),
+    me: (o: Sig = {}) => call<Me>('GET', '/v0/me', o),
+    renameMe: (name: string) => call<Me>('PATCH', '/v0/me', { body: { name } }),
     settings: (o: Sig = {}) => call<GraphSettings>('GET', '/v0/settings', o),
     saveSettings: (body: Partial<Omit<GraphSettings, 'access_locked'>>) => call<GraphSettings>('PATCH', '/v0/settings', { body }),
     accounts: (o: Sig = {}) => call<Account[]>('GET', '/v0/admin/users', o),
