@@ -24,7 +24,7 @@ const includes = (list: string, target: string, note?: string) => ({
 });
 
 describe('accounts (admin)', () => {
-  it('needs the admin token', async () => {
+  it('needs an owner or the admin token', async () => {
     expect((await t.post('/v0/admin/users', { id: 'nobody' })).status).toBe(401);
     expect((await t.post('/v0/admin/users', { id: 'nobody' }, { authorization: `Bearer ${INGEST}` })).status).toBe(403);
     expect((await t.get('/v0/admin/users')).status).toBe(401);
@@ -64,7 +64,17 @@ describe('signing in', () => {
   it('the server card says who you are and which layers are yours', async () => {
     const a = await account(`card_${tag}`, 'Card');
     const before = (await t.get('/v0/server', a.auth)).body.you;
-    expect(before).toEqual({ role: 'user', can_read: true, id: a.id, name: 'Card', layers: [], local_ids: a.prefix });
+    expect(before).toEqual({
+      role: 'user',
+      can_read: true,
+      can: { suggest: true, publish: false, team: false, review: false, vocabulary: false, manage: false, remove: false },
+      id: a.id,
+      name: 'Card',
+      avatar: null,
+      graph_role: 'member',
+      layers: [],
+      local_ids: a.prefix,
+    });
     await t.post('/v0/me/claims', { layer: `user/${a.id}/lists`, claims: [newList(listId(a, 'one'), 'One')] }, a.auth);
     expect((await t.get('/v0/server', a.auth)).body.you.layers).toEqual([`user/${a.id}/lists`]);
   });
