@@ -1,6 +1,6 @@
 # Rebox runbook
 
-v0 runs as **local containers** (Docker Compose). The AWS deployment (Terraform + ECS) is written and statically validated, but it is the **later** target: it has not been applied to a real account yet.
+To run a server for real use, follow [SELF_HOSTING.md](SELF_HOSTING.md). It has its own passwords, backups, HTTPS and upgrades. This page is about the **development stack** (`docker-compose.yml`, with well-known passwords) and about AWS. The AWS deployment (Terraform + ECS) is written and statically validated, but it has not been applied to a real account yet.
 
 | Piece | Local (now) | AWS (later) |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ Images: `infra/docker/api.Dockerfile` (API + built explorer + `db/` + `psql`, so
 
 ---
 
-## Part 1 — Local container stack
+## Part 1 — Development stack
 
 ### Prerequisites
 Docker Engine 24+ with Compose v2 (`docker compose version`). Nothing else is needed: Node, pnpm, Python and uv are only needed for working on the code outside containers (see README).
