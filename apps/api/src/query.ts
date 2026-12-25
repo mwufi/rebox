@@ -11,7 +11,7 @@ import type { Frag, Tx } from './db.js';
 import { decodeCursor, encodeCursor, isIdCursor } from './cursor.js';
 import { isIsoDate, isoToMs } from './dates.js';
 import { canonicalIds, entityRefs, mergedFrom, type EntityRef } from './entities.js';
-import { validation, type ErrorDetail } from './errors.js';
+import { badRequest, validation, type ErrorDetail } from './errors.js';
 import {
   crmCells,
   crmColumnSchema,
@@ -35,6 +35,7 @@ import {
   sortAfter,
   sortCte,
   sortOrder,
+  sortOverCte,
   sortSchema,
   sortsByNumber,
   type Cell,
@@ -42,6 +43,8 @@ import {
   type Sort,
   type SortKey,
 } from './query-columns.js';
+import { UNATTRIBUTED_TRUST } from './fold.js';
+import { canWalk, foldedOver, isNumeric, NAME, restPage, SORT_MAX, WALK_MIN, WALK_MIN_NAMED, walkPage, type Walk } from './query-set.js';
 import { likeEscape, privateVisibleLayers } from './sqlfrag.js';
 import { isEdge, type Predicate, type Vocab } from './vocab.js';
 
@@ -130,8 +133,6 @@ export interface QueryResult {
 function zodMessage(err: z.ZodError): string {
   return err.issues.map((i) => (i.path.length ? `${i.path.join('.')}: ${i.message}` : i.message)).join('; ');
 }
-
-const isNumeric = (p: Predicate) => p.meta.value_type === 'int' || p.meta.value_type === 'number';
 
 /** Validates the request against the vocabulary and returns a plan, or throws 400. */
 export function planQuery(body: unknown, vocab: Vocab): QueryPlan {
@@ -247,7 +248,8 @@ function filterSource(tx: Tx, cf: ClaimFilter, anchorExpr: Frag) {
   const predicate = cf.type === 'name' ? 'name' : cf.p.id;
 
   let sameKey = tx``;
-  if (cf.type === 'edge') sameKey = tx`and ${canonOf(tx, tx`c2.other`)} = ${canonOf(tx, tx`c.other`)}`;
+  // The targets are one entity and what was merged into it, so they share a key.
+  if (cf.type === 'edge') sameKey = cf.targets ? tx`and c2.other = any(${cf.targets}::text[])` : tx`and ${canonOf(tx, tx`c2.other`)} = ${canonOf(tx, tx`c.other`)}`;
   else if (cf.type === 'attr' && cf.p.cardinality === 'many') sameKey = tx`and c2.value = c.value`;
 
   return tx`
@@ -257,9 +259,11 @@ function filterSource(tx: Tx, cf: ClaimFilter, anchorExpr: Frag) {
       and not exists (
         select 1 from ${anchoredClaims(tx, dir)} c2 join layer l2 on l2.id = c2.layer_id
         where c2.anchor = c.anchor and c2.predicate = c.predicate ${sameKey}
-          and (l2.scope, c2.updated_at, c2.direct, c2.id) > (l.scope, c.updated_at, c.direct, c.id)
+          and (l2.scope, ${trustOf(tx, tx`c2.worker_id`)}, c2.updated_at, c2.direct, c2.id) > (l.scope, ${trustOf(tx, tx`c.worker_id`)}, c.updated_at, c.direct, c.id)
       )`;
 }
+
+const trustOf = (tx: Tx, worker: Frag) => tx`coalesce((select wk.trust from worker wk where wk.id = ${worker}), ${UNATTRIBUTED_TRUST}::real)`;
 
 /**
  * Visible claims with `anchor` = the entity the claim is about in direction `dir` (subject for
@@ -268,7 +272,7 @@ function filterSource(tx: Tx, cf: ClaimFilter, anchorExpr: Frag) {
  * ties, matching fold.ts).
  */
 export function anchoredClaims(tx: Tx, dir: 'out' | 'in') {
-  const cols = tx`c.id, c.layer_id, c.predicate, c.value, c.value_text, c.valid_from, c.valid_to, c.retract, c.updated_at`;
+  const cols = tx`c.id, c.layer_id, c.predicate, c.value, c.value_text, c.valid_from, c.valid_to, c.retract, c.updated_at, c.worker_id`;
   return dir === 'out'
     ? tx`(select ${cols}, c.subject as anchor, c.object_id as other, 1 as direct from claim c
           union all
@@ -345,7 +349,7 @@ function attrCondition(tx: Tx, p: Predicate, a: AttrFilter) {
 }
 
 /**
- * Canonical ids of entities that have at least one visible claim the filter could match: a
+ * Ids of entities (merges not followed) that have at least one visible claim the filter could match: a
  * superset of the filter's results, read straight from an index (claim_value_text_idx for
  * attributes, claim_in_idx / claim_out_idx for edges). The per-row fold check in
  * filterSource decides whether the matching claim is effective and its other side visible.
@@ -353,7 +357,7 @@ function attrCondition(tx: Tx, p: Predicate, a: AttrFilter) {
 function claimCandidates(tx: Tx, cf: Exclude<ClaimFilter, { type: 'name' }>) {
   if (cf.type === 'attr') {
     return tx`(
-      select coalesce(cn.root, c.subject) from claim c left join entity_merge cn on cn.member = c.subject
+      select c.subject from claim c
       where c.predicate = ${cf.p.id} and c.object_id is null and ${attrCondition(tx, cf.p, cf.f)})`;
   }
   const { during, dir } = cf.f;
@@ -368,22 +372,21 @@ function claimCandidates(tx: Tx, cf: Exclude<ClaimFilter, { type: 'name' }>) {
   }
   if (during?.from) parts.push(tx`and (c.valid_to is null or c.valid_to >= ${during.from}::timestamptz)`);
   return tx`(
-    select coalesce(cn.root, ${anchor}) from claim c left join entity_merge cn on cn.member = ${anchor}
+    select ${anchor!} from claim c
     where ${samePredicate} and c.object_id is not null ${parts.reduce((acc, p) => tx`${acc} ${p}`, tx``)})`;
 }
 
 /**
  * Entities whose name (in any visible layer) contains `text`: public names from search_name
- * (trigram index, no RLS), private names from claim (RLS-filtered). Ids are canonical. This only
+ * (trigram index, no RLS), private names from claim (RLS-filtered). Merges are not followed. This only
  * narrows candidates; the fold check in filterSource decides whether the *effective* name matches.
  */
 function nameCandidates(tx: Tx, text: string) {
   const pattern = likePattern(text);
   return tx`(
-    select coalesce(cn.root, s.entity_id) from search_name s left join entity_merge cn on cn.member = s.entity_id
-    where s.name ilike ${pattern} and s.layer_id = any(rebox_visible())
-    union
-    select coalesce(cn.root, c.subject) from claim c left join entity_merge cn on cn.member = c.subject
+    select s.entity_id from search_name s where s.name ilike ${pattern} and s.layer_id = any(rebox_visible())
+    union all
+    select c.subject from claim c
     where c.layer_id = any(${privateVisibleLayers(tx)}) and c.predicate = 'name' and c.value_text ilike ${pattern})`;
 }
 
@@ -410,92 +413,177 @@ interface Row {
   /** The value the row was sorted by, as text. */
   v: string | null;
   reasons: (Matched | null)[];
+  /** How many match, where the page's own query knows. */
+  n?: number;
 }
 
-export async function runQuery(tx: Tx, plan: QueryPlan): Promise<QueryResult> {
-  // Plan shape (S10, measured on the live graph): every filter contributes an index-driven
-  // candidate set (a MATERIALIZED CTE, planned on its own). Their intersection, in id order,
-  // drives a nested loop over `entity`; each row then runs the per-filter fold checks as
-  // correlated subplans (`offset 0` keeps Postgres from flattening them into hash joins over
-  // every claim of the predicate), so the work stops once `limit + 1` rows have matched.
+const list = (tx: Tx, parts: Frag[], sep: Frag) => (parts.length ? parts.reduce((acc, part) => tx`${acc}${sep}${part}`) : tx``);
+
+/** The rows of a page, one past its end, in order, and with `count` how many match. */
+async function readPage(tx: Tx, plan: QueryPlan, filters: CompiledFilter[], crm: CrmNames, walkMin?: number): Promise<{ rows: Row[]; count: number | null }> {
+  // Every filter gives an index-driven candidate set: a superset of the entities it matches, since the
+  // matching claim may have lost the fold. Private CRM filters are exact, and some of them only exclude.
+  const candidates: { cf: CompiledFilter; name: string; cte: Frag }[] = [];
+  const claims: ClaimFilter[] = [];
+  let exclude = tx``;
+  filters.forEach((cf, index) => {
+    const name = `cand_${index}`;
+    if (cf.type === 'crm') {
+      const { ids, not } = crmSet(tx, cf.f, crm, canonOf);
+      if (not) exclude = tx`${exclude} and e.id not in ${ids}`;
+      else candidates.push({ cf, name, cte: ids });
+      return;
+    }
+    claims.push(cf);
+    candidates.push({ cf, name, cte: cf.type === 'name' ? nameCandidates(tx, cf.text) : claimCandidates(tx, cf) });
+  });
+  const define = (c: { name: string; cte: Frag }) => tx`${tx(c.name)}(id) as materialized ${c.cte}`;
+  // The entities every set leads to. The merge map is read once for all sets, not once for each.
+  const [first, ...others] = candidates.map((c, i) => tx`select id, ${1 << i}::int as bit from ${c.cte} c(id)`);
+  const intersection = !first
+    ? null
+    : others.length
+      ? tx`(
+          select coalesce(cn.root, u.id) as id from (${list(tx, [first, ...others], tx` union all `)}) u
+          left join entity_merge cn on cn.member = u.id
+          group by 1 having bit_or(u.bit) = ${(1 << candidates.length) - 1}::int)`
+      : tx`(select distinct coalesce(cn.root, u.id) as id from (${first}) u left join entity_merge cn on cn.member = u.id)`;
+  const reasons = filters.length ? tx`jsonb_build_array(${list(tx, filters.map((cf) => reasonColumn(tx, cf)), tx`, `)})` : tx`'[]'::jsonb`;
+  const page = (withs: Frag[], inner: Frag, more = tx``) => tx<Row[]>`
+    ${withs.length ? tx`with ${list(tx, withs, tx`, `)}` : tx``}
+    select e.id, e.kind, e.v, ${reasons} as reasons ${more} from (${inner}) e order by e.ord, e.id`;
+  // A row checks its filters one by one, as correlated subplans (`offset 0` keeps Postgres from
+  // flattening them into hash joins over every claim of the predicate), so the work stops with the page.
+  const check = (cf: ClaimFilter) => tx`and exists (select 1 ${filterSource(tx, cf, tx`e.id`)} offset 0)`;
+
+  const all = tx`(
+    select e.id from ${intersection ? tx`${intersection} k join entity e on e.id = k.id` : tx`entity e`}
+    where e.kind = ${plan.find} and e.merged_into is null ${exclude})`;
+
+  // Sorted by name, a name filter is a condition on the names read, and costs next to nothing.
+  const sort = plan.sort;
+  const onName = (cf: CompiledFilter) => cf.type === 'name' && sort !== null && !('crm' in sort) && sort.p.id === 'name';
+  const ofKind = sort || plan.count ? await kindSize(tx, plan.find) : 0;
+  const walkFrom = walkMin ?? (filters.some(onName) ? WALK_MIN_NAMED : Math.max(WALK_MIN, Math.sqrt(12 * plan.limit * ofKind)));
+  // The filtered entities themselves, read once for the count and the page, unless there are too many.
+  const most = Math.max(walkFrom, MAX_COUNT * 1.2);
+  let ids: string[] | null = null;
+  if (candidates.length && (sort || plan.count)) {
+    const over = Math.ceil(most) + 1;
+    // Seeing that one set is too large takes no more than reading that much of it.
+    const [raw] = candidates.length > 1 ? [] : await tx<{ n: number }[]>`select count(*)::int as n from (select 1 from ${candidates[0]!.cte} c limit ${over}) c`;
+    const rows = raw && raw.n >= over ? null : await tx<{ id: string }[]>`select id from ${all} a limit ${over}`;
+    if (rows && rows.length < over) ids = rows.map((r) => r.id);
+  }
+  const size = ids ? ids.length : candidates.length ? most + 1 : ofKind;
+
+  /**
+   * CTEs that end in `matched(id)`: every match. Each filter is folded over what the one before left, and
+   * nothing is joined, because Postgres guesses the size of such a set wrong and would loop over it.
+   */
+  const matched = () => {
+    const steps = claims.map((cf, i) => {
+      const folded =
+        cf.type === 'edge'
+          ? foldedOver(tx, `step_${i}`, cf.p, cf.f.dir, { targets: cf.targets })
+          : foldedOver(tx, `step_${i}`, cf.type === 'name' ? NAME : cf.p, 'out');
+      return define({ name: `step_${i + 1}`, cte: tx`(select distinct c.id from ${folded} c where ${matchCondition(tx, cf)})` });
+    });
+    const start = ids ? tx`(select unnest(${ids}::text[]))` : all;
+    return [define({ name: 'step_0', cte: start }), ...steps, define({ name: 'matched', cte: tx`(select id from ${tx(`step_${claims.length}`)})` })];
+  };
+
+  // The count stops at MAX_COUNT, so a larger set does not need an exact one.
+  const counted = async (): Promise<number | null> => {
+    if (!plan.count) return null;
+    if (!filters.length || (candidates.length && !ids)) return Math.min(size, MAX_COUNT);
+    if (ids && !claims.length) return Math.min(size, MAX_COUNT);
+    const [row] = await tx<{ n: number }[]>`with ${list(tx, matched(), tx`, `)} select count(*)::int as n from matched`;
+    return Math.min(row!.n, MAX_COUNT);
+  };
+
+  if (!sort) {
+    const after = plan.after ? tx`and e.id > ${plan.after}` : tx``;
+    const from = intersection ? tx`(select k.id from ${intersection} k order by k.id) k join entity e on e.id = k.id` : tx`entity e`;
+    const rows = await page([], tx`
+      select e.id, e.kind, null::text as v, 0 as ord from ${from}
+      where e.kind = ${plan.find} and e.merged_into is null ${after} ${exclude} ${list(tx, claims.map(check), tx` `)}
+      order by e.id limit ${plan.limit + 1}`);
+    return { rows, count: await counted() };
+  }
+
+  if (!('crm' in sort) && size > walkFrom && canWalk(sort.p)) {
+    // A claim filter is a lookup per entity passed over. A CRM filter is a set, read once.
+    const sets = candidates.filter((c) => c.cf.type === 'crm');
+    const walk: Walk = {
+      kind: plan.find,
+      p: sort.p,
+      order: sort.order,
+      after: plan.sortAfter,
+      limit: plan.limit + 1,
+      like: claims.flatMap((cf) => (cf.type === 'name' && onName(cf) ? [likePattern(cf.text)] : [])),
+      where: list(
+        tx,
+        [
+          exclude,
+          ...sets.map((c) => tx`and (e.id in (select id from ${tx(c.name)})) is true`),
+          ...claims.filter((cf) => !onName(cf)).map(check),
+        ],
+        tx` `,
+      ),
+    };
+    const ordered = (inner: Frag) => page(sets.map(define), tx`select x.*, row_number() over () as ord from (${inner}) x`);
+    const rows: Row[] = plan.sortAfter?.v === null ? [] : await ordered(walkPage(tx, walk));
+    if (rows.length <= plan.limit && !walk.like.length) rows.push(...(await ordered(restPage(tx, { ...walk, limit: walk.limit - rows.length }))));
+    return { rows, count: await counted() };
+  }
+
+  // Folding every value of a very large kind takes seconds to minutes, more than anyone waits for.
+  if (ofKind > SORT_MAX && !ids) {
+    throw badRequest(`more than ${Math.floor(candidates.length ? most : SORT_MAX).toLocaleString('en')} entries is too many to sort this way; add a filter, or sort by name or by a number`);
+  }
+
+  // Everything that matches, with the value it is sorted by. Without a filter on a large kind, reading the
+  // whole predicate once beats a lookup per entity.
+  const whole = size > walkFrom && !filters.length;
+  const sorted = 'crm' in sort ? crmSortCte(tx, sort, crm, canonOf) : { cte: whole ? sortCte(tx, sort) : sortOverCte(tx, sort, 'matched'), numeric: sortsByNumber(sort) };
+  const by = { order: sort.order, numeric: sorted.numeric };
+  const rows = await page(
+    [...matched(), sorted.cte],
+    tx`
+      select s.id, ${plan.find}::text as kind, s.v::text as v, (select count(*) from matched)::int as n, row_number() over (order by ${sortOrder(tx, by)}) as ord
+      from (
+        select id, max(v) as v from (select id, v, false as is_match from sorted union all select id, null, true from matched) u
+        group by id having bool_or(is_match)
+      ) s
+      where true ${sortAfter(tx, by, plan.sortAfter)}
+      order by ord limit ${plan.limit + 1}`,
+    tx`, e.n`,
+  );
+  // A cursor can be past the last row, and then no row carries the count.
+  return { rows, count: plan.count && rows[0] ? Math.min(rows[0].n!, MAX_COUNT) : await counted() };
+}
+
+async function kindSize(tx: Tx, find: string): Promise<number> {
+  const [row] = await tx<{ n: number }[]>`select coalesce(sum(entities), 0)::int as n from entity_count where kind = ${find}`;
+  return row!.n;
+}
+
+/** Evaluates a plan. Above `walkMin` entities a sort walks its index; tests set it. */
+export async function runQuery(tx: Tx, plan: QueryPlan, walkMin?: number): Promise<QueryResult> {
   const crm = await crmNames(tx, {
     filters: plan.filters.flatMap((cf, index) => (cf.type === 'crm' ? [{ index, f: cf.f }] : [])),
     columns: plan.crmColumns,
     sort: plan.sort && 'crm' in plan.sort ? plan.sort : null,
   });
-  const candidateCtes: Frag[] = [];
-  const drivers: Frag[] = [];
   const filters = await Promise.all(
     plan.filters.map(async (cf) => (cf.type === 'edge' && cf.f.to ? { ...cf, targets: await mergeGroup(tx, cf.f.to) } : cf)),
   );
-  const checks = filters.map((cf, i) => {
-    const drive = (cand: Frag) => {
-      candidateCtes.push(tx`${tx(`cand_${i}`)}(id) as materialized ${cand}`);
-      drivers.push(tx`select id from ${tx(`cand_${i}`)}`);
-    };
-    if (cf.type === 'crm') {
-      // One layer, so there is no fold to check: the set is the answer.
-      const { ids, not } = crmSet(tx, cf.f, crm, canonOf);
-      if (not) return tx`and e.id not in ${ids}`;
-      drive(ids);
-      return tx``;
-    }
-    drive(cf.type === 'name' ? nameCandidates(tx, cf.text) : claimCandidates(tx, cf));
-    return tx`and exists (select 1 ${filterSource(tx, cf, tx`e.id`)} offset 0)`;
-  });
-  const reasonCols = filters.map((cf) => reasonColumn(tx, cf));
-  const reasonsSql = reasonCols.length
-    ? tx`jsonb_build_array(${reasonCols.reduce((acc, col) => tx`${acc}, ${col}`)})`
-    : tx`'[]'::jsonb`;
-  const allChecks = checks.reduce((acc, c) => tx`${acc} ${c}`, tx``);
-
-  // `matches` is every match; `inner` is one page of them.
-  const driver = drivers.length ? drivers.reduce((acc, sel) => tx`${acc} intersect ${sel}`) : null;
-  const matches =
-    driver === null
-      ? tx`entity e where e.kind = ${plan.find} and e.merged_into is null ${allChecks}`
-      : tx`(${driver}) k
-          join entity e on e.id = k.id
-          where e.kind = ${plan.find} and e.merged_into is null ${allChecks}`;
-  let inner: Frag;
-  if (plan.sort) {
-    const sorted = 'crm' in plan.sort ? crmSortCte(tx, plan.sort, crm, canonOf) : { cte: sortCte(tx, plan.sort), numeric: sortsByNumber(plan.sort) };
-    const by = { order: plan.sort.order, numeric: sorted.numeric };
-    candidateCtes.push(sorted.cte);
-    inner = tx`
-      select e.id, e.kind, s.v::text as v, row_number() over (order by ${sortOrder(tx, by)}) as ord
-      from (select e.id, e.kind from ${matches}) e left join sorted s on s.id = e.id
-      where true ${sortAfter(tx, by, plan.sortAfter)}
-      order by ord limit ${plan.limit + 1}`;
-  } else if (driver === null) {
-    const after = plan.after ? tx`and e.id > ${plan.after}` : tx``;
-    inner = tx`
-      select e.id, e.kind, null as v, 0 as ord from entity e
-      where e.kind = ${plan.find} and e.merged_into is null ${after} ${allChecks}
-      order by e.id
-      limit ${plan.limit + 1}`;
-  } else {
-    const after = plan.after ? tx`where k.id > ${plan.after}` : tx``;
-    inner = tx`
-      select e.id, e.kind, null as v, 0 as ord
-      from (select k.id from (${driver}) k ${after} order by k.id) k
-      join entity e on e.id = k.id
-      where e.kind = ${plan.find} and e.merged_into is null ${allChecks}
-      order by k.id
-      limit ${plan.limit + 1}`;
-  }
-
-  const ctes = candidateCtes.length ? tx`with ${candidateCtes.reduce((acc, cte) => tx`${acc}, ${cte}`)}` : tx``;
-  const rows = await tx<Row[]>`
-    ${ctes}
-    select e.id, e.kind, e.v, ${reasonsSql} as reasons
-    from (${inner}) e
-    order by e.ord, e.id`;
-  const [counted] = plan.count
-    ? await tx<{ n: number }[]>`
-        ${ctes}
-        select count(*)::int as n from (select e.id from ${matches} limit ${MAX_COUNT}) m`
-    : [];
+  // The right plan depends on the values: an account with five followers or one with 100,000. Left to
+  // itself, Postgres settles on one plan for all of them after a few requests on the same connection.
+  await tx`select set_config('plan_cache_mode', 'force_custom_plan', true)`;
+  const { rows, count } = await readPage(tx, plan, filters, crm, walkMin);
+  await tx`select set_config('plan_cache_mode', 'auto', true)`;
 
   const page = rows.slice(0, plan.limit);
   const last = page[page.length - 1];
@@ -513,7 +601,7 @@ export async function runQuery(tx: Tx, plan: QueryPlan): Promise<QueryResult> {
       ...(cells || crmCellsOf ? { cells: { ...cells?.get(r.id), ...crmCellsOf?.get(r.id) } } : {}),
     })),
     next: rows.length > plan.limit && last ? encodeCursor(plan.sort ? { v: last.v, id: last.id } : { id: last.id }) : null,
-    ...(counted ? { count: counted.n } : {}),
+    ...(count === null ? {} : { count }),
   };
 }
 

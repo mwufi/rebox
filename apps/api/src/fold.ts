@@ -82,10 +82,10 @@ export interface EdgeKey {
  * newest write, then a claim made on the root itself over one inherited through a merge, then
  * highest id. Every fold path sorts by this, over the columns from `rankCols`.
  */
-const winnerOrder = (tx: Tx) => tx`scope desc, trust desc, updated_at desc, direct desc, id desc`;
+export const winnerOrder = (tx: Tx) => tx`scope desc, trust desc, updated_at desc, direct desc, id desc`;
 
 /** The columns `winnerOrder` sorts by, from `claim c`, `layer l`, `worker wk` and a `direct` flag. */
-const rankCols = (tx: Tx, direct: Frag) =>
+export const rankCols = (tx: Tx, direct: Frag) =>
   tx`l.scope, coalesce(wk.trust, ${UNATTRIBUTED_TRUST}::real) as trust, c.updated_at, (${direct}) as direct, c.id`;
 
 /**
