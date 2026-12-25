@@ -33,6 +33,7 @@ from rebox_worker.dedupe import (
     Dedupe,
     MergeError,
     Profile,
+    _Alike,
     fold_name,
     registrable_label,
     run_dedupe,
@@ -41,6 +42,7 @@ from rebox_worker.dedupe import (
     target_key,
 )
 from rebox_worker.models import ClaimWrite, IdRef, MintRef, MintSpec
+from rebox_worker.people import near_names
 
 REPO = Path(__file__).resolve().parents[3]
 API_DIR = REPO / "apps" / "api"
@@ -469,6 +471,41 @@ def test_limit_caps_the_groups_acted_on(db, client, merger, g, owner):
     assert rep.stats["auto_merged"] == 1 and len(merged(owner)) == 3
 
 
+def test_one_bad_key_does_not_chain_strangers_together(db, client, merger, g, owner):
+    """Ada's record carries Bo's GitHub login by mistake, and Bo's carries nothing of Ada's."""
+    ada = g.entity(
+        "person", "ada", "Ada King", layer="public/hn", hn_user="ada", linkedin="https://linkedin.com/in/ada"
+    )
+    mix = g.entity("person", "mix", "Ada King", linkedin="https://linkedin.com/in/ada", github="bo")
+    bo = g.entity("person", "bo", "Bo Diaz", layer="public/exa", github="bo")
+    owner.execute("update entity set created_at = '2025-01-01' where id = %s", (ada,))
+    owner.execute("delete from claim where subject = %s and predicate = 'name'", (mix,))
+    g.entity("person", "ada", "Ada King", layer="public/exa", linkedin="https://linkedin.com/in/ada")
+    rep = dedupe(db, client, merger)
+    assert merged(owner) == {mix: ada} and rep.stats["chain_review"] == 1
+    (rv,) = reviews(owner)
+    assert rv["entity_ids"] == sorted([ada, bo]) and "linked only through others" in rv["reason"]
+    # Ada's entry now carries Bo's login itself; that does not answer the open question ...
+    again = dedupe(db, client, merger)
+    assert merged(owner) == {mix: ada} and again.stats["groups"] == 0
+    # ... and neither does a dismissal undo itself.
+    owner.execute("update review_item set status = 'dismissed'")
+    dedupe(db, client, merger)
+    assert merged(owner) == {mix: ada}
+
+
+def test_values_that_identify_nobody_do_not_merge(db, client, merger, g, owner):
+    for i in range(6):  # a template's login on six startups, two of them the same
+        g.entity("company", f"t{i}", f"Startup {max(i, 1)}", layer="public/exa", github="template")
+    g.entity("company", "a", "Acme", layer="public/exa", domain="github.com")
+    g.entity("company", "b", "Zeta", layer="public/exa", domain="github.com")
+    g.entity("person", "p1", "Old Owner", layer="public/exa", x_handle="jack", x_id="1")
+    g.entity("person", "p2", "New Owner", layer="public/exa", x_handle="jack", x_id="2")
+    rep = dedupe(db, client, merger)
+    assert set(merged(owner)) | set(merged(owner).values()) == {"rbx:company:t0", "rbx:company:t1"}
+    assert rep.stats["skipped_shared_value"] == 2 and reviews(owner) == []
+
+
 # ── phase 2: name-only companies ──
 
 
@@ -681,6 +718,66 @@ def test_name_and_shared_neighbor_is_reviewed_never_merged(db, client, merger, g
     assert "conflicting wikidata" in oa["reason"]
     assert rep.stats["name_neighbor_groups"] == 2 and rep.stats["review_opened"] == 2
     assert dedupe(db, client, merger).stats["review_opened"] == 0  # not reopened
+
+
+def test_similar_names_with_something_small_in_common(db, client, merger, g, owner):
+    small, big = (
+        g.entity("company", "small", "Small", domain="small.dev"),
+        g.entity("company", "big", "Big", domain="big.com"),
+    )
+    jon = g.entity("person", "jon", "Jon Smith", layer="public/hn", hn_user="jon")
+    jonathan = g.entity("person", "jonathan", "Jonathan B. Smith", x_handle="jbs")
+    jane = g.entity("person", "jane", "Jane Smith", x_handle="jane")
+    for p in (jon, jonathan, jane):
+        g.edge(p, "worked_at", small)
+    # The same website, as a personal site usually is.
+    ann1 = g.entity(
+        "person", "ann1", "Ann Lee", layer="public/hn", hn_user="ann", website="https://annlee.dev"
+    )
+    ann2 = g.entity("person", "ann2", "Ann Lee", layer="public/exa", website="https://annlee.dev")
+    # Similar names at a company of 60 are not worth a question; equal ones are.
+    bob = g.entity("person", "bob", "Bob Stone", x_handle="bob")
+    robert = g.entity("person", "robert", "Robert Stone", x_handle="rob")
+    robert2 = g.entity("person", "robert2", "Robert Stone", github="rob")
+    for i in range(60):
+        g.edge(g.entity("person", f"f{i}", f"Filler{i} Person{i}"), "worked_at", big)
+    for p in (bob, robert, robert2):
+        g.edge(p, "worked_at", big)
+    dedupe(db, client, merger)
+    found = {tuple(r["entity_ids"]): r["evidence"][0]["score"] for r in reviews(owner)}
+    assert found == {
+        tuple(sorted([jon, jonathan])): 0.47,
+        (ann1, ann2): 0.95,
+        tuple(sorted([robert, robert2])): 0.95,
+    }
+    assert merged(owner) == {}
+
+
+def test_a_common_name_at_a_large_company_is_a_coincidence():
+    small, large = _Alike({"c": 10}, True), _Alike({"c": 1000}, True)
+    assert large.score(0, 1_000_000) == pytest.approx(0.95)  # nobody else has the name
+    assert large.score(98, 1_000_000) < 0.2  # one of 100 John Smiths
+    assert small.score(98, 1_000_000) > 0.9
+    # ... but two such employers in common are something.
+    assert _Alike({"c": 1000, "d": 50}, True).score(98, 1_000_000) > 0.8
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "near"),
+    [
+        ("jon smith", "jonathan smith", True),
+        ("j smith", "jane smith", True),
+        ("bob smith", "robert smith", True),
+        ("ada m lovelace", "ada lovelace", True),
+        ("ada m lovelace", "ada k lovelace", False),
+        ("jo smith", "john smith", False),
+        ("jane smith", "john smith", False),
+        ("jon smith", "jon smyth", False),
+        ("smith", "jon smith", False),
+    ],
+)
+def test_near_names(a, b, near):
+    assert near_names(a, b) is near and near_names(b, a) is near
 
 
 def test_dismissed_review_is_not_reopened(db, client, merger, g, owner):
