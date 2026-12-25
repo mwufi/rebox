@@ -128,6 +128,11 @@ export const KINDS = ['person', 'company', 'launch', 'event', 'place'] as const;
 export const kindLabel = (k: string, n = 2) =>
   n === 1 ? k : ({ person: 'people', company: 'companies', launch: 'launches', series: 'series' } as Record<string, string>)[k] ?? (/[^aeiou]y$/.test(k) ? `${k.slice(0, -1)}ies` : `${k}s`);
 
+export const titled = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** "a company", "an author" */
+export const oneKind = (k: string) => `${/^[aeiou]/.test(k) ? 'an' : 'a'} ${kindLabel(k, 1)}`;
+
 /** "a person, company or launch" / "people, companies and launches" from the first three kinds. */
 export function kindPhrase(kinds: readonly string[], join: 'or' | 'and'): string {
   const words = kinds.slice(0, 3).map((k) => (join === 'or' ? k : kindLabel(k)));

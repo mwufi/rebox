@@ -2,13 +2,13 @@
  * Forms that change the public graph: one fact, or a new entry. What the person may do decides whether
  * it is published or goes to a steward. They render nothing for someone who may do neither.
  */
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ApiError, type EditBody, type EntityRef, type Fact, type Predicate } from '../api';
 import { labelOf } from '../lib/facts';
-import { POINT_IN_TIME, isUrlLike } from '../lib/format';
+import { KINDS, POINT_IN_TIME, isUrlLike, kindLabel, oneKind, titled } from '../lib/format';
 import { clearCache, useApi, usePredicates } from '../lib/hooks';
-import { useSession } from '../lib/session';
+import { useKinds, useSession } from '../lib/session';
 import { sentence } from '../lib/signin';
 import { Button, Dialog, Input, Labeled, Select, TextArea, toast } from '../ui';
 import { EntityPicker } from './EntityPicker';
@@ -170,7 +170,7 @@ function FactForm({ entity, predicate, fact, onDone }: { entity: EditFactProps['
           {edge && fresh === null && (
             <div className="labeled">
               <span className="labeled-name">{label}</span>
-              <EntityPicker label={label} kind={kind} value={object} onChange={setObject} placeholder={kind ? `Find a ${kind}` : 'Find an entry'} />
+              <EntityPicker label={label} kind={kind} value={object} onChange={setObject} placeholder={kind ? `Find ${oneKind(kind)}` : 'Find an entry'} />
               {!object && kind && (
                 <button type="button" className="link-btn" onClick={() => setFresh('')}>
                   Not here yet? Add it
@@ -231,18 +231,46 @@ const firstIdentity = (kind: string, byId: ReadonlyMap<string, Predicate>) =>
     .map((p) => byId.get(p))
     .find((p) => p && (p.subject_kinds.includes(kind) || p.subject_kinds.includes('*')));
 
-/** A dialog that adds an entry of one kind and opens it. */
-export function NewEntry({ kind, open, onClose }: { kind: string; open: boolean; onClose: () => void }) {
+/** Kinds that can be told apart by name, which is what a person adding one types. */
+export function useNamedKinds(): string[] {
+  const kinds = useKinds(KINDS);
+  const { byId } = usePredicates();
+  return useMemo(() => {
+    const named = byId.get('name')?.subject_kinds ?? [];
+    return kinds.filter((k) => named.includes(k) || named.includes('*'));
+  }, [kinds, byId]);
+}
+
+export interface Asked {
+  /** Left out, the person picks. */
+  kind?: string;
+  name?: string;
+}
+
+/** A dialog that adds an entry and opens it. Without a kind, the person picks one. */
+export function NewEntry({ kind, name, open, onClose }: Asked & { open: boolean; onClose: () => void }) {
+  if (!useMayEdit()) return null;
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()} title={kind ? `Add ${oneKind(kind)}` : 'Add an entry'} width={400}>
+      <NewEntryForm kind={kind} name={name} onDone={onClose} />
+    </Dialog>
+  );
+}
+
+function NewEntryForm({ kind: given, name: called = '', onDone }: Asked & { onDone: () => void }) {
   const { may, send, busy, error } = useSend();
   const { byId } = usePredicates();
   const navigate = useNavigate();
-  const [name, setName] = useState('');
+  const kinds = useNamedKinds();
+  const [picked, setPicked] = useState<string | null>(null);
+  const [name, setName] = useState(called);
   const [key, setKey] = useState('');
   const [source, setSource] = useState('');
-  if (!may) return null;
-  const identity = firstIdentity(kind, byId);
+  const kind = given ?? picked;
+  const identity = kind ? firstIdentity(kind, byId) : undefined;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!kind) return;
     const it = { new: 'it' };
     const done = await send(
       {
@@ -255,25 +283,23 @@ export function NewEntry({ kind, open, onClose }: { kind: string; open: boolean;
       source || (key.trim() && isUrlLike(key.trim()) ? key.trim() : ''),
     );
     if (!done) return;
-    onClose();
-    setName('');
-    setKey('');
-    setSource('');
+    onDone();
     if (done.published) navigate(`/e/${encodeURIComponent(done.entities.it!)}`);
   };
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()} title={`Add a ${kind}`} width={400}>
-      <form className="edit-form" onSubmit={submit}>
-        <Labeled label="Name">{(id) => <Input id={id} required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}</Labeled>
-        {identity && <Labeled label={identity.id === 'x_handle' ? 'X handle' : labelOf(identity.id, byId)}>{(id) => <Input id={id} maxLength={500} value={key} onChange={(e) => setKey(e.target.value)} />}</Labeled>}
-        <Source value={source} onChange={setSource} needed={may === 'suggest'} />
-        {problem(error)}
-        <div className="edit-actions">
-          <Button type="submit" variant="primary" disabled={busy || !name.trim()}>
-            {may === 'publish' ? 'Add' : 'Suggest'}
-          </Button>
-        </div>
-      </form>
-    </Dialog>
+    <form className="edit-form" onSubmit={submit}>
+      {!given && (
+        <Labeled label="Kind">{(id) => <Select id={id} label="Kind" placeholder="Choose a kind" value={kind} onChange={setPicked} options={kinds.map((k) => ({ value: k, label: titled(kindLabel(k, 1)) }))} />}</Labeled>
+      )}
+      <Labeled label="Name">{(id) => <Input id={id} required autoFocus={!!given} maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}</Labeled>
+      {identity && <Labeled label={identity.id === 'x_handle' ? 'X handle' : labelOf(identity.id, byId)}>{(id) => <Input id={id} maxLength={500} value={key} onChange={(e) => setKey(e.target.value)} />}</Labeled>}
+      <Source value={source} onChange={setSource} needed={may === 'suggest'} />
+      {problem(error)}
+      <div className="edit-actions">
+        <Button type="submit" variant="primary" disabled={busy || !kind || !name.trim()}>
+          {may === 'publish' ? 'Add' : 'Suggest'}
+        </Button>
+      </div>
+    </form>
   );
 }

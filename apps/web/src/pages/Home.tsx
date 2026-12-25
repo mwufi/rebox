@@ -1,48 +1,17 @@
-import { Search } from 'lucide-react';
+import { FileSpreadsheet, Code, Plus, Search, UserPlus } from 'lucide-react';
 import { Link, Navigate } from 'react-router-dom';
-import type { EntityRef } from '../api';
 import { KindGlyph, Skel, entityPath } from '../components/bits';
+import { useAddEntry } from '../components/AddEntry';
+import { RecentChanges } from '../components/Recent';
 import { useOpenSearch } from '../frame/Frame';
-import { avatarOf, displayName, kindLabel, relativeTime } from '../lib/format';
+import { avatarOf, displayName, kindLabel } from '../lib/format';
 import { useApi, useAsync, useTitle } from '../lib/hooks';
 import { hostLabel } from '../lib/servers';
 import { useSession } from '../lib/session';
 import { useKindCounts, useStats } from '../lib/stats';
-import { Avatar, EmptyState } from '../ui';
+import { ButtonLink, EmptyState } from '../ui';
 
-const RECENT = 12;
 const PICTURES = 24;
-
-interface Recent {
-  entity: EntityRef;
-  at: string;
-}
-
-/** The entries behind the newest changes, each once. */
-function useRecent(lastSeq: number | undefined) {
-  const client = useApi();
-  return useAsync(lastSeq === undefined ? null : `home:recent:${lastSeq}`, async (signal): Promise<Recent[]> => {
-    const { changes } = await client.changes({ after: Math.max(0, lastSeq! - 400), limit: 400, signal });
-    const latest = new Map<string, string>();
-    for (const c of [...changes].reverse()) if (c.subject && !latest.has(c.subject)) latest.set(c.subject, c.at);
-    const top = [...latest].slice(0, RECENT * 2);
-    const refs = await client.entities(
-      top.map(([id]) => id),
-      { signal },
-    );
-    // Answers come in request order with merges followed; unknown ids are left out, and then only matching ids are certain.
-    const byId = new Map(refs.map((r) => [r.id, r]));
-    const seen = new Set<string>();
-    return top
-      .flatMap(([id, at], i) => {
-        const entity = refs.length === top.length ? refs[i] : byId.get(id);
-        if (!entity || seen.has(entity.id)) return [];
-        seen.add(entity.id);
-        return [{ entity, at }];
-      })
-      .slice(0, RECENT);
-  });
-}
 
 /** Pictures from the biggest kind that has enough of them. */
 function usePictures(kinds: string[]) {
@@ -63,7 +32,6 @@ export function HomePage() {
   const openSearch = useOpenSearch();
   const stats = useStats();
   const kinds = useKindCounts();
-  const recent = useRecent(stats.data?.last_seq);
   const pictures = usePictures(stats.data ? kinds.map((k) => k.kind) : []);
   const total = kinds.reduce((n, k) => n + (k.count ?? 0), 0);
   const empty = stats.data !== undefined && total === 0;
@@ -83,7 +51,7 @@ export function HomePage() {
           </button>
         )}
         <nav className="home-kinds" aria-label="Browse">
-          {kinds.map(({ kind, count }) => (
+          {!empty && kinds.map(({ kind, count }) => (
             <Link key={kind} to={`/t/${kind}`}>
               {count === undefined ? <Skel w={64} h={28} /> : <b>{count.toLocaleString('en-US')}</b>}
               <span>
@@ -105,32 +73,53 @@ export function HomePage() {
       )}
       <div className="home-sheet">
         {empty ? (
-          <EmptyState title="Nothing here yet">This graph fills up when a bot or a person adds the first facts.</EmptyState>
+          <FirstEntries />
         ) : (
-          <section aria-labelledby="recent-h">
-            <h2 id="recent-h">Recently changed</h2>
-            {recent.error && <p className="muted">Could not load the latest changes. {recent.error.message}</p>}
-            <ul className="home-recent" aria-busy={recent.loading}>
-              {recent.data
-                ? recent.data.map(({ entity, at }) => (
-                    <li key={entity.id}>
-                      <Link to={entityPath(entity.id)}>
-                        <Avatar entity={entity} size={32} />
-                        <span className="home-recent-name">{displayName(entity)}</span>
-                        <span className="muted small">{relativeTime(at)}</span>
-                      </Link>
-                    </li>
-                  ))
-                : Array.from({ length: RECENT }, (_, i) => (
-                    <li key={i} className="home-recent-skel">
-                      <Skel w={32} h={32} />
-                      <Skel w={`${40 + ((i * 37) % 30)}%`} />
-                    </li>
-                  ))}
-            </ul>
-          </section>
+          <RecentChanges />
         )}
       </div>
     </div>
+  );
+}
+
+/** What an empty graph shows: ways to put something in it, for whoever may. */
+function FirstEntries() {
+  const { card } = useSession();
+  const adding = useAddEntry();
+  const can = card?.you.can;
+  if (!adding)
+    return (
+      <EmptyState title="Nothing here yet">
+        {card?.setup ? 'To become the owner, open the setup link from the installation.' : 'This graph fills up when a bot or a person adds the first facts.'}
+      </EmptyState>
+    );
+  return (
+    <section className="home-start" aria-labelledby="start-h">
+      <h2 id="start-h">Add the first entry</h2>
+      <div className="start-kinds">
+        {adding.kinds.map((kind) => (
+          <button key={kind} type="button" onClick={() => adding.add({ kind })}>
+            <KindGlyph kind={kind} />
+            <span>{kindLabel(kind, 1)}</span>
+            <Plus size={18} aria-hidden />
+          </button>
+        ))}
+      </div>
+      <div className="start-more">
+        {can?.team && (
+          <ButtonLink variant="ghost" icon={<FileSpreadsheet size={16} />} to="/crm/team/import">
+            Import a spreadsheet for the team
+          </ButtonLink>
+        )}
+        {can?.manage && (
+          <ButtonLink variant="ghost" icon={<UserPlus size={16} />} to="/settings/people">
+            Invite people
+          </ButtonLink>
+        )}
+        <ButtonLink variant="ghost" icon={<Code size={16} />} to="/api">
+          Connect a bot
+        </ButtonLink>
+      </div>
+    </section>
   );
 }
