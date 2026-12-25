@@ -1,0 +1,245 @@
+/** The CRM API (CONTRACTS §21), one object per space. */
+import { qs, type Client, type EntityRef } from '../api';
+import type { OptionColor } from '../ui';
+
+export type SpaceId = 'team' | 'me';
+
+export interface Person {
+  id: string;
+  name: string | null;
+  avatar: string | null;
+}
+
+export interface FieldOption {
+  id: string;
+  label: string;
+  color: OptionColor;
+}
+
+export type FieldType = 'text' | 'number' | 'currency' | 'date' | 'checkbox' | 'select' | 'multi_select' | 'member' | 'entry' | 'url';
+
+export interface Field {
+  id: string;
+  /** On every entry of this kind, or else on every card of `pipeline_id`. */
+  kind: string | null;
+  pipeline_id: string | null;
+  name: string;
+  type: FieldType;
+  options: FieldOption[];
+  position: number;
+}
+
+export interface Stage {
+  id: string;
+  name: string;
+  color: OptionColor;
+  type: 'open' | 'won' | 'lost';
+}
+export type StageInput = Omit<Stage, 'id'> & { id?: string };
+
+export interface Pipeline {
+  id: string;
+  name: string;
+  kind: string;
+  position: number;
+  stages: Stage[];
+  cards: number;
+}
+
+export interface Settings {
+  space: SpaceId;
+  can_manage: boolean;
+  currency: string;
+  fields: Field[];
+  pipelines: Pipeline[];
+  people: Person[];
+  former_people: Person[];
+  templates: { id: string; name: string; description: string }[];
+}
+
+export interface Card {
+  id: string;
+  pipeline_id: string;
+  stage_id: string;
+  entity: EntityRef;
+  title: string | null;
+  value: number | null;
+  owner: string | null;
+  stage_since: string;
+  created_by: string;
+  created_at: string;
+  last_touch_at: string | null;
+  next_task: { id: string; title: string; due_on: string | null } | null;
+  values: Values;
+}
+
+export type Values = Record<string, unknown>;
+
+export interface Board {
+  pipeline: Pipeline;
+  stages: { id: string; count: number; total: number }[];
+  cards: Card[];
+}
+
+export interface CardPatch {
+  stage?: string;
+  /** Right before this card; null = last in the stage. */
+  before?: string | null;
+  title?: string | null;
+  value?: number | null;
+  owner?: string | null;
+  values?: Values;
+}
+
+export type NoteType = 'note' | 'call' | 'meeting' | 'email';
+
+export interface Note {
+  id: string;
+  type: NoteType;
+  body: string;
+  happened_at: string;
+  author: string;
+  entries: EntityRef[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Task {
+  id: string;
+  title: string;
+  due_on: string | null;
+  assignee: string | null;
+  done_at: string | null;
+  created_by: string;
+  created_at: string;
+  entries: EntityRef[];
+}
+
+export interface Tie {
+  account: string;
+  strength: number | null;
+  context: string | null;
+  touches: number;
+  last_at: string | null;
+}
+
+/** What a space keeps about one entry. */
+export interface EntryPanel {
+  id: string;
+  in_space: boolean;
+  owner: string | null;
+  added_by: string | null;
+  added_at: string | null;
+  last_touch: { at: string; by: string | null } | null;
+  values: Values;
+  cards: Card[];
+  notes: Note[];
+  tasks: Task[];
+  known_by: Tie[];
+}
+
+export type ImportTarget =
+  | { to: 'name' | 'first_name' | 'last_name' | 'owner' | 'note' | 'stage' | 'value' }
+  | { to: 'fact'; predicate: string }
+  | { to: 'field'; field: string }
+  | { to: 'new_field'; name: string; type: FieldType }
+  | { to: 'link'; predicate: string; by: string }
+  | { to: 'link_prop'; predicate: string; prop: string };
+
+export interface ImportSpec {
+  kind: string;
+  pipeline_id?: string | null;
+  mapping: (ImportTarget | null)[];
+  options?: { overwrite?: boolean; match_names?: boolean; date_order?: 'mdy' | 'dmy' };
+}
+
+export interface PreviewRow {
+  key: string;
+  name: string | null;
+  action: 'create' | 'update' | 'skip';
+  match: { by: 'key' | 'name'; entity: EntityRef; in_space: boolean } | null;
+  others: EntityRef[];
+  problems: string[];
+}
+
+export interface ImportInfo {
+  id: string;
+  kind: string;
+  pipeline_id: string | null;
+  filename: string | null;
+  status: 'open' | 'done' | 'undone';
+  counts: Partial<Record<'rows' | 'created' | 'updated' | 'skipped', number>>;
+  created_by: string;
+  created_at: string;
+}
+
+export interface BatchResult {
+  created: number;
+  updated: number;
+  skipped: number;
+  problems: { row: number; message: string }[];
+}
+
+export interface NewEntry {
+  entity?: string;
+  kind?: string;
+  name?: string;
+  keys?: Record<string, string>;
+  owner?: string | null;
+  values?: Values;
+}
+
+const enc = encodeURIComponent;
+
+export function crmClient(client: Client, space: SpaceId) {
+  const root = `/v0/crm/${space}`;
+  const get = <T>(path: string, signal?: AbortSignal) => client.request<T>('GET', root + path, { signal });
+  const send = <T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown) => client.request<T>(method, root + path, { body });
+  return {
+    space,
+    settings: () => get<Settings>(''),
+    setCurrency: (currency: string) => send('PATCH', '', { currency }),
+    applyTemplate: (template: string) => send<{ pipelines: Pipeline[] }>('POST', '/templates', { template }),
+
+    addField: (field: { kind?: string; pipeline_id?: string; name: string; type: FieldType; options?: Omit<FieldOption, 'id'>[] }) => send<Field>('POST', '/fields', field),
+    updateField: (id: string, patch: { name?: string; options?: (Omit<FieldOption, 'id'> & { id?: string })[]; position?: number }) => send<Field>('PATCH', `/fields/${id}`, patch),
+    removeField: (id: string) => send('DELETE', `/fields/${id}`),
+    addPipeline: (pipeline: { name: string; kind: string; stages?: StageInput[] }) => send<Pipeline>('POST', '/pipelines', pipeline),
+    updatePipeline: (id: string, patch: { name?: string; stages?: StageInput[]; position?: number }) => send<Pipeline>('PATCH', `/pipelines/${id}`, patch),
+    removePipeline: (id: string) => send('DELETE', `/pipelines/${id}`),
+
+    board: (pipeline: string, p: { owner?: string; stage?: string; after?: string; limit?: number } = {}, signal?: AbortSignal) => get<Board>(`/pipelines/${pipeline}/cards${qs(p)}`, signal),
+    addCard: (pipeline: string, card: { entity: string; stage?: string; title?: string; value?: number; owner?: string | null; values?: Values }) => send<Card>('POST', `/pipelines/${pipeline}/cards`, card),
+    addCards: (pipeline: string, entities: string[]) => send<{ added: number; already: number }>('POST', `/pipelines/${pipeline}/cards/many`, { entities }),
+    updateCards: (ids: string[], patch: CardPatch) => send<{ cards: Card[] }>('PATCH', '/cards', { ids, patch }),
+    removeCards: (ids: string[]) => send('POST', '/cards/remove', { ids }),
+
+    addEntry: (entry: NewEntry) => send<{ id: string; created: boolean; added: boolean }>('POST', '/entries', entry),
+    entry: (id: string, signal?: AbortSignal) => get<EntryPanel>(`/entries/${enc(id)}`, signal),
+    updateEntry: (id: string, patch: { owner?: string | null; values?: Values }) => send<EntryPanel>('PATCH', `/entries/${enc(id)}`, patch),
+    removeEntries: (ids: string[]) => send<{ deleted: number }>('POST', '/entries/remove', { ids }),
+    setTie: (id: string, strength: number, context?: string | null) => send<{ known_by: Tie[] }>('PUT', `/entries/${enc(id)}/tie`, { strength, context }),
+
+    notes: (p: { entity?: string; cursor?: string; limit?: number }) => get<{ notes: Note[]; next: string | null }>(`/notes${qs(p)}`),
+    addNote: (note: { type?: NoteType; body: string; happened_at?: string; entries: string[] }) => send<Note>('POST', '/notes', note),
+    updateNote: (id: string, patch: { type?: NoteType; body?: string; happened_at?: string }) => send<Note>('PATCH', `/notes/${id}`, patch),
+    removeNote: (id: string) => send('DELETE', `/notes/${id}`),
+
+    tasks: (p: { entity?: string; assignee?: string; status?: 'open' | 'done' | 'all'; limit?: number }, signal?: AbortSignal) => get<{ tasks: Task[] }>(`/tasks${qs(p)}`, signal),
+    addTask: (task: { title: string; due_on?: string | null; assignee?: string | null; entries?: string[] }) => send<Task>('POST', '/tasks', task),
+    updateTask: (id: string, patch: { title?: string; due_on?: string | null; assignee?: string | null; done?: boolean }) => send<Task>('PATCH', `/tasks/${id}`, patch),
+    removeTask: (id: string) => send('DELETE', `/tasks/${id}`),
+
+    imports: (signal?: AbortSignal) => get<{ imports: ImportInfo[] }>('/imports', signal),
+    previewImport: (spec: ImportSpec, rows: string[][]) => send<{ rows: PreviewRow[] }>('POST', '/imports/preview', { ...spec, rows }),
+    startImport: (spec: ImportSpec, filename: string) => send<ImportInfo>('POST', '/imports', { ...spec, filename }),
+    importRows: (id: string, offset: number, rows: string[][], decisions: Record<string, string>) => send<BatchResult>('POST', `/imports/${id}/rows`, { offset, rows, decisions }),
+    finishImport: (id: string) => send<ImportInfo>('POST', `/imports/${id}/finish`),
+    undoImport: (id: string) => send<ImportInfo & { kept: number }>('POST', `/imports/${id}/undo`),
+
+    exportCsv: (p: { kind?: string; pipeline?: string }) => client.download(`${root}/export.csv${qs(p)}`),
+    exportJson: () => client.download(`${root}/export.json`),
+  };
+}
+
+export type CrmClient = ReturnType<typeof crmClient>;

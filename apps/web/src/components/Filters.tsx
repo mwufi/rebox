@@ -5,7 +5,9 @@ import type { Predicate } from '../api';
 import { incomingLabel, labelOf } from '../lib/facts';
 import { displayName, kindLabel } from '../lib/format';
 import { useApi, useAsync } from '../lib/hooks';
-import { attrPredicatesFor, edgePredicatesFor, rowComplete, type AttrOp, type Row } from '../lib/queryState';
+import { blankFilter, CrmFilterForm, filterChoices, filterText } from '../crm/table';
+import { SPACE_NAME, type ReadySpace } from '../crm/space';
+import { attrPredicatesFor, edgePredicatesFor, rowComplete, type AttrOp, type CrmRow, type Row } from '../lib/queryState';
 import { Button, Input, Menu, Popover, Select, type MenuItem } from '../ui';
 import { EntityPicker } from './EntityPicker';
 
@@ -15,9 +17,10 @@ const NUMBER_OPS: Record<AttrOp, string> = { gte: 'at least', lte: 'at most', eq
 const TEXT_OPS: Partial<Record<AttrOp, string>> = { contains: 'contains', eq: 'is' };
 const isNumeric = (p: Predicate | undefined) => p?.meta.value_type === 'int' || p?.meta.value_type === 'number' || p?.meta.value_type === 'date';
 
-const fieldLabel = (r: Row, preds: Preds) => (r.type === 'name' ? 'Name' : r.type === 'edge' && r.dir === 'in' ? incomingLabel(r.predicate, preds) : labelOf(r.predicate, preds));
+type FactRow = Exclude<Row, CrmRow>;
+const fieldLabel = (r: FactRow, preds: Preds) => (r.type === 'name' ? 'Name' : r.type === 'edge' && r.dir === 'in' ? incomingLabel(r.predicate, preds) : labelOf(r.predicate, preds));
 
-function sentence(r: Row, preds: Preds, nameOf: (id: string) => string): string {
+function sentence(r: FactRow, preds: Preds, nameOf: (id: string) => string): string {
   const field = fieldLabel(r, preds);
   if (r.type === 'name') return `Name contains ${r.text}`;
   if (r.type === 'attr') return `${field} ${(isNumeric(preds.get(r.predicate)) ? NUMBER_OPS : TEXT_OPS)[r.op] ?? r.op} ${r.value}`;
@@ -35,13 +38,15 @@ function blankFor(key: string, preds: Preds): Row | null {
   return { type: 'attr', predicate: p.id, op: isNumeric(p) ? 'gte' : 'contains', value: '' };
 }
 
-export const canFilter = (key: string, preds: Preds) => key === 'name' || Boolean(preds.get(key.replace(/^in:/, ''))?.meta.filterable);
+export const canFilter = (key: string, preds: Preds) => key === 'name' || key.startsWith('crm:') || Boolean(preds.get(key.replace(/^in:/, ''))?.meta.filterable);
 
 export interface FiltersProps {
   kind: string;
   rows: Row[];
   preds: Predicate[];
   byId: Preds;
+  /** The team, or the person's own space, whose fields can be asked about too. */
+  space: ReadySpace | null;
   onChange: (rows: Row[]) => void;
   /** Values seen in a field, offered while typing. */
   valuesOf: (predicate: string) => string[];
@@ -50,13 +55,13 @@ export interface FiltersProps {
   onStart: (key: string | null) => void;
 }
 
-export function Filters({ kind, rows, preds, byId, onChange, valuesOf, starting, onStart }: FiltersProps) {
+export function Filters({ kind, rows, preds, byId, space, onChange, valuesOf, starting, onStart }: FiltersProps) {
   const client = useApi();
   const [open, setOpen] = useState<number | null>(null);
   const [draft, setDraft] = useState<Row | null>(null);
 
   const start = (key: string) => {
-    const blank = blankFor(key, byId);
+    const blank = key.startsWith('crm:') ? space && blankFilter(key, space.id) : blankFor(key, byId);
     if (!blank) return;
     setOpen(rows.length);
     if (rowComplete(blank)) onChange([...rows, blank]);
@@ -90,7 +95,12 @@ export function Filters({ kind, rows, preds, byId, onChange, valuesOf, starting,
   };
 
   const edges = edgePredicatesFor(preds, kind);
+  /** The space a filter is about, when this person is in it. */
+  const mine = (r: CrmRow) => (space?.id === r.space ? space : null);
+  const label = (r: Row) => (r.type === 'crm' ? (mine(r) ? filterText({ ...r, op: '' }, mine(r)!, kind) : 'Another space') : fieldLabel(r, byId));
+  const text = (r: Row) => (r.type === 'crm' ? (mine(r) ? filterText(r, mine(r)!, kind) : 'Another space') : rowComplete(r) ? sentence(r, byId, nameOf) : fieldLabel(r, byId));
   const menu: MenuItem[] = [
+    ...(space ? [{ heading: SPACE_NAME[space.id] }, ...filterChoices(space, kind).map((c) => ({ label: c.label, onSelect: () => start(c.key) })), 'separator' as const] : []),
     { label: 'Name', onSelect: () => start('name') },
     ...attrPredicatesFor(preds, kind).map((p) => ({ label: labelOf(p.id, byId), onSelect: () => start(p.id) })),
     ...(edges.length ? (['separator'] as const) : []),
@@ -105,17 +115,23 @@ export function Filters({ kind, rows, preds, byId, onChange, valuesOf, starting,
       {all.map((r, i) => (
         <span className="filter-chip" key={i}>
           <Popover
-            label={`Filter by ${fieldLabel(r, byId)}`}
+            label={`Filter by ${label(r)}`}
             open={open === i}
             onOpenChange={(o) => {
               setOpen(o ? i : null);
               if (!o) setDraft(null);
             }}
-            trigger={<button type="button">{rowComplete(r) ? sentence(r, byId, nameOf) : fieldLabel(r, byId)}</button>}
+            trigger={<button type="button">{text(r)}</button>}
           >
-            {(close) => <FilterForm key={`${r.type}:${'predicate' in r ? r.predicate : ''}`} row={r} byId={byId} values={r.type === 'attr' ? valuesOf(r.predicate) : []} onChange={(next) => change(i, next)} onDone={close} />}
+            {(close) =>
+              r.type !== 'crm' ? (
+                <FilterForm key={`${r.type}:${'predicate' in r ? r.predicate : ''}`} row={r} byId={byId} values={r.type === 'attr' ? valuesOf(r.predicate) : []} onChange={(next) => change(i, next)} onDone={close} />
+              ) : (
+                mine(r) && <CrmFilterForm key={r.what} row={r} space={mine(r)!} kind={kind} onChange={(next) => change(i, next)} onDone={close} />
+              )
+            }
           </Popover>
-          <button type="button" aria-label={`Remove filter: ${fieldLabel(r, byId)}`} onClick={() => remove(i)}>
+          <button type="button" aria-label={`Remove filter: ${label(r)}`} onClick={() => remove(i)}>
             <X size={14} />
           </button>
         </span>
@@ -125,7 +141,7 @@ export function Filters({ kind, rows, preds, byId, onChange, valuesOf, starting,
   );
 }
 
-function FilterForm({ row, byId, values, onChange, onDone }: { row: Row; byId: Preds; values: string[]; onChange: (r: Row) => void; onDone: () => void }) {
+function FilterForm({ row, byId, values, onChange, onDone }: { row: FactRow; byId: Preds; values: string[]; onChange: (r: Row) => void; onDone: () => void }) {
   const [first] = useState(row.type === 'name' ? row.text : row.type === 'attr' ? row.value : '');
   const [text, setText] = useState(first);
   const [op, setOp] = useState<AttrOp>(row.type === 'attr' ? row.op : 'eq');
