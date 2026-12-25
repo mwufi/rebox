@@ -285,3 +285,8 @@
     flex-basis: 100%;
   }
 }
+
+.server-gate .sign-in .btn.sm {
+  justify-self: start;
+  margin-left: -10px;
+}
