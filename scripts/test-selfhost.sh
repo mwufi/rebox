@@ -185,6 +185,9 @@ key="$("$home/rebox" backup-key | sed -n 's/^  //p')"
 same "the key is kept for the nightly backup" "$key" "$(docker exec "$(container backup)" sed -n 's/^BACKUP_KEY=//p' /deploy/rebox.env)"
 sealed="$("$home/rebox" backup)"
 same "an encrypted backup shows only its first lines" "manifest rebox.env.gpg db.dump.gpg raw.tar.gpg" "$(tar -tf "$sealed" | xargs)"
+if audit="$("$home/rebox" audit)"; then fail "an audit of a server without HTTPS found nothing"; fi
+has "an audit says what is in order" "$audit" "ok   C1.1   The last backup is encrypted"
+has "and what is to be fixed" "$audit" "FIX  CC6.7  There is no HTTPS"
 has "status says it is encrypted" "$("$home/rebox" status)" "$(basename "$sealed"), encrypted"
 
 # The restored server takes its settings, port included, from the backup.
