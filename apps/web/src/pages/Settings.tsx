@@ -7,6 +7,7 @@ import { EmptyState, PageHeader, Tabs, type Tab } from '../ui';
 import { AccountSettings } from './settings/Account';
 import { GraphSettingsForm } from './settings/Graph';
 import { PeopleSettings } from './settings/People';
+import { SampleEntries } from './settings/Sample';
 
 export function SettingsPage() {
   useTitle('Settings');
@@ -19,7 +20,7 @@ export function SettingsPage() {
     ...(you?.role === 'user' ? [{ id: 'you', label: 'You', content: <AccountSettings /> }] : []),
     ...(you?.can?.manage
       ? [
-          { id: 'graph', label: 'Graph', content: <GraphSettingsForm /> },
+          { id: 'graph', label: 'Graph', content: <><GraphSettingsForm /><SampleEntries /></> },
           { id: 'people', label: 'People', content: <PeopleSettings /> },
         ]
       : []),

@@ -9,6 +9,7 @@ import { QueryRedirect, TablePage } from './pages/Table';
 import { ReviewPage } from './pages/Review';
 import { ApiPage } from './pages/ApiDocs';
 import { NotFound } from './pages/NotFound';
+import { StartPage } from './pages/Start';
 import { WorkerPage, WorkersPage } from './pages/Workers';
 import { ListsPage } from './pages/Lists';
 import { SettingsPage } from './pages/Settings';
@@ -33,6 +34,7 @@ export function AppRoutes() {
     <Routes>
       <Route path="join" element={<JoinPage />} />
       <Route path="setup" element={<SetupPage />} />
+      <Route path="start" element={<StartPage />} />
       <Route element={<Layout />}>
         <Route index element={<HomePage />} />
         <Route path="search" element={<SearchPage />} />

@@ -45,6 +45,12 @@ describe('starter templates', () => {
     expect((await apply(template.id, true)).body.sample_facts).toBe(0);
   });
 
+  it('keeps who can read when the owner chose it before the template', async () => {
+    await t.patch('/v0/settings', { access: 'public' }, admin);
+    await apply('people');
+    expect(await card()).toMatchObject({ access: 'public', writes: 'closed' });
+  });
+
   it('leaves the switches and the changed fields of a graph in use alone', async () => {
     await apply('books');
     await t.patch('/v0/settings', { access: 'public', writes: 'open' }, admin);
