@@ -41,7 +41,7 @@ Under RLS, Postgres uses an index only when the operator is leakproof. `value #>
 - **Never read all of an entity's edges.** An account can have millions of followers. `claim_out_idx (subject, predicate, object_id)` and `claim_in_idx (object_id, predicate, subject)` deliver edges in order, so page through them (`foldEdgePage`, `foldEdgeGroups`) and name the predicates you want (`foldFacts` with `predicates` or `except`), so the others are not read.
 - To find every edge of a predicate, whoever has it, write `predicate collate "C" = $1`: only that form uses `claim_edge_predicate_idx`.
 - In a policy, write `(select rebox_visible())`, which Postgres evaluates once, not `rebox_visible()`, which it evaluates per row.
-- **Name search uses `search_name`** (entity_id, layer_id, name; trigram-indexed; no RLS because it only holds names from `public/*` layers, maintained by trigger). Search = trigram match on `search_name` for public names, unioned with an RLS-filtered scan of `claim where predicate = 'name' and layer_id not like 'public/%'` for the viewer's private names. Exclude merged entities via `entity.merged_into is null`.
+- **Name search uses `search_name`** (entity_id, layer_id, name; no RLS because it only holds names from `public/*` layers, maintained by trigger; indexed by `lower(name)` and by trigram), unioned with an RLS-filtered scan of `claim where predicate = 'name' and layer_id not like 'public/%'` for the viewer's private names. `/v0/search` reads at most 500 public names per way of matching: names that begin with the query (in order, so an exact match is always found), a later word that begins with it, names that contain it, similar words. Only if nothing matched does it compare whole names, which forgives a typo in every word or another word order. Queries of one or two letters match the start of a word only. Exclude merged entities via `entity.merged_into is null`.
 
 ## 3. Entity ids (deterministic minting)
 
@@ -99,7 +99,7 @@ All responses are JSON. Entity references in responses are `{"id","kind","name"}
 | Method + path | Returns |
 | --- | --- |
 | `GET /health` | `{"ok": true, "db": true}` |
-| `GET /v0/stats` | `{"entities": {kind: n}, "claims": n, "layers": [{id, claims}], "last_seq": n}` |
+| `GET /v0/stats` | `{"entities": {kind: n}, "claims": n, "layers": [{id, claims}], "last_seq": n}`. Every number counts only what the caller can see; `last_seq` is the newest change they can see, so it does not move when someone else writes privately |
 | `GET /v0/predicates` | `[{id, subject_kinds, object_kind, cardinality, meta}]` |
 | `GET /v0/search?q=&kind=&limit=20` | `[{"id","kind","name","score"}]` (pg_trgm on `name`, merged entities excluded) |
 | `GET /v0/entities/:id` | Entity view (below). If merged, `301`-style JSON: `{"redirect": "<into id>"}` with status 200 and the target's view under `"entity"` |
@@ -503,7 +503,8 @@ A server set up with `./rebox up` has no vocabulary until its owner picks a temp
 | `DELETE /v0/admin/sample` | owner: → `{removed, kept}` |
 
 - A template is `db/templates/<id>.sql` plus an entry in `apps/api/src/templates/`. The SQL only adds: on a predicate the graph already has it adds subject kinds and changes nothing else. A change to an existing predicate needs a migration.
-- The first template also sets `access` and `writes`. A later one leaves them alone.
+- The first template also sets `writes`, and `access` when no owner has chosen it yet (`/setup` asks). A later one leaves both alone.
+- In the explorer, `/start` offers the templates. An owner lands there from `/setup` and from the home page while `needs_template` is set.
 - Table `template` lists the templates in use. An upgrade runs their SQL again, so new predicates arrive without a migration.
 - Sample entries live in `public/sample`, written by `sample-connector-000000` with trust 0.1. Removing the sample deletes them, except an entry that anyone has written about in another layer, private ones included: that one stays with its sample facts and counts as `kept`.
 

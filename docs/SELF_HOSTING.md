@@ -10,7 +10,7 @@ curl -fsSL https://raw.githubusercontent.com/mwufi/rebox/main/install.sh | sh -s
 
 This makes a folder called `rebox`, starts the server and prints two things: its address, and a **setup link**. Open the link to become the owner. It works once.
 
-A new graph is empty. Pick what it starts as:
+The page then asks what the graph is about: people and companies, authors and books, or a blank start. The same choice from the command line:
 
 ```bash
 ./rebox template people --sample   # people, companies, launches: a firm or a startup scene
@@ -18,7 +18,7 @@ A new graph is empty. Pick what it starts as:
 ./rebox template blank             # topics and links; add your own kinds
 ```
 
-`--sample` adds a few entries to look at. `./rebox template --remove-sample` deletes them again, except the ones somebody has added to. You can also choose during the install, with `--template books --sample`.
+`--sample` adds a few entries to look at. `./rebox template --remove-sample` deletes them again, except the ones somebody has added to. `--template books --sample` during the install does it in one go.
 
 From a git clone, run `./rebox up --name "Reading room"` in the clone instead. That is also the quickest way to try a branch.
 

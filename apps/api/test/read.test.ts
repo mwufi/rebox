@@ -225,6 +225,36 @@ describe('search', () => {
     expect((await t.get('/v0/search?q=stripe&limit=0')).status).toBe(400);
     expect((await t.get('/v0/search?q=')).body).toEqual([]);
   });
+
+  it('finds typos, another word order, later words and short queries', async () => {
+    await t.write('public/test', [
+      nameClaim('rbx:person:search-quillon', 'Quillon Zebrowski'),
+      nameClaim('rbx:person:search-xu', '徐小明'),
+    ]);
+    const ids = async (q: string) =>
+      (await t.get(`/v0/search?q=${encodeURIComponent(q)}`)).body.map((h: any) => h.id);
+    for (const q of ['quillon zebrwski', 'zebrowski quillon', 'ZEBROWSKI', 'zeb', 'ze', 'quil', 'illon'])
+      expect(await ids(q), q).toContain('rbx:person:search-quillon');
+    for (const q of ['徐', '小明', '徐小明']) expect(await ids(q), q).toContain('rbx:person:search-xu');
+    expect(await ids('100%_none')).toEqual([]);
+  });
+
+  it('keeps the exact name and the asked-for kind when very many names match', async () => {
+    await t.owner`
+      insert into entity (id, kind, home_layer)
+      select 'rbx:person:crowd-' || i, 'person', 'public/test' from generate_series(1, 1500) i`;
+    await t.owner`
+      insert into search_name (entity_id, layer_id, name)
+      select 'rbx:person:crowd-' || i, 'public/test', 'Wobble Crowd ' || i from generate_series(1, 1500) i`;
+    await t.write('public/test', [
+      nameClaim('rbx:person:search-wobble', 'Wobble'),
+      nameClaim('rbx:company:search-wobble', 'The Wobble Company'),
+    ]);
+    const r = await t.get('/v0/search?q=wobble&limit=5');
+    expect(r.body[0].id).toBe('rbx:person:search-wobble');
+    expect(r.body).toHaveLength(5);
+    expect((await t.get('/v0/search?q=wobble&kind=company')).body.map((h: any) => h.id)).toEqual(['rbx:company:search-wobble']);
+  });
 });
 
 describe('edges endpoint', () => {
