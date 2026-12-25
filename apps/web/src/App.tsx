@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { Skel } from './components/bits';
 import { Layout } from './frame/Frame';
 import { HomePage } from './pages/Home';
@@ -27,6 +27,11 @@ function GraphFallback() {
   );
 }
 
+function KindTable() {
+  const { kind = '' } = useParams();
+  return <Navigate to={`/query?find=${encodeURIComponent(kind)}`} replace />;
+}
+
 export function AppRoutes() {
   return (
     <Routes>
@@ -42,6 +47,7 @@ export function AppRoutes() {
             </Suspense>
           }
         />
+        <Route path="t/:kind" element={<KindTable />} />
         <Route path="query" element={<QueryPage />} />
         <Route path="review" element={<ReviewPage />} />
         <Route path="workers" element={<WorkersPage />} />

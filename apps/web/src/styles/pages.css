@@ -2271,3 +2271,21 @@ a.elink:hover .elink-name {
   gap: 12px;
   margin: 14px 0 0;
 }
+
+.workers-register {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 40px;
+}
+
+.workers-register > div {
+  display: grid;
+  color: var(--ink-3);
+}
+
+.workers-register .n {
+  font-size: var(--t-xl);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--ink);
+}

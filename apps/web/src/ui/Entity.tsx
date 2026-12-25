@@ -5,26 +5,28 @@ import { avatarOf, displayName, initials } from '../lib/format';
 
 type Pictured = Pick<EntityRef, 'id' | 'kind' | 'name'> & { avatar?: string | null; facts?: { predicate: string; value: unknown }[] };
 
-/** An entry's picture, or its initials when it has none. A cover keeps its own shape. */
+/** An entry's picture, or its initials until one loads. A cover keeps its own shape. */
 export function Avatar({ entity, size = 24, className }: { entity: Pictured; size?: number; className?: string }) {
   const src = avatarOf(entity);
   const [broken, setBroken] = useState(false);
-  const [tall, setTall] = useState(false);
+  const [shape, setShape] = useState<'square' | 'tall' | null>(null);
   const style = { width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.4)) } as CSSProperties;
   return (
-    <span className={`avatar${tall ? ' tall' : ''} ${className ?? ''}`} data-kind={entity.kind} data-empty={!src || broken || undefined} style={style} aria-hidden="true">
-      {src && !broken ? (
+    <span className={`avatar${shape === 'tall' ? ' tall' : ''} ${className ?? ''}`} data-kind={entity.kind} data-empty={!src || broken || !shape || undefined} style={style} aria-hidden="true">
+      {!shape && initials(displayName(entity))}
+      {src && !broken && (
         <img
           src={src}
           alt=""
           loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
-          onError={() => setBroken(true)}
-          onLoad={(e) => setTall(e.currentTarget.naturalHeight > e.currentTarget.naturalWidth * 1.25)}
+          onError={() => {
+            setBroken(true);
+            setShape(null);
+          }}
+          onLoad={(e) => setShape(e.currentTarget.naturalHeight > e.currentTarget.naturalWidth * 1.25 ? 'tall' : 'square')}
         />
-      ) : (
-        initials(displayName(entity))
       )}
     </span>
   );

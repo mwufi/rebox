@@ -5,7 +5,7 @@
 :root {
   color-scheme: light dark;
   --g: #0c4a57;
-  --frame: light-dark(var(--g), color-mix(in oklab, var(--g) 50%, #08080a));
+  --frame: light-dark(var(--g), color-mix(in oklab, var(--g) 66%, #08080a));
   --on-frame: #fff;
   --on-frame-2: rgb(255 255 255 / 0.74);
   --on-frame-3: rgb(255 255 255 / 0.56);

@@ -612,6 +612,7 @@ select.field {
 /* Entries: pictures, chips, options. */
 
 .avatar {
+  position: relative;
   display: inline-grid;
   place-items: center;
   flex: none;
@@ -631,6 +632,11 @@ select.field {
 
 .avatar[data-kind='person'] {
   border-radius: 50%;
+}
+
+.avatar[data-empty] img {
+  position: absolute;
+  opacity: 0;
 }
 
 .avatar img {

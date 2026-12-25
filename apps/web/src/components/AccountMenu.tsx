@@ -11,7 +11,7 @@ import { TokenForm } from './Servers';
 const ROLES: Partial<Record<ServerCard['you']['role'], string>> = { user: 'Member', admin: 'Owner', worker: 'Bot', ingest: 'Bot' };
 
 export function AccountMenu() {
-  const { card, server, signIn, signOut } = useSession();
+  const { card, server, problem, signIn, signOut } = useSession();
   const [theme, toggleTheme] = useTheme();
   const [signingIn, setSigningIn] = useState(false);
   const dark = theme === 'dark' || (theme === 'system' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -32,7 +32,7 @@ export function AccountMenu() {
 
   return (
     <div className="account">
-      {!signedIn && card && (
+      {!signedIn && card && !problem && (
         <Button variant="frame" icon={<LogIn size={15} />} onClick={() => setSigningIn(true)} className="account-sign-in">
           Sign in
         </Button>
