@@ -61,6 +61,34 @@ describe('accounts (admin)', () => {
   });
 });
 
+describe('reviewing who can get in', () => {
+  it('shows how each account gets in, and ends a token nobody needs', async () => {
+    const a = await account(`rev_${tag}`, '=Rev, "R"');
+    const row = async () => (await t.get('/v0/admin/users', admin)).body.find((x: any) => x.id === a.id);
+    expect(await row()).toMatchObject({ has_token: true, token_used_at: null, last_seen_at: null, sessions: 0 });
+    await t.get('/v0/server', a.auth);
+    const used = await row();
+    expect(Date.now() - Date.parse(used.token_used_at)).toBeLessThan(60_000);
+    expect(used.last_seen_at).toBe(used.token_used_at);
+    const link = (await t.post(`/v0/admin/users/${a.id}/sign-in-link`, {}, admin)).body.link as string;
+    const browser = (await t.post('/v0/auth/join', { code: link.split('#')[1] })).body.token as string;
+    const token = (await t.post(`/v0/admin/users/${a.id}/token`, {}, a.auth)).status;
+    expect(token).toBe(401);
+    expect(await row()).toMatchObject({ has_token: false, sessions: 1 });
+
+    const b = await account(`rev2_${tag}`);
+    expect((await t.del(`/v0/admin/users/${b.id}/token`, { authorization: `Bearer ${browser}` })).status).toBe(403);
+    expect((await t.del(`/v0/admin/users/${b.id}/token`, admin)).body).toEqual({ id: b.id, has_token: false });
+    expect((await t.get('/v0/me', b.auth)).status).toBe(401);
+    expect((await t.del(`/v0/admin/users/${b.id}/token`, admin)).status).toBe(404);
+
+    const file = await t.get('/v0/admin/users.csv', admin);
+    expect(file.headers.get('content-type')).toContain('text/csv');
+    const line = (file.body as string).split('\r\n').find((l) => l.startsWith(`${a.id},`))!;
+    expect(line).toContain(`${a.id},"'=Rev, ""R""",member,active,link,,1,no,,`);
+  });
+});
+
 describe('signing in', () => {
   it('the server card says who you are and which layers are yours', async () => {
     const a = await account(`card_${tag}`, 'Card');

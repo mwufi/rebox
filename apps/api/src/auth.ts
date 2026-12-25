@@ -89,18 +89,27 @@ async function verifyWorkerToken(db: Db, token: string): Promise<string | null> 
   return id;
 }
 
+/** Of a session `s`: not over, and used recently enough when the server ends idle ones (CONTRACTS §18). */
+export const liveSession = (tx: Tx, idleMinutes: number | undefined) =>
+  tx`(s.expires_at > now() ${idleMinutes ? tx`and s.last_used_at > now() - ${idleMinutes} * interval '1 minute'` : tx``})`;
+/** Use is written down once an hour, or more often when a shorter pause can end a session. */
+const notedAfter = (idleMinutes: number | undefined) => Math.min(60, (idleMinutes || Infinity) / 10);
+
 /** An account token is a live session, or the token an owner handed out; both only while the account is active. */
-async function verifyUserToken(db: Db, token: string, sessionDays: number): Promise<{ id: string; graphRole: GraphRole } | null> {
+async function verifyUserToken(db: Db, token: string, { sessionDays, idleMinutes }: Config): Promise<{ id: string; graphRole: GraphRole } | null> {
   const id = USER_TOKEN_RE.exec(token)?.[1];
   if (!id) return null;
   const hash = sha256Hex(token);
   return db.withView(NO_VIEW, async (tx) => {
-    const [row] = await tx<{ role: GraphRole; stale: boolean | null }[]>`
-      select a.role, s.last_used_at < now() - interval '1 hour' as stale
-      from account a left join account_session s on s.account_id = a.id and s.token_hash = ${hash} and s.expires_at > now()
+    const [row] = await tx<{ role: GraphRole; session: boolean; stale: boolean }[]>`
+      select a.role, s.token_hash is not null as session,
+             coalesce(case when s.token_hash is null then a.token_used_at else s.last_used_at end, '-infinity')
+               < now() - ${notedAfter(idleMinutes)} * interval '1 minute' as stale
+      from account a left join account_session s on s.account_id = a.id and s.token_hash = ${hash} and ${liveSession(tx, idleMinutes)}
       where a.id = ${id} and a.status = 'active' and (s.token_hash is not null or a.token_hash = ${hash})`;
     if (!row) return null;
-    if (row.stale) {
+    if (row.stale && !row.session) await tx`update account set last_seen_at = now(), token_used_at = now() where id = ${id}`;
+    if (row.stale && row.session) {
       await tx`
         update account_session
         set last_used_at = now(), expires_at = case when renews then now() + ${sessionDays} * interval '1 day' else expires_at end
@@ -137,7 +146,7 @@ export async function authenticate(
       role = 'worker';
       workerId = id;
     } else if (db && token.startsWith('rbxu_')) {
-      const account = await verifyUserToken(db, token, config.sessionDays);
+      const account = await verifyUserToken(db, token, config);
       if (!account) throw unauthorized();
       role = 'user';
       viewer = account.id;

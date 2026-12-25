@@ -36,6 +36,7 @@ Usage: ./rebox <command>
   template NAME [--sample]    add a starter template to a running server
   template --remove-sample    delete the sample entries
   setup-link            print the one-time link that makes the first owner
+  people                print who can get in and with what, as CSV, for an access review
   sign-in-link [ID]     print a one-time sign-in link for an account; without ID, list them
   status                version, health, last backup, what is wrong, disk space
   alerts ADDRESS        send problems to this web address (Slack, Discord, ...); off to stop
@@ -548,6 +549,11 @@ cmd_rollback() {
   mv "$home/.rollback" "$home/.rollback.done"
 }
 
+cmd_people() {
+  need_env
+  api GET /v0/admin/users.csv
+}
+
 cmd_security_log() {
   need_env
   api GET /v0/admin/log.csv
@@ -579,6 +585,7 @@ case "$command" in
   rollback) cmd_rollback "$@" ;;
   logs) cmd_logs "$@" ;;
   security-log) cmd_security_log ;;
+  people) cmd_people ;;
   stop) cmd_stop ;;
   help | -h | --help) usage ;;
   *) usage >&2; exit 2 ;;

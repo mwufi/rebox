@@ -12,9 +12,9 @@ const GROUPS = [
   { value: '', label: 'Everything' },
   { value: 'sign_in,sign_in.connected,sign_out', label: 'Sign-ins' },
   { value: 'sign_in.refused,token.refused,access.refused', label: 'Refused' },
-  { value: 'account.made,account.changed,account.token_made,account.link_made,invite.made,invite.cancelled', label: 'People' },
+  { value: 'account.made,account.changed,account.token_made,account.token_ended,account.link_made,invite.made,invite.cancelled', label: 'People' },
   { value: 'settings.changed,template.added,sample.removed,vocabulary.changed,alert.tested,bot.made,bot.changed,bot.token_made', label: 'Settings and bots' },
-  { value: 'team.exported,team.deleted,log.exported,entry.removed,removal.dismissed,removal.lifted,removal.kept_out', label: 'Data taken out or deleted' },
+  { value: 'team.exported,team.deleted,log.exported,people.exported,entry.removed,removal.dismissed,removal.lifted,removal.kept_out', label: 'Data taken out or deleted' },
 ];
 
 const HOW: Record<string, string> = { link: 'with a link', setup: 'with the setup link', token: 'with an access token', google: 'with Google', x: 'with X', cosign: 'with Cosign', sso: 'with single sign-on' };
@@ -68,6 +68,8 @@ export function whatHappened({ action, actor, target, detail: d }: SecurityEvent
     }
     case 'account.token_made':
       return `made an access token for ${whose}`;
+    case 'account.token_ended':
+      return `ended the access token of ${whose}`;
     case 'account.link_made':
       return `made a sign-in link for ${whose}`;
     case 'invite.made':
@@ -96,6 +98,8 @@ export function whatHappened({ action, actor, target, detail: d }: SecurityEvent
       return `deleted ${({ fields: 'a Team field', pipelines: 'a Team pipeline', notes: 'a Team note', tasks: 'a Team task' } as Record<string, string>)[String(d.what)] ?? 'something'}`;
     case 'log.exported':
       return 'downloaded this log';
+    case 'people.exported':
+      return 'downloaded the list of people';
     case 'entry.removed':
       return `took an entry down (removal ${target?.id})`;
     case 'removal.dismissed':
