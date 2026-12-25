@@ -96,7 +96,7 @@ All responses are JSON. Entity references in responses are `{"id","kind","name"}
 | Method + path | Returns |
 | --- | --- |
 | `GET /health` | `{"ok": true, "db": true}` |
-| `GET /v0/stats` | `{"entities": {kind: n}, "claims": n, "layers": [{id, claims}], "last_seq": n}` |
+| `GET /v0/stats` | `{"entities": {kind: n}, "claims": n, "layers": [{id, claims}], "last_seq": n}`. Every number counts only what the caller can see; `last_seq` is the newest change they can see, so it does not move when someone else writes privately |
 | `GET /v0/predicates` | `[{id, subject_kinds, object_kind, cardinality, meta}]` |
 | `GET /v0/search?q=&kind=&limit=20` | `[{"id","kind","name","score"}]` (pg_trgm on `name`, merged entities excluded) |
 | `GET /v0/entities/:id` | Entity view (below). If merged, `301`-style JSON: `{"redirect": "<into id>"}` with status 200 and the target's view under `"entity"` |
@@ -306,6 +306,8 @@ A Rebox server holds one graph with its own vocabulary. An explorer served from 
 - The explorer asks for a proof before it sends a saved token to any server other than the one that served it. The first valid proof pins that key next to the token. After that the token goes out only when whoever answers at the address proves the same key; otherwise nothing is sent and the page says the address no longer proves it is that server. Signing in again pins the new key. A server that gives no proof and was never pinned (one from before identities, or one whose `REBOX_ORIGINS` does not list its address) is treated as before.
 - Moving: run the server at its new address with that address in `REBOX_ORIGINS`, and keep something answering `GET /v0/server` at the old address with `REBOX_MOVED_TO` set to the new one, so its card carries `moved_to`. An explorer that sees `moved_to` asks the new address for a proof. It re-points its saved entry (name, token and pin) and reopens the same page there only when the proof is valid and, for a server it has pinned, shows the pinned key. Whoever answers at the old address therefore cannot send a signed-in person anywhere but the real server. Without a valid proof the explorer stays where it is.
 - The explorer saves each server's `id` and, after following a move, the addresses it used to be saved under. An old link (`/s/<old address>/…`) then opens at the new address without asking the old one. Adding a server by hand whose `id` matches a saved one re-points that entry instead of adding a second: a saved sign-in is carried over only when the new address proves the pinned key.
+
+- **What the browser is told.** Every answer carries `X-Content-Type-Options: nosniff`. An answer to a request that carried a token carries `Cache-Control: no-store`, so nothing between the server and the person keeps it for the next caller. The explorer's pages carry `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and a `Content-Security-Policy`: scripts only from this server (plus the inline ones in its own `index.html`, by hash), no plugins, no framing, requests and pictures to any address, because the explorer reads other graphs. The explorer turns a value from a graph into a link only when it is an `http(s)` address.
 
 ## 16. Accounts and personal layers (migration 0009)
 
