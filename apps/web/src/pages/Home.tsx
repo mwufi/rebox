@@ -1,5 +1,5 @@
 import { Search } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import type { EntityRef } from '../api';
 import { KindGlyph, Skel, entityPath } from '../components/bits';
 import { useOpenSearch } from '../frame/Frame';
@@ -67,6 +67,8 @@ export function HomePage() {
   const pictures = usePictures(stats.data ? kinds.map((k) => k.kind) : []);
   const total = kinds.reduce((n, k) => n + (k.count ?? 0), 0);
   const empty = stats.data !== undefined && total === 0;
+
+  if (card?.needs_template && card.you.can?.manage) return <Navigate to="/start" replace />;
 
   return (
     <div className="home">
