@@ -279,10 +279,10 @@ export async function buildTimeline(tx: Tx, id: string, kind: string, vocab: Voc
   // probe on claim_object_idx, so a hub with thousands of undated incoming edges never folds
   // them), and the first visible insert in the change feed.
   const [probe] = await tx<{ dated_in: string[]; first: { at: string; layer_id: string; predicate: string | null } | null }[]>`
-    with recursive grp(id) as (
+    with grp(id) as (
       select ${id}::text
       union
-      select e.id from entity e join grp g on e.merged_into = g.id
+      select member from entity_merge where root = ${id}
     )
     select
       array(select distinct c.predicate from claim c
