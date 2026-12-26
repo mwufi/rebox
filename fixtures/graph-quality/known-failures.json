@@ -17,12 +17,6 @@
     "where": "apps/api/src/matching.ts, inspectKeys: a single candidate is taken when no Wikidata, Open Library or X account number differs.",
     "for": ["10", "13"]
   },
-  "time-05": {
-    "fails": ["step 4 check 1"],
-    "what": "A departure that has been read is reported again when a second source confirms it with the same dates.",
-    "where": "apps/api/src/graph/operations.ts, monitor: noticed_at comes from the claim that wins now, and the newest source wins. The first time anyone recorded this ending is not used.",
-    "for": ["03", "11"]
-  },
   "evidence-03": {
     "fails": ["step 2 check 1", "step 3 check 1", "step 3 status"],
     "what": "When one bot takes back its own statement, a fact that another source still states disappears, with its evidence.",

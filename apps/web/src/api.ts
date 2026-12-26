@@ -412,6 +412,50 @@ export type PageBody = Pick<PageView, 'name' | 'description' | 'blocks'>;
 /** What a block found; which parts are there depends on what it shows. */
 export type BlockAnswer = Partial<QueryResult> & { as_of: string; groups?: Group[]; group_count?: number; ungrouped?: number };
 
+// ── Questions people fill in (docs/TEMPLATES.md) ──
+
+export interface Issue { path: string; message: string }
+export type QuestionInput = { id: string; label: string; help?: string } & (
+  | { type: 'entry'; kinds: string[] }
+  | { type: 'choice'; options: { value: string; label?: string }[]; default?: string }
+  | { type: 'text'; default?: string }
+  | { type: 'year'; min?: number; max?: number; default?: number }
+);
+export interface QuestionTemplate {
+  id: string;
+  name: string;
+  description?: string;
+  questions: {
+    id: string;
+    /** Changes when what the question asks changes. */
+    revision: string;
+    title: string;
+    note?: string;
+    /** A body of POST /v0/graph with places left open. Only the server fills them in. */
+    question: Record<string, unknown>;
+    inputs: QuestionInput[];
+    /** Also asked on the page of each entry that fits this input. */
+    profile?: { input: string; title?: string };
+    /** Why it cannot be asked of this graph any more. */
+    issues?: Issue[];
+  }[];
+}
+/** What adding a template file would do. */
+export interface TemplatePreview {
+  id: string;
+  name: string;
+  state: 'new' | 'changed' | 'installed';
+  was?: { name: string; description?: string };
+  kinds: { adds: { id: string; one: string; many: string }[]; has: string[] };
+  /** Without an `object_kind` it is a field, else a link. */
+  fields: { adds: { id: string; label: string; subject_kinds: string[]; object_kind: string | null }[]; widens: { id: string; kinds: string[] }[]; has: string[] };
+  /** `pages`: the kinds whose pages show it. */
+  questions: { id: string; title: string; state: 'new' | 'changed' | 'same'; pages: string[] }[];
+  removes: { id: string; title: string }[];
+  /** Says which graph this preview was made of. */
+  basis: string;
+}
+
 export interface SourceRecord {
   fact: Fact;
   verdict: 'selected' | 'supports' | 'differs' | 'withdrawn';
@@ -452,6 +496,10 @@ export interface ErrorBody {
   public?: boolean;
   retry_after?: number;
   details?: { index: number; message: string }[];
+  /** Of a question or a template file: each thing wrong, by its place. */
+  issues?: Issue[];
+  /** `stale_preview`: what adding the file would do now. */
+  preview?: TemplatePreview;
   /** `exists` (§19): what is already on the graph, by the key it had in the request. */
   entities?: Record<string, EntityRef>;
 }
@@ -973,6 +1021,14 @@ export function createClient(opts: ClientOptions = {}) {
     monitorEvents: (id: string, p: { unread?: boolean; limit?: number; cursor?: string } & Sig = {}) =>
       call<MonitorEvents>('GET', `/v0/me/monitors/${enc(id)}/events${qs({ unread: p.unread ? 'true' : undefined, limit: p.limit, cursor: p.cursor })}`, p),
     markEvents: (id: string, events: string[], read: boolean) => call<Monitor>('POST', `/v0/me/monitors/${enc(id)}/read`, { body: { events, read } }),
+
+    // ── Questions people fill in (docs/TEMPLATES.md) ──
+    questions: (o: Sig = {}) => call<{ templates: QuestionTemplate[] }>('GET', '/v0/questions', o),
+    fillQuestion: (body: { template: string; question: string; revision: string; values: Record<string, string | number> }, o: Sig = {}) =>
+      call<{ request: GraphQuestion; block: PageBlock }>('POST', '/v0/questions/fill', { body, ...o }),
+    questionTemplate: (id: string) => call<Record<string, unknown>>('GET', `/v0/question-templates/${enc(id)}`),
+    previewQuestions: (template: unknown) => call<TemplatePreview>('POST', '/v0/admin/question-templates/preview', { body: { template } }),
+    installQuestions: (template: unknown, basis: string) => call<{ state: TemplatePreview['state'] }>('POST', '/v0/admin/question-templates', { body: { template, basis } }),
 
     // ── Your own layers (§16) ──
     writeMine: (layer: string, claims: MyClaim[]) => call<{ written: number; minted: number }>('POST', '/v0/me/claims', { body: { layer, claims } }),

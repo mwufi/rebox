@@ -24,6 +24,7 @@ const others = (m: GraphMatch) => [
       .map(name),
   ),
 ];
+const related = (m: GraphMatch) => [...new Set((m.context ?? []).map((f) => (f.object ? name(f.subject.id === m.entity.id ? f.object : f.subject) : valueText(f.value))))];
 const percent = (s: number) => `${Math.round(s * 100)}%`;
 const left = (m: GraphMatch) => {
   if (!m.overlap) return '';
@@ -40,6 +41,12 @@ function pathSteps(m: GraphMatch) {
   for (const f of [...m.facts].reverse()) steps.unshift(f.subject.id === steps[0]!.id ? f.object! : f.subject);
   return steps;
 }
+/** The arrow before step `i` of a path, which points the way the link itself goes. */
+const arrow = (m: GraphMatch, steps: EntityRef[], i: number) => (m.facts[i - 1]!.subject.id === steps[i - 1]!.id ? ' → ' : ' ← ');
+function through(m: GraphMatch) {
+  const steps = pathSteps(m);
+  return steps.slice(1, -1).map((e, i) => (i ? arrow(m, steps, i + 1) : '') + name(e)).join('') || 'Direct';
+}
 const title = (m: GraphMatch) => (m.related ? `${name(m.related)} & ${name(m.entity)}` : name(m.entity));
 
 function columns(a: GraphAnswer, preset: string, names: Labels): [string, string, (m: GraphMatch) => [string, string]] {
@@ -53,7 +60,7 @@ function columns(a: GraphAnswer, preset: string, names: Labels): [string, string
     case 'monitor':
       return ['Linked to', 'Event date', (m) => [name(m.facts[0]?.object), dayText(m.event_at!)]];
     case 'path':
-      return ['Through', 'Distance', (m) => [pathSteps(m).slice(1, -1).map(name).join(' → ') || 'Direct', plural(m.facts.length, 'link')]];
+      return ['Through', 'Distance', (m) => [through(m), plural(m.facts.length, 'link')]];
     case 'discover':
       if (preset === 'founders')
         return ['Previous role', 'Founded', (m) => [[edgeProps(job(m)?.value), name(job(m)?.object)].filter(Boolean).join(' · '), name(company(m))]];
@@ -79,6 +86,9 @@ function columns(a: GraphAnswer, preset: string, names: Labels): [string, string
           ],
         ];
       }
+      if (preset === 'custom' && a.results.some((m) => m.context?.length)) {
+        return ['Related', 'Type', (m) => [related(m).join(', ') || '—', titled(kindLabel(m.entity.kind, 1))]];
+      }
       return [
         preset === 'themes' ? 'Theme' : preset === 'authors' ? 'Author' : 'Matched on',
         'Type',
@@ -86,6 +96,9 @@ function columns(a: GraphAnswer, preset: string, names: Labels): [string, string
       ];
   }
 }
+
+/** In a few words, why an entry is in an answer. */
+export const whyMatched = (a: GraphAnswer, m: GraphMatch, names: Labels) => columns(a, 'custom', names)[2](m)[0];
 
 function Entry({ entity }: { entity: EntityRef }) {
   return (
@@ -116,14 +129,14 @@ export function Proof({ fact: f, names }: { fact: Fact; names: Labels }) {
   );
 }
 
-/** The path is shown in walk order. Evidence below keeps the real direction of each fact. */
+/** The path is shown in walk order, and each arrow points the way its link goes. */
 function Trail({ match }: { match: GraphMatch }) {
   const steps = pathSteps(match);
   return (
     <div className="proof-trail">
       {steps.map((entity, i) => (
         <Fragment key={i}>
-          {i > 0 && <span> → </span>}
+          {i > 0 && <span>{arrow(match, steps, i)}</span>}
           <Entry entity={entity} />
         </Fragment>
       ))}
