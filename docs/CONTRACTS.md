@@ -52,7 +52,7 @@ Under RLS, Postgres uses an index only when the operator is leakproof. `value #>
 - Format: `rbx:<kind>:<id>` where `<id>` matches `[a-z0-9-]+`. Entities first written in a private layer use `local:<kind>:<prefix><id>`.
 - **Private ids.** A private layer mints only `local:` ids that carry its prefix: `t-` for `firm/*`, `u` + the first 10 hex of sha256(owner) + `-` for `user/<owner>/*`, `g` + the same for `team/<owner>/*`. The writer refuses anything else, for bots too (a bot may still name an entity that already exists and that it can see). So a private layer never takes an id a public source would mint, and no refusal tells anyone what a private layer tracks. If an older private layer did mint an `rbx:` id, the first public write that mints it takes the entity over (`rebox_publish_entities`): its home becomes the public layer, and the private claims stay private.
 - Ids are minted by the **worker resolver** and are deterministic, so retries never create duplicates:
-  - `id = base32_lower_nopad(sha256(f"{kind}|{key}|{normalized_value}"))[:20]`, using the entity's strongest identity key in this order: `wikidata`, `open_library`, `isbn`, `domain`, `github`, `x_id`, `x_handle`, `linkedin`, `hn_user`, `hn_story`, `url`, `website`, `email`, then — for minting only — `name`. (`x_id` comes before `x_handle` because a handle can pass to somebody else. Entities minted before that change keep their ids; they are found by their keys.) Keys that do not count (§4) or that pass 1 set aside (§8) are never minted from.
+  - `id = base32_lower_nopad(sha256(f"{kind}|{key}|{normalized_value}"))[:20]`, using the entity's strongest identity key in this order: `wikidata`, `open_library`, `isbn`, `cosign_id`, `domain`, `github`, `x_id`, `x_handle`, `linkedin`, `hn_user`, `hn_story`, `url`, `website`, `email`, then — for minting only — `name`. (`x_id` comes before `x_handle` because a handle can pass to somebody else. Entities minted before that change keep their ids; they are found by their keys.) Keys that do not count (§4) or that pass 1 set aside (§8) are never minted from.
   - `name` applies only to a `company` with no identity key whose folded name is not a placeholder ("stealth", "self-employed", …) and has ≥ 2 tokens or ≥ 6 characters; value = the folded name. `name` is never an identity key.
   - Any other entity with no key: `sha256(f"{kind}|src|{source}|{record}#{kind}:{normalize_name(name)}")`, where `record` is the raw record's external_id.
   - Folded name: NFKC, casefold, strip accents, trim, collapse whitespace; companies also drop one trailing `(...)`, trailing punctuation except closing brackets, a leading `the `, and trailing legal suffixes (`inc, llc, l.l.c., ltd, corp, corporation, co, gmbh, s.a., sa, plc, pbc`) repeatedly, never down to nothing. Reference: `apps/worker/rebox_worker/names.py`.
@@ -241,6 +241,13 @@ Every decision writes `resolution_log`. Batch-local cache so one batch resolves 
 
 **Rechecks** (migrations 0092 and 0150). `raw_record.checked_at` is the last time a source confirmed the stored version, `attempted_at` reserves a record for a day, and `failed_at` with `failure` (`missing`, `limited`, `unavailable`) says that an attempt failed. A connector that reads each record again has `recheck_days(ctx) -> int`. The scheduler keeps the answer in `connector_state.recheck_days`: 0 is off, null is a source that promises nothing per record. `freshness.Rechecks` reserves and settles a batch; its run counts are `recheck_due`, `recheck_attempted`, `recheck_checked`, `recheck_missing`, `recheck_limited`, `recheck_unavailable` and `recheck_deferred`.
 
+**Withdrawals** (migration 0190). A connector with `withdraws = True` takes back what its source no longer says. Each of its `source_ref`s begins with the record's own id, so that two records never share a claim.
+- After each full sync the pipeline looks for the connector's claims whose record (`claim_origin`) has a newer version or is gone, and retracts those that `extract` does not make of the record now. It reads this from the tables, so a sync that broke off leaves nothing behind. A sync with `--limit` withdraws nothing.
+- `fetch` yields `Gone(external_id)` for a record that the source no longer has. The connector decides when that is certain. `raw_record.gone_at` keeps a replay from reading it again; a new version of the record clears it.
+- An entry about which others still say something keeps its last name, as with `replay --retract-stale`.
+- **It stops when too much would go:** more than 50 facts and more than 5% of what the source says. Then nothing is withdrawn, the sync fails with `WithdrawalsRefused`, and so does the next one, until someone has looked and runs `rebox-worker sync <source> --withdraw-all`.
+- The stored files of a record that is gone stay in the raw store.
+
 ## 9. Environment variables
 
 | Var | Used by | Example |
@@ -272,6 +279,7 @@ Every decision writes `resolution_log`. Batch-local cache so one batch resolves 
 | `X_BEARER_TOKEN` | worker (optional) | enables live X connectors |
 | `ANTHROPIC_API_KEY` | worker (parsers), api (wiki) | enables AI parsing and wikis |
 | `EXA_API_KEY` | worker (optional) | enables Exa discovery |
+| `COSIGN_URL` | worker (optional) | a server with Cosign's shape to read; cosign.co is refused (SOURCES.md). The compose file does not pass it on |
 | `PARSER_MODEL` | worker | `claude-haiku-5-5` |
 | `WIKI_MODEL` | api | `claude-haiku-5-5` |
 | `WIKI_PUBLIC` | api | `false` (true lets anonymous viewers generate wikis) |
@@ -735,7 +743,7 @@ A graph can keep a live copy of a public one, such as a firm's own server of an 
 - **Ids are the same on both.** An entry that this graph's own bots or people had under another id is merged into the copy's when a website, handle or other identity says that they are the same (§4), by the rules of §21. A private entry is joined by its own space, as always.
 - **It stays current.** The server listens to the other's stream and reads each changed entry again, so new facts, corrections, withdrawals, merges, splits and takedowns arrive within seconds. After a break it goes on where it was. One API process follows a graph at a time.
 - **This graph has the last word on itself.** A merge or split made here by a steward stands. What was taken down here (§20) stays out.
-- **When something goes there, it goes here,** with one exception: an entry somebody here has said something about stays, with what they said and no more, so it may have no name.
+- **When something goes there, it goes here,** also when all that was said about it is withdrawn, with one exception: an entry somebody here has said something about stays, with what they said and no more, so it may have no name.
 - **Words.** Kinds and fields the other graph has are added here. A field that exists here with another shape is left out and listed under `skipped`.
 - **Who is answering.** The graph has to prove its identity (§15) when it is added, and again before each connection. Another graph at the same address is not read. The address must be https and public, except in development.
 - Only a graph that is open to everyone can be followed. Following says nothing about this one: no key, no name.
@@ -815,9 +823,9 @@ A server set up with `./rebox up` has no vocabulary until its owner picks a temp
 | `POST /v0/admin/template {"id", "sample?"}` | owner: adds the template's kinds and predicates, and its sample entries when `sample` is true → `{sample_facts}` |
 | `DELETE /v0/admin/sample` | owner: → `{removed, kept}` |
 
-- A template is `db/templates/<id>.sql` plus an entry in `apps/api/src/templates/`. The SQL only adds: on a predicate the graph already has it adds subject kinds and changes nothing else. A change to an existing predicate needs a migration.
-- A template that `extends` another adds both; `venture` is `people` plus funds and rounds.
-- The first template also sets `writes`, and `access` when no owner has chosen it yet (`/setup` asks). When the graph is then members-only, `people` and `venture` also give Team the CRM template `deal-flow` (§21), so the sidebar starts with **Deals**. A later template leaves all of this alone.
+- A template is `db/templates/<id>.sql` plus an entry in `apps/api/src/templates/`. The SQL only adds: on a predicate the graph already has it adds subject kinds, and to a list of options the ones that are missing, and changes nothing else. A change to an existing predicate needs a migration.
+- A template that `extends` another adds that one first, and so on down; `venture` is `people` plus funds and rounds, and `market` is `venture` plus products, valuations and what a company is.
+- The first template also sets `writes`, and `access` when no owner has chosen it yet (`/setup` asks). When the graph is then members-only, `people`, `venture` and `market` also give Team the CRM template `deal-flow` (§21), so the sidebar starts with **Deals**. A later template leaves all of this alone.
 - In the explorer, `/start` offers the templates. An owner lands there from `/setup` and from the home page while `needs_template` is set.
 - Table `template` lists the templates in use. An upgrade runs their SQL again, so new predicates arrive without a migration.
 - Sample entries live in `public/sample`, written by `sample-connector-000000` with trust 0.1. Removing the sample deletes them, except an entry that anyone has written about in another layer, private ones included: that one stays with its sample facts and counts as `kept`.

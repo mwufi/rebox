@@ -15,7 +15,9 @@ A connector is one file in this package with one class:
 
 Register it with one line in ``connectors/__init__.py``. Optional: ``enabled(ctx) -> bool``
 (e.g. False without an API token; the scheduler then skips it), and ``scheduled = False`` to
-keep a connector out of the automatic schedule (it then runs only on ``sync``/``enqueue``), and
+keep a connector out of the automatic schedule (it then runs only on ``sync``/``enqueue``),
+``withdraws = True`` to take back, after each sync, what a record does not say any more (every
+``source_ref`` then has to begin with the record's own id; ``Gone`` says that a record is gone), and
 ``recheck_days(ctx) -> int`` when it reads each record again after that many days (freshness.py).
 
 Provenance (CONTRACTS §12, see ``identity.py``): a connector writes as worker
@@ -36,7 +38,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 import httpx
 
-from ..models import ClaimInput, CursorUpdate, RawRecord, utcnow
+from ..models import ClaimInput, CursorUpdate, Gone, RawRecord, utcnow
 
 if TYPE_CHECKING:
     from ..db import Db
@@ -48,7 +50,7 @@ class Connector(Protocol):
     layer: str
     interval_s: int
 
-    def fetch(self, ctx: Ctx, cursor: dict | None) -> Iterator[RawRecord | CursorUpdate]: ...
+    def fetch(self, ctx: Ctx, cursor: dict | None) -> Iterator[RawRecord | CursorUpdate | Gone]: ...
 
     def extract(self, rec: RawRecord) -> list[ClaimInput]: ...
 

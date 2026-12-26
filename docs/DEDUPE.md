@@ -19,12 +19,12 @@ entity counts with everything already merged into it). Three phases, in order:
 
 | phase | finds | decision |
 | --- | --- | --- |
-| **1. shared key** | entities of the same kind sharing a value of `wikidata`, `domain`, `github`, `x_handle`, `x_id`, `linkedin`, `hn_user`, `open_library` or `isbn` (groups that share members are unioned) | **merge**, unless two members have *conflicting strong keys* or are only *chained* → **review** |
+| **1. shared key** | entities of the same kind sharing a value of `wikidata`, `domain`, `github`, `x_handle`, `x_id`, `linkedin`, `hn_user`, `open_library`, `isbn` or `cosign_id` (groups that share members are unioned) | **merge**, unless two members have *conflicting strong keys* or are only *chained* → **review** |
 | **2. name-only companies** | companies with no `wikidata/domain/github/x_handle/x_id/hn_user/website/url` claim at all, by folded name | **mention-only** ones (every claim in a parser layer): one keyed company with that name and it is a *safe target* → **merge** into it; one but not safe → **review** (`name_only_unsafe_target`); several → **review** (no merge); none → **merge** the mention-only ones into the one with most claims, if the name is distinctive (two words or 6+ characters), else leave them alone. **Structured** ones (any claim from another layer): one safe keyed match → **review** the pair (`name_only_structured`), else leave alone |
 | **3. name + neighbor** | same kind, the same or (people) a similar name, and an edge (either direction) to the same entity or (people) the same website | always **review**, reason `name+neighbor` |
 
-**Conflicting strong keys** (phase 1): two members with different values of `wikidata` or `x_id`
-(any kind), or of `github` or `x_handle` (people). Several `domain`s or X handles on one company are
+**Conflicting strong keys** (phase 1): two members with different values of `wikidata`, `cosign_id`
+or `x_id` (any kind), or of `github` or `x_handle` (people). Several `domain`s or X handles on one company are
 normal and do not block a merge. Two "Figma" entities with different QIDs are reviewed, not merged.
 
 **Chains** (phase 1): A shares a domain with B, and B a login with C. C is merged into A only if it

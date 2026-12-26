@@ -72,7 +72,8 @@ class Rechecks:
             return []
         self.at = self.ctx.clock()
         args = {"source": self.source, "days": days, "limit": limit, "now": self.at, "skip": list(skip)}
-        due = """layer_id = 'public' and source = %(source)s and external_id <> all(%(skip)s::text[])
+        due = """layer_id = 'public' and gone_at is null and source = %(source)s
+                   and external_id <> all(%(skip)s::text[])
                    and coalesce(checked_at, fetched_at) < %(now)s - make_interval(days => %(days)s)"""
         with self.ctx.db.view() as conn:
             count = conn.execute(f"select count(*) as n from raw_record where {due}", args).fetchone()
@@ -221,7 +222,8 @@ def freshness_report(
                  from raw_record r left join connector_state s on s.source = r.source
                 cross join lateral (
                   select coalesce(r.failed_at > coalesce(r.checked_at, r.fetched_at), false) as failed) f
-                where r.layer_id = 'public' and (%(source)s::text is null or r.source = %(source)s)
+                where r.layer_id = 'public' and r.gone_at is null
+                  and (%(source)s::text is null or r.source = %(source)s)
                 group by r.source, s.source order by r.source""",
             {"source": source, "now": now},
         ).fetchall()

@@ -6,6 +6,8 @@
 ``run_replay`` re-extract every stored raw record of a source (no fetch, cursor untouched).
 ``replay_retract_stale`` a replay, then retract the source's claims the replay no longer emits
                (``rebox-worker replay <source> --retract-stale``; see ``StaleReport``).
+``_withdraw``  at the end of a sync of a connector with ``withdraws``: take back what a record said
+               before and no longer says, and everything a record said that is gone.
 
 A flush is all-or-nothing from the pipeline's point of view: the raw index and the cursor
 only move after the flush's writes went through, and minted ids are deterministic, so a
@@ -34,6 +36,8 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
+from itertools import groupby
+from operator import itemgetter
 from typing import Any
 
 import psycopg
@@ -44,7 +48,7 @@ from .connectors.base import Connector, Ctx, is_enabled, is_scheduled
 from .db import Db
 from .freshness import remember_origins, save_policy
 from .identity import Active, RunTracker, WorkerSpec, connector_run_stats, run_kind
-from .models import ClaimInput, ClaimWrite, CursorUpdate, IdRef, RawRecord
+from .models import ClaimInput, ClaimWrite, CursorUpdate, Gone, IdRef, RawRecord
 from .rawstore import RawStore
 from .resolve import PersonKey, Resolver
 
@@ -97,13 +101,15 @@ class Deps:
 @dataclass
 class _Pending:
     records: list[tuple[RawRecord, str]] = field(default_factory=list)  # (record, store key)
+    gone: list[str] = field(default_factory=list)  # external ids
     cursor: dict[str, Any] | None = None
 
 
 # ── entry points ──────────────────────────────────────────────────────────
 
 
-def run_sync(connector: Connector, deps: Deps) -> Stats:
+def run_sync(connector: Connector, deps: Deps, *, withdraw_all: bool = False) -> Stats:
+    """``withdraw_all``: a person has looked at what ``WithdrawalsRefused`` held back, and it may go."""
     stats = Stats()
     with _source_lock(deps, connector.name), _recording(deps.db, connector, stats):
         # Connectors that read the graph (X) use the worker's pool, never a connection of their own;
@@ -121,6 +127,9 @@ def run_sync(connector: Connector, deps: Deps) -> Stats:
                     pending.cursor = item.cursor
                     _flush(connector, deps, resolver, pending, stats, runs)
                     continue
+                if isinstance(item, Gone):
+                    pending.gone.append(item.external_id)
+                    continue
                 if item.source != connector.name:  # replay iterates by connector.name; never lose records
                     raise ValueError(f"{connector.name}: fetch yielded a record for source {item.source!r}")
                 stats.fetched += 1
@@ -132,6 +141,8 @@ def run_sync(connector: Connector, deps: Deps) -> Stats:
                 if len(pending.records) >= FLUSH_RECORDS:
                     _flush(connector, deps, resolver, pending, stats, runs)
             _flush(connector, deps, resolver, pending, stats, runs)
+            if getattr(connector, "withdraws", False):
+                _withdraw(connector, deps, runs, stats, everything=withdraw_all)
     return stats
 
 
@@ -188,6 +199,9 @@ def _flush(
             raw.index(rec, key)
         pending.records.clear()
         runs.progress(stats)
+    for external_id in pending.gone:
+        deps.raw.for_layer(connector.layer).mark_gone(connector.name, external_id, deps.ctx.clock())
+    pending.gone.clear()
     if pending.cursor is not None:
         save_cursor(deps.db, connector.name, pending.cursor)
         pending.cursor = None
@@ -336,6 +350,72 @@ def _chunked(it: Iterable[RawRecord], n: int) -> Iterator[list[RawRecord]]:
             chunk = []
     if chunk:
         yield chunk
+
+
+# ── withdrawals ───────────────────────────────────────────────────────────
+
+WITHDRAW_SHARE = 0.05  # more than this share of a source's claims at once needs a person...
+WITHDRAW_FREE = 50  # ...unless it is no more than this many
+
+
+class WithdrawalsRefused(RuntimeError):
+    """So much would go at once that the source may be broken. Nothing was withdrawn."""
+
+
+# Claims whose record has another version by now, or is gone. This is read from the tables and not
+# from what the run did, so a run that stopped halfway, or was refused, leaves nothing behind.
+_OUTDATED_SQL = """
+select c.id, c.source_ref, o.external_id, r.gone_at is not null as gone
+  from claim_origin o
+  join claim c on c.id = o.claim_id and not c.retract
+  join worker w on w.id = c.worker_id and w.source = o.source and w.owner = 'rebox'
+  join raw_record r on r.layer_id = rebox_work_layer() and r.source = o.source
+                   and r.external_id = o.external_id
+ where o.layer_id = %(layer)s and o.source = %(source)s
+   and (r.gone_at is not null or r.content_hash <> o.content_hash)
+ order by o.external_id, c.id
+"""
+
+_LIVE_SQL = """
+select count(*) as n from claim c join worker w on w.id = c.worker_id and w.owner = 'rebox'
+ where c.layer_id = %(layer)s and w.source = %(source)s and not c.retract
+"""
+
+
+def _withdraw(connector: Connector, deps: Deps, runs: RunTracker, stats: Stats, *, everything: bool) -> None:
+    """Retract what the source's records said before and do not say now. A bot takes back only its own
+    words (CONTRACTS §2). An entry that others still say something about keeps its last name."""
+    args = {"layer": connector.layer, "source": connector.name}
+    also = () if connector.layer.startswith("public/") else (connector.layer,)
+    raw = deps.raw.for_layer(connector.layer)
+    with deps.db.view(also=also) as conn:
+        outdated = conn.execute(_OUTDATED_SQL, args).fetchall()
+    ids = [r["id"] for r in outdated if r["gone"]]
+    # A claim can be of an older version and still be said: it was held for review, or refused.
+    for external_id, claims in groupby((r for r in outdated if not r["gone"]), key=itemgetter("external_id")):
+        rec = raw.latest(connector.name, external_id)
+        if rec is None:
+            continue
+        try:
+            said = {c.source_ref for c in connector.extract(rec)}
+        except Exception:  # counted and logged when the record was written
+            continue
+        ids.extend(c["id"] for c in claims if c["source_ref"] not in said)
+    if not ids:
+        return
+    with deps.db.view(also=also) as conn:
+        live = conn.execute(_LIVE_SQL, args).fetchone()["n"]
+        rows = conn.execute(_STALE_ROWS_SQL, (ids,)).fetchall()
+        keep = _last_names(conn, rows, ids)
+    rows = [r for r in rows if r["id"] not in keep]
+    if not everything and len(rows) > max(WITHDRAW_FREE, WITHDRAW_SHARE * live):
+        stats.usage["withdraw_refused"] = len(rows)
+        raise WithdrawalsRefused(
+            f"{len(rows)} of {live} facts would go at once, so none did. If {connector.name} really dropped "
+            f"them, run `rebox-worker sync {connector.name} --withdraw-all`"
+        )
+    withdrawn, _, _ = _write_retractions(connector, deps, runs, rows)
+    stats.usage["withdrawn"] = withdrawn
 
 
 # ── replay --retract-stale ────────────────────────────────────────────────
@@ -538,13 +618,24 @@ def _stale_step(
     if opts.dry_run or report.refused or not rows:
         return
     assert runs is not None
+    report.retracted, rejected, report.runs = _write_retractions(connector, deps, runs, rows)
+    report.rejected += rejected
+
+
+def _write_retractions(
+    connector: Connector, deps: Deps, runs: RunTracker, rows: list[dict[str, Any]]
+) -> tuple[int, int, dict[str, int]]:
+    """Take back stored claims (``_STALE_ROWS_SQL``), each as the worker that made it: (retracted,
+    rejected, the run of each worker)."""
+    retracted = rejected = 0
+    ids: dict[str, int] = {}
     groups: dict[tuple[str, str], list[ClaimWrite]] = {}
     kinds: dict[str, tuple[str, str]] = {}
     for r in rows:
         try:
             claim = _retraction(r)
         except ValueError as e:  # e.g. stored evidence the model no longer accepts
-            report.rejected += 1
+            rejected += 1
             log.warning("cannot retract claim %s (%s): %s", r["id"], r["source_ref"], e)
             continue
         groups.setdefault((r["worker_id"], r["layer_id"]), []).append(claim)
@@ -552,14 +643,15 @@ def _stale_step(
     for (worker_id, layer), claims in groups.items():
         active = _active_for(runs, worker_id, *kinds[worker_id])
         result = deps.client.write(layer, claims, worker=worker_id, run_id=active.run_id, drop_rejected=True)
-        report.retracted += result.written
-        report.rejected += len(result.rejected)
-        report.runs[worker_id] = active.run_id
+        retracted += result.written
+        rejected += len(result.rejected)
+        ids[worker_id] = active.run_id
         u = active.stats.usage
         u["retracted_stale"] = u.get("retracted_stale", 0) + result.written
         if result.rejected:
             u["retract_rejected"] = u.get("retract_rejected", 0) + len(result.rejected)
         log.info("%s: %s retracted %d stale claims in %s", connector.name, worker_id, result.written, layer)
+    return retracted, rejected, ids
 
 
 _LAST_NAMES_SQL = """

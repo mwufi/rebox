@@ -163,8 +163,20 @@ class RawStore(ABC):
                    on conflict (layer_id, source, external_id) do update
                      set content_hash = excluded.content_hash, store_key = excluded.store_key,
                          fetched_at = excluded.fetched_at, checked_at = null, attempted_at = null,
-                         failed_at = null, failure = null""",
+                         failed_at = null, failure = null, gone_at = null""",
                 (rec.source, rec.external_id, rec.content_hash, key, rec.fetched_at),
+            )
+
+    def mark_gone(self, source: str, external_id: str, at: datetime) -> None:
+        """The source no longer has this record: it is read by nothing until it comes back."""
+        if self.db is None:
+            return
+        with self._view() as conn:
+            conn.execute(
+                """update raw_record set gone_at = %s
+                    where layer_id = rebox_work_layer() and source = %s and external_id = %s
+                      and gone_at is null""",
+                (at, source, external_id),
             )
 
     def iter(self, source: str) -> Iterator[RawRecord]:
@@ -176,7 +188,8 @@ class RawStore(ABC):
                 r["store_key"]
                 for r in conn.execute(
                     """select store_key from raw_record
-                        where source = %s and layer_id = rebox_work_layer() order by external_id""",
+                        where source = %s and layer_id = rebox_work_layer() and gone_at is null
+                        order by external_id""",
                     (source,),
                 )
             ]
@@ -265,7 +278,8 @@ class RawStore(ABC):
         with self._view() as conn:
             row = conn.execute(
                 """select store_key, content_hash from raw_record
-                    where source = %s and external_id = %s and layer_id = rebox_work_layer()""",
+                    where source = %s and external_id = %s and layer_id = rebox_work_layer()
+                      and gone_at is null""",
                 (source, external_id),
             ).fetchone()
         return (row["store_key"], row["content_hash"]) if row else None

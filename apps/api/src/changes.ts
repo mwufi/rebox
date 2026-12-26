@@ -64,7 +64,7 @@ export type Target = Change['subject'];
 export type Changes = z.infer<typeof changesBody>;
 
 /** Identity keys, strongest first, as the worker mints with them (CONTRACTS §3). */
-const MINT_ORDER = ['wikidata', 'open_library', 'isbn', 'domain', 'github', 'x_id', 'x_handle', 'linkedin', 'hn_user', 'hn_story', 'url', 'website'];
+const MINT_ORDER = ['wikidata', 'open_library', 'isbn', 'cosign_id', 'domain', 'github', 'x_id', 'x_handle', 'linkedin', 'hn_user', 'hn_story', 'url', 'website'];
 const B32 = 'abcdefghijklmnopqrstuvwxyz234567';
 
 function base32(bytes: Buffer): string {

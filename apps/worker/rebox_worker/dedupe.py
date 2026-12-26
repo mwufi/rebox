@@ -12,13 +12,15 @@ feed are written by the one place that owns merges. Review items go to ``review_
 (``kind='possible_duplicate'``), like the resolver's.
 
 1. **Shared identity key.** Un-merged entities of the same kind that share a value of
-   ``wikidata, domain, github, x_handle, x_id, linkedin, hn_user, open_library, isbn`` (one query per
-   predicate, ``claim_value_text_idx``); groups that share members are unioned. Left out: values
-   that identify nobody (``keys.why_shared``), a value more than ``keys.MAX_HOLDERS`` entities
-   carry (it only joins those that also share a name) and an X handle seen on two X accounts.
+   ``wikidata, domain, github, x_handle, x_id, linkedin, hn_user, open_library, isbn,
+   cosign_id`` (one query per predicate, ``claim_value_text_idx``); groups that share members are
+   unioned. Left out: values that identify nobody (``keys.why_shared``), a value more than
+   ``keys.MAX_HOLDERS`` entities carry (it only joins those that also share a name) and an X handle
+   seen on two X accounts.
 
-   * **Auto-merge** unless two members have *conflicting strong keys*: different ``wikidata`` or
-     ``x_id`` values (any kind), or different ``github`` / ``x_handle`` values (persons). Several
+   * **Auto-merge** unless two members have *conflicting strong keys*: different ``wikidata``,
+     ``cosign_id`` or ``x_id`` values (any kind), or different ``github`` / ``x_handle`` values
+     (persons). Several
      ``domain`` values are fine (companies have many).
    * Otherwise a review item (reason names the shared key, evidence lists the conflicts). Groups
      with a member an admin split from another member (``merge_log`` op ``split``), or that an
@@ -107,13 +109,14 @@ from .resolve import _canonicalize
 log = logging.getLogger(__name__)
 
 IDENTITY_PREDICATES = (
-    "wikidata", "domain", "github", "x_handle", "x_id", "linkedin", "hn_user", "open_library", "isbn"
-)
+    "wikidata", "domain", "github", "x_handle", "x_id", "linkedin", "hn_user", "open_library", "isbn",
+    "cosign_id",
+)  # fmt: skip
 # Any of these makes a company "keyed" (phase 2); the rest are only names.
 KEY_PREDICATES = (*IDENTITY_PREDICATES, "website", "url")
 # Two different values of one of these between two members = different things.
 STRONG_KEYS: dict[str, tuple[str, ...]] = {"person": ("wikidata", "x_id", "github", "x_handle")}
-DEFAULT_STRONG_KEYS = ("wikidata", "x_id", "open_library")
+DEFAULT_STRONG_KEYS = ("wikidata", "x_id", "open_library", "cosign_id")
 DEFAULT_KINDS = ("company", "person")
 REVIEW_KIND = "possible_duplicate"
 MAX_DEPTH = 20

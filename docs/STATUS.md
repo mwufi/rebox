@@ -68,7 +68,7 @@ How it was built:
 - **Strict name rules.** Short generic names (Ramp, Meta, Base) don't converge on their own, and borderline cases go to review. Use the Review page.
 - **Duplicate pairs left for review:** Figma (2 QIDs), OpenAI (2 QIDs), Cursor vs Anysphere.
 - **Scope.** Spider posts and depth-1 expansion phases are off to save X credit. Only davidbooth's following list has been crawled; yoni_michael is configured but not run.
-- **Cosign.** Its terms forbid automated access. Use `rebox-worker coverage` on an export you are allowed to use.
+- **Cosign.** Its terms forbid automated access without written permission. The `cosign` connector is tested on invented companies only and refuses cosign.co (SOURCES.md). Until then use `rebox-worker coverage` on an export you are allowed to use.
 
 ## Next
 

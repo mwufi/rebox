@@ -28,7 +28,7 @@ export interface CopiedEntry {
 }
 export interface CopyPage {
   entries: CopiedEntry[];
-  /** By id only: these are not on the public graph (any more). */
+  /** By id only: these are not on the public graph (any more), or nothing is said about them. */
   gone: string[];
   /** By id only: too much for one answer; ask for these again. */
   rest: string[];
@@ -69,9 +69,21 @@ export async function readCopy(tx: Tx, at: { ids: readonly string[] } | { after:
   const page = rows.slice(0, fit);
   const facts = new Map<string, CopiedFact[]>(page.map((r) => [r.id, []]));
   for (const f of await foldFacts(tx, { roots: page.filter((r) => !r.merged_into).map((r) => r.id), dir: 'out' })) facts.get(f.root)!.push(factOf(f));
-  const found = new Set(rows.map((r) => r.id));
+  // Once everything about an entry was withdrawn there is nothing to copy: it is as if it were not there.
+  const silent = page.filter((r) => !r.merged_into && facts.get(r.id)!.length === 0).map((r) => r.id);
+  const empty = new Set(
+    silent.length
+      ? (
+          await tx<{ id: string }[]>`
+            select s.id from unnest(${silent}::text[]) s(id)
+            where not exists (select 1 from claim c where c.object_id = s.id and not c.retract offset 0)
+              and not exists (select 1 from entity m where m.merged_into = s.id)`
+        ).map((r) => r.id)
+      : [],
+  );
+  const found = new Set(rows.map((r) => r.id).filter((id) => !empty.has(id)));
   return {
-    entries: page.map((r) => ({ id: r.id, ...(r.merged_into ? { merged_into: r.merged_into } : {}), facts: facts.get(r.id)! })),
+    entries: page.filter((r) => !empty.has(r.id)).map((r) => ({ id: r.id, ...(r.merged_into ? { merged_into: r.merged_into } : {}), facts: facts.get(r.id)! })),
     gone: wanted?.filter((id) => !found.has(id)) ?? [],
     rest: wanted ? rows.slice(fit).map((r) => r.id) : [],
     next: 'after' in at && (fit < rows.length || rows.length === at.limit) ? page.at(-1)!.id : null,

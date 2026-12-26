@@ -116,7 +116,7 @@ data: {"changes":[{"op":"insert","layer_id":"user/zen/sessions","subject":"local
 A server that keeps a copy of a public graph (CONTRACTS §28) reads it here. Anyone may, without a key. A graph for its members only answers 403.
 
 - `GET /v0/copy?after=<id>&limit=<1-200>` → `{"entries": [Entry], "next": id | null}`: every entry, in the order of ids compared byte by byte. A page can hold fewer than `limit` when its entries have much to say; only `next: null` is the end.
-- `POST /v0/copy {"ids": [up to 200]}` → `{"entries": [Entry], "gone": [id], "rest": [id]}`: these entries as they are now. `gone` are not on the public graph (any more); `rest` did not fit, so ask for them again.
+- `POST /v0/copy {"ids": [up to 200]}` → `{"entries": [Entry], "gone": [id], "rest": [id]}`: these entries as they are now. `gone` are not on the public graph (any more), or everything said about them was withdrawn; `rest` did not fit, so ask for them again.
 
 ```json
 { "id": "rbx:person:ana", "facts": [

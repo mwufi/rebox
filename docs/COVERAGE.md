@@ -6,7 +6,7 @@ reports which rows Rebox has, how well (facts, edges, sources, timeline) and whi
 and can queue the missing ones for the indexers. It measures the graph against a reference list
 without scraping anyone.
 
-> **Rebox does not fetch from Cosign** (or any other CRM). The list comes from an export that the
+> **The checker does not fetch from Cosign** (or any other CRM). The list comes from an export that the
 > user is permitted to use, and the checker only reads that file and the Rebox database. Even
 > `--enqueue` fetches nothing: it only adds rows to the discovery frontier for the normal,
 > budgeted indexers.

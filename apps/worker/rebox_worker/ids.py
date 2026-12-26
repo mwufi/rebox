@@ -23,6 +23,7 @@ IDENTITY_KEY_ORDER: tuple[str, ...] = (
     "wikidata",
     "open_library",
     "isbn",
+    "cosign_id",  # before domain: a domain can pass to another company, a record's id cannot
     "domain",
     "github",
     "x_id",  # before x_handle: a handle can pass to somebody else, an account id cannot

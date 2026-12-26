@@ -47,6 +47,20 @@ describe('handing out a copy', () => {
     const r = await pub.post('/v0/copy', { ids: [c('acme'), c('nothing')] });
     expect(r.body).toMatchObject({ entries: [{ id: c('acme') }], gone: [c('nothing')], rest: [] });
   });
+  it('leaves out an entry once everything about it was withdrawn, unless a link leads to it', async () => {
+    const [name, about] = [nameClaim(c('gone'), 'Gone'), fact(c('gone'), 'description', 'For now')];
+    await pub.write('public/test', [name, about]);
+    const ask = async () => (await pub.post('/v0/copy', { ids: [c('gone')] })).body;
+    expect((await ask()).entries).toHaveLength(1);
+    const link = fact(p('ana'), 'worked_at', null, { object: { id: c('gone') }, source_ref: 'gone' });
+    await pub.write('public/test', [link, { ...name, retract: true }, { ...about, retract: true }]);
+    expect(await ask()).toMatchObject({ entries: [{ id: c('gone'), facts: [] }], gone: [] });
+    await pub.write('public/test', [{ ...link, retract: true }]);
+    expect(await ask()).toMatchObject({ entries: [], gone: [c('gone')], rest: [] });
+    const all = (await pub.get('/v0/copy')).body.entries.map((e: any) => e.id);
+    expect(all).toContain(c('acme'));
+    expect(all).not.toContain(c('gone'));
+  });
   it('never holds what is private, whoever asks, and a graph for members hands out none', async () => {
     expect(JSON.stringify((await pub.get('/v0/copy', owner)).body)).not.toContain('TEAMSECRET');
     expect((await closed.get('/v0/copy', owner)).status).toBe(403);

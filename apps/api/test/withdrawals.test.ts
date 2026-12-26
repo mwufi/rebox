@@ -56,6 +56,18 @@ describe('a withdrawal by a bot', () => {
     expect(sources.map((s: any) => [s.fact.value, s.verdict])).toEqual([[10, 'selected'], [20, 'withdrawn']]);
   });
 
+  it('leaves an entry in the search under the other name the same bot gave it', async () => {
+    const [who, one, two] = [uid('company'), `Onename${tag}`, `Twoname${tag}`];
+    const claims = [{ ...nameClaim(who, one), source_ref: 'one' }, { ...nameClaim(who, two), source_ref: 'two' }];
+    await say('press', claims);
+    const found = async (q: string) => (await t.get(`/v0/search?q=${q}`)).body.map((r: any) => [r.id, r.name]);
+    expect(await found(two)).toEqual([[who, two]]);
+    await say('press', [{ ...claims[1], retract: true }]);
+    expect(await found(one)).toEqual([[who, one]]);
+    await say('press', [{ ...claims[0], retract: true }]);
+    expect(await found(one)).toEqual([]);
+  });
+
   it('hides the fact once nobody states it', async () => {
     const it = await twoSources(['directory', 'press']);
     expect(await seen(it)).toEqual({ size: undefined, page: 0, links: 0, total: 0, bySize: [], byLink: [], sorted: [200, [it.where]] });
