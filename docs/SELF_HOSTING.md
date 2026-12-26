@@ -197,7 +197,7 @@ Only the first lines of a file stay readable: when it was made, by which version
 
 ### Restore
 
-Over a running server (it asks first, and backs up what is there now):
+Over a running server (it asks first, takes the server offline, and backs up what is there now):
 
 ```bash
 ./rebox restore backups/rebox-20260101-033000-daily.tar
@@ -222,7 +222,11 @@ The old data is replaced only after the backup has been loaded and its counts ch
 ./rebox upgrade v1.2.0      # or a particular one
 ```
 
-An upgrade makes a backup first. If the new version does not start, or you don't like it, `./rebox rollback` returns to the version and the data from before. In a git clone, check out the version you want and then run `./rebox upgrade`.
+An upgrade downloads the new version, takes the server offline, makes a backup and starts the new version. **Nobody can read or change anything from the backup until the new version answers**: seconds for a small graph, longer for a large one. That way the backup holds every change that was accepted. If the backup fails or you interrupt it, the server starts again as it was; if the machine itself goes down meanwhile, run `./rebox up`.
+
+If the new version does not start, or you don't like it, `./rebox rollback` returns to the version and the data from before. It leads to the last version that worked, also when you tried another one after a failure. What was written since the upgrade is only in the backup that the rollback makes, `rebox-…-before-restore.tar`; the old version cannot open it, a newer one can. To try a failed upgrade again, run the same command again. [The upgrade rehearsal](UPGRADE_REHEARSAL.md) has a checklist.
+
+In a git clone, check out the version you want and then run `./rebox upgrade`.
 
 To check that the images were built from this repository and not changed since, with [GitHub's command line tool](https://cli.github.com):
 

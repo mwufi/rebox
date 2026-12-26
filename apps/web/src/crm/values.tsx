@@ -144,9 +144,11 @@ export function EditText({
   empty?: string;
   type?: 'text' | 'date';
   multiline?: boolean;
-  onSave: (value: string) => void;
+  /** `was` is the text when editing began: the value may have been loaded again since. */
+  onSave: (value: string, was: string) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
+  const was = useRef(value);
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const editing = draft !== null;
   useEffect(() => {
@@ -155,14 +157,19 @@ export function EditText({
 
   if (!editing) {
     return (
-      <button type="button" className="crm-value" aria-label={`${label}: ${value || 'empty'}`} onClick={() => setDraft(value)}>
+      <button type="button" className="crm-value" aria-label={`${label}: ${value || 'empty'}`} 
+        onClick={() => {
+          was.current = value;
+          setDraft(value);
+        }}
+      >
         {shown || value || <span className="crm-empty">{empty}</span>}
       </button>
     );
   }
   const done = (save: boolean) => {
     setDraft(null);
-    if (save && draft.trim() !== value) onSave(draft.trim());
+    if (save && draft.trim() !== was.current) onSave(draft.trim(), was.current);
   };
   const props = {
     ref,
@@ -203,8 +210,9 @@ export function PersonPicker({ label, value, onChange, children }: { label: stri
   );
 }
 
-/** A field's value with the right way to change it. `onSave(null)` clears it. */
-export function FieldEditor({ field, value, onSave }: { field: Field; value: unknown; onSave: (value: unknown) => void }) {
+/** A field's value with the right way to change it. `onSave(null)` clears it; `was` is what it was when typing began. */
+export function FieldEditor({ field, value, onSave }: { field: Field; value: unknown; onSave: (value: unknown, was?: unknown) => void }) {
+  const typed = (v: string, was: string) => onSave(v || null, was || null);
   const shown = <FieldValue field={field} value={value} />;
   const has = value !== null && value !== undefined;
   const open = (
@@ -216,11 +224,11 @@ export function FieldEditor({ field, value, onSave }: { field: Field; value: unk
     case 'checkbox':
       return (
         <span className="crm-value">
-          <Checkbox checked={value === true} label={field.name} onChange={onSave} />
+          <Checkbox checked={value === true} label={field.name} onChange={(v) => onSave(v)} />
         </span>
       );
     case 'member':
-      return <PersonPicker label={`${field.name}: change`} value={(value as string) ?? null} onChange={onSave} />;
+      return <PersonPicker label={`${field.name}: change`} value={(value as string) ?? null} onChange={(v) => onSave(v)} />;
     case 'select':
       return (
         <Menu
@@ -242,22 +250,22 @@ export function FieldEditor({ field, value, onSave }: { field: Field; value: unk
     }
     case 'entry':
     case 'entries':
-      return <EntriesField field={field} value={value} onSave={onSave} />;
+      return <EntriesField field={field} value={value} onSave={(v) => onSave(v)} />;
     case 'rating':
       return (
         <span className="crm-value">
-          <Rating value={(value as number) ?? null} label={field.name} onChange={onSave} />
+          <Rating value={(value as number) ?? null} label={field.name} onChange={(v) => onSave(v)} />
         </span>
       );
     case 'date':
-      return <EditText type="date" label={field.name} value={(value as string) ?? ''} shown={has && shown} onSave={(v) => onSave(v || null)} />;
+      return <EditText type="date" label={field.name} value={(value as string) ?? ''} shown={has && shown} onSave={typed} />;
     case 'url':
     case 'email':
     case 'phone': {
       const href = field.type === 'url' ? String(value) : contactHref(field.type, String(value));
       return (
         <span className="crm-entry-value">
-          <EditText label={field.name} value={(value as string) ?? ''} shown={has && shown} onSave={(v) => onSave(v || null)} />
+          <EditText label={field.name} value={(value as string) ?? ''} shown={has && shown} onSave={typed} />
           {has && (
             <a className="icon-btn sm" href={href} {...(field.type === 'url' ? { target: '_blank', rel: 'noopener noreferrer nofollow' } : {})} aria-label={`Open ${field.name}`}>
               <ArrowUpRight size={14} />
@@ -269,23 +277,23 @@ export function FieldEditor({ field, value, onSave }: { field: Field; value: unk
     case 'number':
     case 'currency':
     case 'percent':
-      return <EditText label={field.name} value={has ? String(value) : ''} shown={has && shown} onSave={(v) => onSave(v ? (parseAmount(v) ?? v) : null)} />;
+      return <EditText label={field.name} value={has ? String(value) : ''} shown={has && shown} onSave={(v, was) => onSave(v ? (parseAmount(v) ?? v) : null, was ? Number(was) : null)} />;
     default:
-      return <EditText label={field.name} multiline={field.type === 'text'} value={has ? String(value) : ''} shown={has && shown} onSave={(v) => onSave(v || null)} />;
+      return <EditText label={field.name} multiline={field.type === 'text'} value={has ? String(value) : ''} shown={has && shown} onSave={typed} />;
   }
 }
 
 /** An amount someone types: "1.2M" is fine. Calls back with null when emptied, not at all when it makes no sense. */
-export function EditMoney({ label, value, onSave }: { label: string; value: number | null; onSave: (value: number | null) => void }) {
+export function EditMoney({ label, value, onSave }: { label: string; value: number | null; onSave: (value: number | null, was: number | null) => void }) {
   const { currency } = useCrm();
   return (
     <EditText
       label={label}
       value={value === null ? '' : String(value)}
       shown={value !== null && moneyText(value, currency)}
-      onSave={(v) => {
+      onSave={(v, was) => {
         const n = v ? parseAmount(v) : null;
-        if (!v || n !== null) onSave(n);
+        if (!v || n !== null) onSave(n, was ? Number(was) : null);
       }}
     />
   );

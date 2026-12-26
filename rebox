@@ -173,7 +173,15 @@ start() {
     fi
   fi
   rm -f "$wait_log"
+  # This version works, so an upgrade that failed before is over.
+  if unfinished; then
+    grep -v '^unfinished=' "$home/.rollback" >"$home/.rollback.tmp" || true
+    mv "$home/.rollback.tmp" "$home/.rollback"
+  fi
 }
+
+# Whether the last upgrade has not led to a running server yet.
+unfinished() { grep -qx unfinished=yes "$home/.rollback" 2>/dev/null; }
 
 healthy() {
   local i
@@ -222,6 +230,39 @@ rows() { # FIELD ...: these fields of every object in the JSON list on stdin, as
       const widths = process.argv.slice(1).map((_, i) => Math.max(0, ...all.map((r) => r[i].length)));
       for (const r of all) console.log("  " + r.map((v, i) => v.padEnd(widths[i])).join("  ").trimEnd());
     });' "$@"
+}
+
+# Takes the server offline, so that no change is accepted after the backup that follows. Until
+# `unpaused`, whatever ends this script starts the same containers again, as they were.
+paused=''
+running='' # the version that runs, when `current` already points at another
+pause() {
+  paused="$(compose --profile bots ps -q api worker scheduler 2>/dev/null)" || paused=''
+  trap resume EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  compose --profile bots stop api worker scheduler >/dev/null 2>&1 || die "the server could not be stopped for the backup"
+}
+
+unpaused() { trap - EXIT HUP INT TERM; }
+
+resume() {
+  local rc=$?
+  trap - EXIT
+  trap '' HUP INT TERM
+  [ -z "$running" ] || point_at "$running"
+  if [ -n "$paused" ]; then
+    # Not `start`: that could already run another version. One id a line, so no quotes.
+    # shellcheck disable=SC2086
+    docker start $paused >/dev/null 2>&1 || true
+    if healthy; then
+      printf 'rebox: stopped before anything was changed; the server is running again\n' >&2 || true
+    else
+      printf 'rebox: the server is not answering; ./rebox logs has the reason\n' >&2 || true
+    fi
+  fi
+  exit "$rc"
 }
 
 confirm() { # QUESTION
@@ -482,7 +523,7 @@ cmd_restore() {
   [ -n "$file" ] || die "usage: ./rebox restore <file>"
   [ -f "$file" ] || die "no such file: $file"
   file="$(cd "$(dirname "$file")" && pwd)/$(basename "$file")"
-  local about m missing=''
+  local about m missing='' file_before
   about="$(manifest "$file")" || die "$file is not a Rebox backup"
   for m in $(printf '%s\n' "$about" | sed -n 's/^migrations=//p'); do
     [ -f "$code/db/migrations/$m.sql" ] || missing="$missing $m"
@@ -508,8 +549,11 @@ cmd_restore() {
   compose up -d --no-build --wait db >/dev/null 2>&1 || die "the database did not start; ./rebox logs db"
   if [ "$(compose exec -T db psql -U postgres -XAt rebox -c "select to_regclass('public.entity') is not null" 2>/dev/null)" = t ]; then
     confirm "This replaces everything on $(get REBOX_NAME)."
-    step "Backing up what is here now"
-    step "$(cmd_backup before-restore)"
+    step "Backing up what is here now. The server is offline until the restore is done"
+    pause
+    file_before="$(cmd_backup before-restore)"
+    step "$file_before"
+    unpaused
   fi
   step "Restoring"
   compose --profile bots --profile https stop api worker scheduler backup >/dev/null 2>&1 || true
@@ -565,18 +609,27 @@ cmd_upgrade() {
   from="$(version)"
   if installed; then
     to="$(fetch "${1:-}")"
-    if [ "$to" = "$from" ]; then say "Already on $from, the newest."; return; fi
+    if [ "$to" = "$from" ]; then
+      if ! unfinished; then say "Already on $from, the newest."; return; fi
+      say "$to did not start last time. Trying again."
+    fi
   else
     [ $# -eq 0 ] || die "this is a git clone: check out the version you want, then run ./rebox upgrade"
     to="$from"
   fi
   say "Upgrading from $from to $to"
-  step "Backing up first"
+  # Download or build first: the old version goes on running meanwhile, also if this fails.
+  if installed; then code="$home/versions/$to"; fi
+  images
+  if installed; then code="$home/versions/$from"; fi
+  step "Backing up first. The server is offline until the upgrade is done"
+  pause
   file="$(cmd_backup before-upgrade)"
   step "$file"
-  printf 'version=%s\nbackup=%s\n' "$from" "$file" >"$home/.rollback"
+  # After a failed upgrade, the way back is still the version that worked and its data.
+  if ! unfinished; then printf 'version=%s\nbackup=%s\nunfinished=yes\n' "$from" "$file" >"$home/.rollback"; fi
+  unpaused
   if installed; then point_at "$to"; fi
-  images
   step "Starting"
   if ! start; then
     die "$to did not start. Go back with: ./rebox rollback"
@@ -594,7 +647,7 @@ cmd_rollback() {
   confirm "Go back to $to and the data in $(basename "$file")? Anything added since then is only kept in a new backup."
   yes=1
   # The backup of today's data is made by the restore; it needs no code change first.
-  if installed; then point_at "$to"; fi
+  if installed; then running="$(version)"; point_at "$to"; fi
   cmd_restore "$file" --yes
   mv "$home/.rollback" "$home/.rollback.done"
 }

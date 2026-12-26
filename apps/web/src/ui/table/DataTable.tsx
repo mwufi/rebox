@@ -53,8 +53,10 @@ export interface DataTableProps {
   awayOf?: (row: DataRow) => string | undefined;
   /** Opens the row without leaving the page, such as in a side panel. */
   onOpen?: (row: DataRow) => void;
-  /** Saves one cell. The new value shows at once; a rejection puts the old one back and says why. */
-  onEdit?: (rowId: string, columnId: string, value: unknown) => Promise<unknown>;
+  /** Saves one cell; `was` is its value when editing began. The new value shows at once; a rejection puts the old one back and says why. */
+  onEdit?: (rowId: string, columnId: string, value: unknown, was: unknown) => Promise<unknown>;
+  /** The parent says itself why an edit was not saved. */
+  silent?: boolean;
   selected?: ReadonlySet<string>;
   onSelectedChange?: (ids: ReadonlySet<string>) => void;
   /** Buttons in the bar that appears once rows are ticked. */
@@ -72,7 +74,7 @@ interface Pending {
 const keyOf = (rowId: string, columnId: string) => `${rowId}\n${columnId}`;
 
 export function DataTable(props: DataTableProps) {
-  const { rows, columns, onEdit, empty, loading } = props;
+  const { rows, columns, onEdit, empty, loading, silent } = props;
   const phone = usePhone();
   const [pending, setPending] = useState<ReadonlyMap<string, Pending>>(new Map());
 
@@ -86,22 +88,22 @@ export function DataTable(props: DataTableProps) {
   );
 
   const edit = useCallback(
-    (row: DataRow, column: DataColumn, value: unknown) => {
+    (row: DataRow, column: DataColumn, value: unknown, was: unknown = row.values[column.id]) => {
       if (!onEdit) return;
       const key = keyOf(row.id, column.id);
       const mine: Pending = { was: row.values[column.id], value };
       setPending((m) => new Map(m).set(key, mine));
-      onEdit(row.id, column.id, value).catch((err: Error) => {
+      onEdit(row.id, column.id, value, was).catch((err: Error) => {
         setPending((m) => {
           if (m.get(key) !== mine) return m;
           const next = new Map(m);
           next.delete(key);
           return next;
         });
-        toast(`${column.label} was not saved. ${err.message}`, { tone: 'error' });
+        if (!silent) toast(`${column.label} was not saved. ${err.message}`, { tone: 'error' });
       });
     },
-    [onEdit],
+    [onEdit, silent],
   );
 
   if (!loading && rows.length === 0 && empty) return <>{empty}</>;
@@ -165,13 +167,13 @@ function Grid({
   addColumn,
   valueOf,
   edit,
-}: DataTableProps & Values & { edit: (row: DataRow, column: DataColumn, value: unknown) => void }) {
+}: DataTableProps & Values & { edit: (row: DataRow, column: DataColumn, value: unknown, was?: unknown) => void }) {
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
   const editCell = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 0, scrolled: false });
   const [active, setActive] = useState<{ r: number; c: number } | null>(null);
-  const [editing, setEditing] = useState<{ row: string; column: string } | null>(null);
+  const [editing, setEditing] = useState<{ row: string; column: string; was: unknown } | null>(null);
   const [drag, setDrag] = useState<{ id: string; width: number } | null>(null);
   const lastTick = useRef<number | null>(null);
   const withShift = useRef(false);
@@ -229,7 +231,9 @@ function Grid({
   const startEdit = (row: DataRow, column: DataColumn) => {
     if (!onEdit || !column.editable) return;
     if (column.type === 'checkbox') edit(row, column, valueOf(row, column) !== true);
-    else setEditing({ row: row.id, column: column.id });
+    // One line would lose the others: a text of several is changed where the row opens.
+    else if (column.type === 'text' && String(valueOf(row, column) ?? '').includes('\n')) open(row);
+    else setEditing({ row: row.id, column: column.id, was: valueOf(row, column) });
   };
   const stopEdit = () => {
     setEditing(null);
@@ -432,7 +436,7 @@ function Grid({
                           onCancel={stopEdit}
                           onCommit={(v) => {
                             stopEdit();
-                            if (v !== (value ?? null)) edit(row, column, v);
+                            if (v !== (editing.was ?? null)) edit(row, column, v, editing.was);
                           }}
                         />
                       ) : column.render ? (

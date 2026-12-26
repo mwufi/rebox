@@ -926,3 +926,56 @@ li:hover > .crm-reveal,
 .crm-entries > .crm-value {
   margin-left: -8px;
 }
+
+/* A shortlist, and copying to or from one. */
+
+.crm-list-who {
+  margin: 0 var(--gutter) 8px;
+}
+
+.crm-board-page > .data-table-box {
+  flex: 1;
+  min-height: 0;
+}
+
+.crm-copy {
+  max-height: min(36vh, 304px);
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.crm-copy li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+}
+
+.crm-copy li span:last-child {
+  overflow-wrap: anywhere;
+}
+
+.crm-form p,
+.crm-conflict p {
+  margin: 0;
+}
+
+.crm-conflict,
+.crm-conflict dl {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+
+.crm-conflict dt {
+  color: var(--ink-3);
+  font-size: var(--t-sm);
+}
+
+.crm-conflict dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

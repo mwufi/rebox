@@ -29,6 +29,7 @@ import {
   updatePipeline,
   updateSpace,
 } from './settings.js';
+import { createShortlist } from './shortlist.js';
 import { TEMPLATES } from './templates.js';
 import { checkRoom } from './room.js';
 import { matchEntries } from '../match.js';
@@ -116,6 +117,10 @@ export function crmRoutes({ audit, db, vocab, writer }: RouteDeps) {
   app.post('/v0/crm/:space/pipelines', async (c) => {
     const [body, v] = [await json(c), await vocab.get()];
     return c.json(await within(c, (tx, s) => createPipeline(tx, s, v, body)), 201);
+  });
+  app.post('/v0/crm/:space/shortlists', async (c) => {
+    const [body, v] = [await json(c), await vocab.get()];
+    return c.json(await within(c, (tx, s) => createShortlist(tx, s, v, body)), 201);
   });
   app.patch('/v0/crm/:space/pipelines/:id', async (c) => {
     const body = await json(c);

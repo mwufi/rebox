@@ -4,12 +4,12 @@ import { Link } from 'react-router-dom';
 import type { EntityView, GraphAnswer, GraphMatch } from '../api';
 import { useNear } from '../lib/blocks';
 import type { Values } from '../lib/explore';
-import { dateRange, displayName, shortDate } from '../lib/format';
+import { displayName } from '../lib/format';
 import { useApi, useAsync, usePredicates } from '../lib/hooks';
 import { askLink, useFilled, type InstalledQuestion } from '../lib/questions';
 import { Avatar, PrivateMark } from '../ui';
 import { entityPath } from './bits';
-import { whyMatched } from './ExploreResults';
+import { overlapDates, whyMatched } from './ExploreResults';
 import { QuestionInputs } from './QuestionInputs';
 
 const SHOWN = 4;
@@ -17,9 +17,7 @@ const SHOWN = 4;
 /** Where two entries overlapped, and when. */
 function overlapText(m: GraphMatch, now: string) {
   const org = m.facts[0]?.object;
-  const current = m.overlap!.to === now && m.facts.every((f) => !f.valid_to);
-  const dates = current ? `Since ${shortDate(m.overlap!.from)}` : dateRange(m.overlap!.from, m.overlap!.to);
-  return [org && displayName(org), dates].filter(Boolean).join(' · ');
+  return [org && displayName(org), overlapDates(m, now)].filter(Boolean).join(' · ');
 }
 
 /** The first few entries of an answer, each once, with why it is there. The most recent overlap comes first. */
