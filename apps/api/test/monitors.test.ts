@@ -105,6 +105,7 @@ describe('following a departure', () => {
     await ok(t.post(`/v0/me/monitors/${id}/read`, { events: [event.id] }, zen.auth));
     await job(ana, { value: { title: 'Principal engineer' }, valid_from: '2019-01-01', valid_to: '2024-03-01' });
     await pass();
+    await job(ana, { valid_from: '2019-01-01', valid_to: '2024-03-01' }, 'press');
     await job(old, { valid_to: '2022-02-02' }, 'press');
     await pass();
     for (const retract of [true, false]) {
