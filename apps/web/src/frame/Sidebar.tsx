@@ -1,4 +1,4 @@
-import { Activity, House, Inbox, LayoutDashboard, List, Plus, Search, Users } from 'lucide-react';
+import { Activity, Bell, House, Inbox, LayoutDashboard, List, Plus, Search, Users } from 'lucide-react';
 import { useState } from 'react';
 import { Link, NavLink, useMatch, useSearchParams } from 'react-router-dom';
 import { AccessIcon, accessName } from '../components/Audience';
@@ -11,7 +11,7 @@ import { AddServer, GraphTile, ServerSwitcher } from '../components/Servers';
 import { CrmNav } from '../crm';
 import { askAgain } from '../lib/hooks';
 import { useLive } from '../lib/live';
-import { useMonitorCounts } from '../lib/monitors';
+import { unreadText, useFollowed, useMonitorCounts } from '../lib/monitors';
 import { kindLabel } from '../lib/format';
 import { hostLabel, serverHref } from '../lib/servers';
 import { useSession } from '../lib/session';
@@ -77,6 +77,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
             <ExploreIcon />
             Explore
           </NavLink>
+          <InboxLink />
           <NavLink to="/live" className="side-item">
             <Activity size={16} aria-hidden />
             Live
@@ -112,7 +113,25 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
   );
 }
 
-/** Tables saved under a name. */
+/** What the server found for this person. It is theirs alone, so it is not there while they look as somebody else. */
+function InboxLink() {
+  const { monitors, off } = useFollowed();
+  if (off) return null;
+  const unread = unreadText(monitors);
+  return (
+    <NavLink to="/inbox" className="side-item">
+      <Bell size={16} aria-hidden />
+      <span className="side-label">Inbox</span>
+      {unread && (
+        <span className="side-hint">
+          {unread}
+          <span className="sr-only"> unread</span>
+        </span>
+      )}
+    </NavLink>
+  );
+}
+
 function ExploreIcon() {
   return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" strokeWidth="1.35">
     <circle cx="3.5" cy="8" r="2.2"/><circle cx="12" cy="3" r="2.1"/><circle cx="12" cy="13" r="2.1"/>
@@ -120,12 +139,14 @@ function ExploreIcon() {
   </svg>;
 }
 
+/** Tables saved under a name. */
 function Views() {
   const { views } = useViews();
   const [params] = useSearchParams();
   const page = useMatch('/v/:id')?.params.id;
   const open = findView(views, page ?? params.get('view'));
-  const changes = useMonitorCounts(views, open);
+  const { monitors } = useFollowed();
+  const changes = useMonitorCounts(views, open, monitors);
   const { card } = useSession();
   const [asking, setAsking] = useState(false);
   const canAdd = card?.you.role === 'user' && Boolean(card.you.spaces?.length);

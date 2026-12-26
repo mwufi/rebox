@@ -12,6 +12,7 @@ const ExplorePage = lazy(() => import('./pages/Explore'));
 const GraphPage = lazy(() => import('./pages/Graph'));
 const ViewPage = lazy(() => import('./pages/View'));
 const LivePage = lazy(() => import('./pages/Live'));
+const InboxPage = lazy(() => import('./pages/Inbox'));
 const HistoryPage = lazy(() => import('./pages/History').then((m) => ({ default: m.HistoryPage })));
 const ImportPage = lazy(() => import('./pages/Import').then((m) => ({ default: m.GraphImportPage })));
 const CrmRoutes = lazy(() => import('./crm/Pages'));
@@ -38,6 +39,7 @@ export function AppRoutes() {
         <Route element={<Layout />}>
           <Route index element={<HomePage />} />
           <Route path="explore" element={<ExplorePage />} />
+          <Route path="inbox" element={<InboxPage />} />
           <Route path="live" element={<LivePage />} />
           <Route path="search" element={<SearchPage />} />
           <Route path="e/:id" element={<EntityPage />} />

@@ -115,7 +115,8 @@ A network can also be `{"list":"local:list:…"}` or `{"ids":["…"]}`. The netw
 - `event_at` is when the change happened. `during` filters that date.
 - `noticed_at` is the later of the event and the time Rebox first recorded that boundary, from any source you can see that still says so. A second source for the same date is not news. `since` is an exclusive cutoff on this value. For late reports about older events, choose **All dates**.
 - The web app checks saved monitors while visible and shows counts in the sidebar. **Mark all read** saves the complete answer's `as_of` as the new cutoff. It is unavailable for partial answers. An API client can keep the same cutoff between polls. Monitors read currently visible links. Withdrawn facts disappear. There are no email or push notifications.
-- To have the server watch a list while no browser is open, a program can use `POST /v0/me/monitors` ([CONTRACTS.md §29](CONTRACTS.md)). The app has no button for it yet.
+- To have the server watch a list while no browser is open, sign in and choose **Follow in inbox** under a monitor of a saved list, for changes that started or ended. It asks from which date on, and that date stays fixed. A monitor that is only saved is not followed.
+- **Inbox** shows what the server found: when it happened, when Rebox learned of it, and the source. **Mark read** holds on every device. **Pause** keeps what was found, and changes recorded meanwhile show up after **Resume**. **Stop** forgets them. The inbox is private, so it is out of sight under Everyone and Team. Programs can use `/v0/me/monitors` ([CONTRACTS.md §29](CONTRACTS.md)).
 
 ## What the evidence means
 

@@ -327,6 +327,22 @@
     margin-left: 0;
   }
 }
+.follow-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin: 0 0 16px;
+  color: var(--ink-2);
+  font-size: var(--t-sm);
+}
+.follow-bar b {
+  margin-right: 6px;
+  color: var(--ink);
+}
+.follow-controls {
+  display: flex;
+}
 .explore-ask {
   padding: 22px 0 0;
 }
