@@ -10,11 +10,19 @@ import { badRequest, conflict, notFound } from '../errors.js';
 import { foldFacts } from '../fold.js';
 import { identityOf } from '../identity.js';
 
-const request = z.object({
-  list: z.string().regex(/^local:list:[a-z0-9-]+$/).max(200),
-  action: z.enum(['preview', 'share', 'revoke']),
-  revision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-}).strict();
+const request = z
+  .object({
+    list: z
+      .string()
+      .regex(/^local:list:[a-z0-9-]+$/)
+      .max(200),
+    action: z.enum(['preview', 'share', 'revoke']),
+    revision: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+  })
+  .strict();
 const link = z.object({ token: z.string().regex(/^[0-9a-f]{64}$/) }).strict();
 const publicView = { visible: [], writable: [], allPublic: true };
 
@@ -22,12 +30,14 @@ async function publicEntries(tx: Tx, ids: string[]) {
   const canonical = await canonicalIds(tx, ids);
   const unique = [...new Set(canonical.values())].filter((id) => id.startsWith('rbx:'));
   const refs = await entityRefs(tx, unique);
-  return unique.flatMap((id) => {
-    const e = refs.get(id);
-    if (!e || e.kind === 'list') return [];
-    // No private overrides, external avatar requests, source refs, notes or author identities.
-    return [{ id, kind: e.kind, name: e.name }];
-  }).sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id));
+  return unique
+    .flatMap((id) => {
+      const e = refs.get(id);
+      if (!e || e.kind === 'list') return [];
+      // No private overrides, external avatar requests, source refs, notes or author identities.
+      return [{ id, kind: e.kind, name: e.name }];
+    })
+    .sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id));
 }
 
 export function shareRoutes({ db, settings, audit }: RouteDeps) {
@@ -61,7 +71,7 @@ export function shareRoutes({ db, settings, audit }: RouteDeps) {
       const facts = await foldFacts(tx, { roots: [list], dir: 'out', predicates: ['name', 'includes', 'includes_remote'] });
       const title = facts.find((f) => f.predicate === 'name')?.value;
       if (typeof title !== 'string' || !title.trim()) throw notFound();
-      const ids = [...new Set(facts.flatMap((f) => f.predicate === 'includes' && f.other?.startsWith('rbx:') ? [f.other] : []))];
+      const ids = [...new Set(facts.flatMap((f) => (f.predicate === 'includes' && f.other?.startsWith('rbx:') ? [f.other] : [])))];
       const [shared] = await tx<{ nonce: string; title: string; entries: string[]; shared_at: Date }[]>`
         select nonce, title, entries, shared_at from list_share where list_id = ${list} and owner = ${owner}`;
       return { title, ids, shared, total: facts.filter((f) => f.predicate !== 'name').length };
@@ -101,14 +111,16 @@ export function shareRoutes({ db, settings, audit }: RouteDeps) {
     const q = link.safeParse(await c.req.json().catch(() => null));
     if (!q.success) throw notFound();
     const verifier = sha256Hex(q.data.token);
-    return c.json(await db.withView(publicView, async (tx) => {
-      await tx`select set_config('rebox.list_verifier', ${verifier}, true)`;
-      const [row] = await tx<{ title: string; entries: string[]; shared_at: Date }[]>`
+    return c.json(
+      await db.withView(publicView, async (tx) => {
+        await tx`select set_config('rebox.list_verifier', ${verifier}, true)`;
+        const [row] = await tx<{ title: string; entries: string[]; shared_at: Date }[]>`
         select s.title, s.entries, s.shared_at from list_share s
         join account a on a.id = s.owner and a.status = 'active' where s.verifier = ${verifier}`;
-      if (!row) throw notFound('The link is no longer available.');
-      return { title: row.title, shared_at: row.shared_at, entries: await publicEntries(tx, row.entries) };
-    }));
+        if (!row) throw notFound('The link is no longer available.');
+        return { title: row.title, shared_at: row.shared_at, entries: await publicEntries(tx, row.entries) };
+      }),
+    );
   });
   return app;
 }

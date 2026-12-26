@@ -9,12 +9,16 @@ import { GRAPH_VIEW, type View } from './views';
 export function useMonitorCounts(views: View[], open?: View) {
   const client = useApi();
   const { card, lens } = useSession();
-  const watching = useMemo(() => views.filter((v) => v !== open && v.kind === GRAPH_VIEW &&
-    !v.shared && new URLSearchParams(v.params).get('op') === 'monitor'), [views, open]);
+  const watching = useMemo(
+    () => views.filter((v) => v !== open && v.kind === GRAPH_VIEW && !v.shared && new URLSearchParams(v.params).get('op') === 'monitor'),
+    [views, open],
+  );
   const enabled = watching.length > 0 && lens === 'me' && !!card;
   const { data } = useAsync(enabled ? 'predicates' : null, (signal) => client.predicates({ signal }));
-  const queue = useMemo(() => enabled && data && card ? { vocabulary: choices(data, card.kinds), watching, client } : null,
-    [enabled, data, card, watching, client]);
+  const queue = useMemo(
+    () => (enabled && data && card ? { vocabulary: choices(data, card.kinds), watching, client } : null),
+    [enabled, data, card, watching, client],
+  );
   const [state, set] = useState<{ queue: typeof queue; counts: Map<View, string> }>();
   useEffect(() => {
     if (!queue) return;

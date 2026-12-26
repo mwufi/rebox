@@ -49,7 +49,10 @@ export async function findByName(tx: Tx, wanted: readonly { kind: string; name: 
       join entity e on e.id = s.entity_id and e.kind = x.kind
     union
     select x.i, e.id from x join own o on o.name = x.name join entity e on e.id = o.subject and e.kind = x.kind`;
-  const canon = await canonicalIds(tx, hits.map((h) => h.id));
+  const canon = await canonicalIds(
+    tx,
+    hits.map((h) => h.id),
+  );
   // The search index can still contain a previous name, a merged alias, or a name
   // overridden in this view. Check the actual winning name before offering it.
   const names = new Map<string, string>();
@@ -83,11 +86,13 @@ const stable = ['wikidata', 'open_library', 'x_id'];
  * identifier, a name alone or a key shared by many entries can never decide a match. */
 export async function inspectKeys(tx: Tx, wanted: readonly Wanted[], publicOnly = false): Promise<Inspection[]> {
   const result: Inspection[] = wanted.map(() => ({ id: null, review: false, candidates: [], ignored: [] }));
-  const rows = wanted.flatMap((w, i) => w.keys.flatMap((k) => {
-    if (!isShared(w.kind, k.predicate, k.value, w.name)) return [{ i, kind: w.kind, ...k }];
-    result[i]!.ignored.push(k.predicate);
-    return [];
-  }));
+  const rows = wanted.flatMap((w, i) =>
+    w.keys.flatMap((k) => {
+      if (!isShared(w.kind, k.predicate, k.value, w.name)) return [{ i, kind: w.kind, ...k }];
+      result[i]!.ignored.push(k.predicate);
+      return [];
+    }),
+  );
   if (!rows.length) return result;
   // Never fold an unbounded set of candidates for a shared key. Count distinct
   // canonical holders, not the sources repeating one person's identifier.
@@ -134,8 +139,9 @@ export async function inspectKeys(tx: Tx, wanted: readonly Wanted[], publicOnly 
   }
   for (const [i, out] of result.entries()) {
     const w = wanted[i]!;
-    const ambiguous = stable.filter((p) => (p !== 'x_id' || w.kind === 'person') &&
-      new Set(w.keys.filter((k) => k.predicate === p).map((k) => k.value)).size > 1);
+    const ambiguous = stable.filter(
+      (p) => (p !== 'x_id' || w.kind === 'person') && new Set(w.keys.filter((k) => k.predicate === p).map((k) => k.value)).size > 1,
+    );
     if (ambiguous.length) {
       out.review = true;
       for (const c of out.candidates) c.conflicts = [...new Set([...c.conflicts, ...ambiguous])];
@@ -154,11 +160,14 @@ export async function findByKeys(tx: Tx, wanted: readonly Wanted[]): Promise<str
   return (await inspectKeys(tx, wanted)).map((m) => m.candidates.map((c) => c.id));
 }
 
-export const resolveRequest = z.object({
-  kind: z.string().min(1).max(100),
-  name: z.string().trim().min(1).max(300).optional(),
-  keys: z.record(z.string().min(1).max(100), z.string().trim().min(1).max(1000)).default({}),
-}).strict().refine((q) => Object.keys(q.keys).length <= 20 && (!!q.name || Object.keys(q.keys).length > 0));
+export const resolveRequest = z
+  .object({
+    kind: z.string().min(1).max(100),
+    name: z.string().trim().min(1).max(300).optional(),
+    keys: z.record(z.string().min(1).max(100), z.string().trim().min(1).max(1000)).default({}),
+  })
+  .strict()
+  .refine((q) => Object.keys(q.keys).length <= 20 && (!!q.name || Object.keys(q.keys).length > 0));
 
 export async function resolveIdentity(tx: Tx, vocab: Vocab, q: z.infer<typeof resolveRequest>) {
   if (!vocab.kinds.has(q.kind)) throw badRequest('Unknown kind');
@@ -172,7 +181,10 @@ export async function resolveIdentity(tx: Tx, vocab: Vocab, q: z.infer<typeof re
     const [names] = await findByName(tx, [{ kind: q.kind, name: q.name }]);
     for (const id of names!.sort().slice(0, 10)) match.candidates.push({ id, matched: ['name'], conflicts: [] });
   }
-  const refs = await entityRefs(tx, match.candidates.map((c) => c.id));
+  const refs = await entityRefs(
+    tx,
+    match.candidates.map((c) => c.id),
+  );
   const candidates = match.candidates.flatMap(({ id, matched, conflicts }) => {
     const entity = refs.get(id);
     if (!entity || (matched[0] === 'name' && entity.name?.trim().toLowerCase() !== q.name?.toLowerCase())) return [];

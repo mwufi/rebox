@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { TEMPLATES } from '../src/templates/index.js';
 import { sampleCount } from '../src/templates/sample.js';
@@ -112,6 +113,20 @@ describe('starter templates', () => {
     await t.patch('/v0/settings', { access: 'public' }, admin);
     await apply('people');
     expect(await card()).toMatchObject({ access: 'public', writes: 'closed' });
+  });
+
+  it('runs the documented graph questions on the combined samples', async () => {
+    await apply('venture', true);
+    await apply('books', true);
+    const guide = readFileSync(new URL('../../../docs/GRAPH.md', import.meta.url), 'utf8');
+    const questions = [...guide.matchAll(/```json\n([^`]*)```/g)].map((m) => JSON.parse(m[1]!));
+    expect(new Set(questions.map((q) => q.op)).size).toBe(6);
+    for (const q of questions) {
+      const answer = await t.post('/v0/graph', q, admin);
+      expect(answer.status, JSON.stringify(q)).toBe(200);
+      expect(answer.body.truncated).toBe(false);
+      expect(answer.body.results.length).toBeGreaterThan(0);
+    }
   });
 
   it('leaves the switches and the changed fields of a graph in use alone', async () => {

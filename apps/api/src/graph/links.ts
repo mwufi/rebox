@@ -17,7 +17,7 @@ const ROOTS = 600;
 const STEPS = 12_000;
 const HUBS = 12;
 const EACH = 1_200;
-export const reverse = (dir: Direction) => dir === 'out' ? 'in' : dir === 'in' ? 'out' : 'both';
+export const reverse = (dir: Direction) => (dir === 'out' ? 'in' : dir === 'in' ? 'out' : 'both');
 
 /** In paths, lists are not a relationship between their members. Never infer a social tie from a saved item. */
 export class Neighborhood {
@@ -26,7 +26,10 @@ export class Neighborhood {
   private hubReads = HUBS;
   private readonly allowed: Set<string>;
 
-  constructor(readonly tx: Tx, vocab: Vocab) {
+  constructor(
+    readonly tx: Tx,
+    vocab: Vocab,
+  ) {
     this.allowed = new Set([...vocab.predicates.values()].filter((p) => p.object_kind && !p.meta.hidden && p.id !== 'includes').map((p) => p.id));
   }
 
@@ -55,8 +58,11 @@ export class Neighborhood {
     if (!wanted.length) return [];
     const roots = this.cap([...new Set(ids)], ROOTS);
     const links: Link[] = [];
-    for (const side of dir === 'both' ? ['out', 'in'] as const : [dir]) {
-      if (this.remaining <= 0) { this.truncated = true; break; }
+    for (const side of dir === 'both' ? (['out', 'in'] as const) : [dir]) {
+      if (this.remaining <= 0) {
+        this.truncated = true;
+        break;
+      }
       const rows = await this.read(roots, side, wanted);
       for (const row of rows) {
         if (!row.other || row.other === row.root) continue;
@@ -86,13 +92,18 @@ export class Neighborhood {
     let bound = 0;
     for (const { root, n } of sizes) {
       if (n > cap) hubs.push(root);
-      else if (bound + n <= this.remaining) { ordinary.push(root); bound += n; }
-      else this.truncated = true;
+      else if (bound + n <= this.remaining) {
+        ordinary.push(root);
+        bound += n;
+      } else this.truncated = true;
     }
     const rows = await foldFacts(tx, { roots: ordinary, dir, edgesOnly: true, predicates });
     this.remaining -= rows.length;
     for (const root of hubs) {
-      if (this.remaining <= 0 || this.hubReads-- <= 0) { this.truncated = true; break; }
+      if (this.remaining <= 0 || this.hubReads-- <= 0) {
+        this.truncated = true;
+        break;
+      }
       const limit = Math.min(this.remaining, EACH);
       const page = await foldEdgePage(tx, { root, dir, predicates, after: null, limit: limit + 1 });
       const kept = this.cap(page, limit);

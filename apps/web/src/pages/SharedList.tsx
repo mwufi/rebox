@@ -44,31 +44,62 @@ export function ShareList({ list }: { list: MyList }) {
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => { setError(''); setOpen(next); }}
+      onOpenChange={(next) => {
+        setError('');
+        setOpen(next);
+      }}
       trigger={<Button>Share</Button>}
       title={`Share ${list.name}`}
-      actions={data && <>
-        {url && <Button variant="ghost" disabled={pending} onClick={() => void change(true)}>Revoke link</Button>}
-        {(!url || data.changed) && <Button variant="primary" disabled={pending || !data.entries.length} onClick={() => void change()}>
-          {url ? 'Update snapshot' : 'Create link'}
-        </Button>}
-        {url && !data.changed && <Button variant="primary" onClick={() => void copy()}>Copy link</Button>}
-      </>}
+      actions={
+        data && (
+          <>
+            {url && (
+              <Button variant="ghost" disabled={pending} onClick={() => void change(true)}>
+                Revoke link
+              </Button>
+            )}
+            {(!url || data.changed) && (
+              <Button variant="primary" disabled={pending || !data.entries.length} onClick={() => void change()}>
+                {url ? 'Update snapshot' : 'Create link'}
+              </Button>
+            )}
+            {url && !data.changed && (
+              <Button variant="primary" onClick={() => void copy()}>
+                Copy link
+              </Button>
+            )}
+          </>
+        )
+      }
     >
       {preview.error && <p role="alert">{preview.error.message}</p>}
       {preview.loading && <SkelRows n={3} h={36} />}
-      {data && <div className="share-review">
-        <p>{data.access === 'private' ? 'Members with the link' : 'Anyone with the link'} can read the list title and open these entries. Your notes stay private.</p>
-        {url && <input className="field" aria-label="Read-only link" readOnly value={url} onFocus={(e) => e.target.select()} />}
-        {data.changed && <p className="share-warning">The link still shows the earlier snapshot. Update it to share these changes.</p>}
-        <ul aria-label="Entries to share">
-          {data.entries.map((e) => <li key={e.id}><span>{displayName(e)}</span><span className="muted">{kindLabel(e.kind, 1)}</span></li>)}
-        </ul>
-        {!data.entries.length && <p>Add a public entry from {list.shelf.name} to create a snapshot.</p>}
-        {data.omitted > 0 && <p className="muted">{plural(data.omitted, 'private or external entry', 'private or external entries')} excluded.</p>}
-        {!!data.entries.length && !data.changed && <p className="muted">Later additions stay private until you update the snapshot.</p>}
-      </div>}
-      {error && <p role="alert" className="server-error">{error}</p>}
+      {data && (
+        <div className="share-review">
+          <p>
+            {data.access === 'private' ? 'Members with the link' : 'Anyone with the link'} can read the list title and open these entries. Your notes
+            stay private.
+          </p>
+          {url && <input className="field" aria-label="Read-only link" readOnly value={url} onFocus={(e) => e.target.select()} />}
+          {data.changed && <p className="share-warning">The link still shows the earlier snapshot. Update it to share these changes.</p>}
+          <ul aria-label="Entries to share">
+            {data.entries.map((e) => (
+              <li key={e.id}>
+                <span>{displayName(e)}</span>
+                <span className="muted">{kindLabel(e.kind, 1)}</span>
+              </li>
+            ))}
+          </ul>
+          {!data.entries.length && <p>Add a public entry from {list.shelf.name} to create a snapshot.</p>}
+          {data.omitted > 0 && <p className="muted">{plural(data.omitted, 'private or external entry', 'private or external entries')} excluded.</p>}
+          {!!data.entries.length && !data.changed && <p className="muted">Later additions stay private until you update the snapshot.</p>}
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="server-error">
+          {error}
+        </p>
+      )}
     </Dialog>
   );
 }
@@ -79,8 +110,9 @@ export function SharedPage() {
   const { card, lens } = useSession();
   const token = new URLSearchParams(hash.slice(1)).get('list');
   const [refresh, setRefresh] = useState(0);
-  const { data, loading } = useAsync(token ? `snapshot:${token}:${refresh}` : null,
-    (signal) => client.sharedList(token!, { signal }), { cache: false });
+  const { data, loading } = useAsync(token ? `snapshot:${token}:${refresh}` : null, (signal) => client.sharedList(token!, { signal }), {
+    cache: false,
+  });
   useTitle(data?.title ?? 'Shared list');
   useEffect(() => {
     const again = () => setRefresh((n) => n + 1);
@@ -91,14 +123,25 @@ export function SharedPage() {
   if (!data) return <EmptyState title="This list is unavailable">Check the link or ask the owner for a new one.</EmptyState>;
   return (
     <div className="shared-list">
-      <PageHeader title={data.title} count={data.entries.length}
-        actions={card?.you.role === 'user' && lens === 'me' && data.entries.length > 0 &&
-          <SaveMany inline ids={new Set(data.entries.map((e) => e.id))} onDone={() => {}} />} />
+      <PageHeader
+        title={data.title}
+        count={data.entries.length}
+        actions={
+          card?.you.role === 'user' &&
+          lens === 'me' &&
+          data.entries.length > 0 && <SaveMany inline ids={new Set(data.entries.map((e) => e.id))} onDone={() => {}} />
+        }
+      />
       <p className="muted">Read-only snapshot{data.shared_at && ` from ${dayText(data.shared_at)}`}</p>
       <ul>
-        {data.entries.map((e) => <li key={e.id}>
-          <Link to={entityPath(e.id)}><span>{displayName(e)}</span><span className="muted">{kindLabel(e.kind, 1)}</span></Link>
-        </li>)}
+        {data.entries.map((e) => (
+          <li key={e.id}>
+            <Link to={entityPath(e.id)}>
+              <span>{displayName(e)}</span>
+              <span className="muted">{kindLabel(e.kind, 1)}</span>
+            </Link>
+          </li>
+        ))}
       </ul>
       {!data.entries.length && <EmptyState title="No entries are available" />}
     </div>

@@ -25,25 +25,46 @@ const network = z.union([
 ]);
 
 const step = z.object({ dir: z.enum(['in', 'out']), predicates: z.array(predicate).min(1).max(16) }).strict();
-const traversal = z.object({
-  op: z.literal('discover'),
-  from: z.union([id, z.object({ find: predicate, where: z.array(filterSchema).max(10) }).strict()]),
-  paths: z.array(z.array(step).min(1).max(4)).min(1).max(4),
-  include: z.array(step).max(4).optional(),
-  kinds: z.array(predicate).min(1).max(16).optional(),
-  limit,
-}).strict();
+const traversal = z
+  .object({
+    op: z.literal('discover'),
+    from: z.union([id, z.object({ find: predicate, where: z.array(filterSchema).max(10) }).strict()]),
+    paths: z.array(z.array(step).min(1).max(4)).min(1).max(4),
+    include: z.array(step).max(4).optional(),
+    kinds: z.array(predicate).min(1).max(16).optional(),
+    limit,
+  })
+  .strict();
 
-export const graphRequest = z.discriminatedUnion('op', [
-  z.object({ op: z.literal('shared'), ...walk, to: id, kinds: z.array(predicate).min(1).max(16).optional(), limit }).strict(),
-  z.object({ op: z.literal('path'), ...walk, to: id, depth: z.number().int().min(1).max(6).default(4) }).strict(),
-  z.object({ op: z.literal('similar'), ...walk, kinds: z.array(predicate).min(1).max(16).optional(), limit }).strict(),
-  z.object({ op: z.literal('overlap'), from: id.optional(), via: id.optional(), predicate,
-    during: dateRange.optional(), limit }).strict(),
-  z.object({ op: z.literal('discover'), find: predicate, where: z.array(filterSchema).max(10), include: z.array(step).max(4).optional(), cursor: z.string().nullish(), limit }).strict(),
-  z.object({ op: z.literal('monitor'), network, predicate, event: z.enum(['started', 'ended', 'updated']),
-    during: dateRange.optional(), since: z.string().refine(isIsoDate).optional(), limit }).strict(),
-]).or(traversal);
+export const graphRequest = z
+  .discriminatedUnion('op', [
+    z.object({ op: z.literal('shared'), ...walk, to: id, kinds: z.array(predicate).min(1).max(16).optional(), limit }).strict(),
+    z.object({ op: z.literal('path'), ...walk, to: id, depth: z.number().int().min(1).max(6).default(4) }).strict(),
+    z.object({ op: z.literal('similar'), ...walk, kinds: z.array(predicate).min(1).max(16).optional(), limit }).strict(),
+    z.object({ op: z.literal('overlap'), from: id.optional(), via: id.optional(), predicate, during: dateRange.optional(), limit }).strict(),
+    z
+      .object({
+        op: z.literal('discover'),
+        find: predicate,
+        where: z.array(filterSchema).max(10),
+        include: z.array(step).max(4).optional(),
+        cursor: z.string().nullish(),
+        limit,
+      })
+      .strict(),
+    z
+      .object({
+        op: z.literal('monitor'),
+        network,
+        predicate,
+        event: z.enum(['started', 'ended', 'updated']),
+        during: dateRange.optional(),
+        since: z.string().refine(isIsoDate).optional(),
+        limit,
+      })
+      .strict(),
+  ])
+  .or(traversal);
 
 export type GraphRequest = z.infer<typeof graphRequest>;
 type Request<K extends GraphRequest['op']> = Extract<GraphRequest, { op: K }>;
@@ -65,7 +86,7 @@ function bounds(d?: Window): [number, number] {
   return [d?.from ? isoToMs(d.from) : -Infinity, d?.to ? isoToMs(d.to) + (d.to.length === 10 ? 86_399_999 : 0) : Infinity];
 }
 
-const cmp = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const asIso = (time: number) => new Date(time).toISOString();
 
 async function shared(g: Neighborhood, q: Request<'shared'>): Promise<Match[]> {
@@ -81,7 +102,10 @@ async function shared(g: Neighborhood, q: Request<'shared'>): Promise<Match[]> {
       pairs.set(link.next, { entity: link.next, links: [other, link] });
     }
   }
-  return g.cap([...pairs.values()].sort((a, b) => cmp(a.entity, b.entity)), q.limit);
+  return g.cap(
+    [...pairs.values()].sort((a, b) => cmp(a.entity, b.entity)),
+    q.limit,
+  );
 }
 
 /** Meet in the middle. Two people connected through a large company can meet
@@ -90,7 +114,8 @@ async function path(g: Neighborhood, q: Request<'path'>): Promise<Match[]> {
   const [start, end] = await g.resolve([q.from, q.to]);
   if (start === end) return [{ entity: end!, links: [] }];
   const side = (id: string) => ({ seen: new Map<string, Link[]>([[id, []]]), frontier: [id] });
-  const left = side(start!), right = side(end!);
+  const left = side(start!),
+    right = side(end!);
   for (let i = 0; i < q.depth; i++) {
     const forwards = left.frontier.length === right.frontier.length ? i % 2 === 0 : left.frontier.length < right.frontier.length;
     const here = forwards ? left : right;
@@ -125,9 +150,16 @@ async function similar(g: Neighborhood, q: Request<'similar'>): Promise<Match[]>
   const feature = (l: Link) => `${l.row.predicate}|${l.dir}|${l.next}`;
   const base = new Map((await g.links([root!], q.dir, q.predicates)).map((l) => [feature(l), l]));
   if (!base.size) return [];
-  const others = await g.links([...base.values()].map((l) => l.next), reverse(q.dir), q.predicates);
-  const candidates = new Set(others.filter((l) => l.next !== root && kinds.has(l.next.split(':')[1]!) &&
-    base.has(`${l.row.predicate}|${reverse(l.dir)}|${l.at}`)).map((l) => l.next));
+  const others = await g.links(
+    [...base.values()].map((l) => l.next),
+    reverse(q.dir),
+    q.predicates,
+  );
+  const candidates = new Set(
+    others
+      .filter((l) => l.next !== root && kinds.has(l.next.split(':')[1]!) && base.has(`${l.row.predicate}|${reverse(l.dir)}|${l.at}`))
+      .map((l) => l.next),
+  );
   const byId = new Map<string, Map<string, Link>>();
   for (const link of await g.links([...candidates], q.dir, q.predicates)) {
     const items = byId.get(link.at) ?? new Map<string, Link>();
@@ -139,18 +171,23 @@ async function similar(g: Neighborhood, q: Request<'similar'>): Promise<Match[]>
     const common = [...items.keys()].filter((f) => base.has(f));
     if (!common.length) continue;
     matches.push({
-      entity, shared: common.length, score: common.length / (base.size + items.size - common.length),
+      entity,
+      shared: common.length,
+      score: common.length / (base.size + items.size - common.length),
       links: common.slice(0, 4).flatMap((f) => [base.get(f)!, items.get(f)!]),
     });
   }
-  return g.cap(matches.sort((a, b) => b.score! - a.score! || b.shared! - a.shared! || cmp(a.entity, b.entity)), q.limit);
+  return g.cap(
+    matches.sort((a, b) => b.score! - a.score! || b.shared! - a.shared! || cmp(a.entity, b.entity)),
+    q.limit,
+  );
 }
 
 function span(edge: FoldedRow, now: number): [number, number] | null {
   const from = edge.valid_from?.getTime() ?? edge.valid_to?.getTime();
   if (from === undefined) return null;
   const past = (edge.value as { status?: string } | null)?.status === 'past';
-  const to = POINT_IN_TIME.has(edge.predicate) ? from : edge.valid_to?.getTime() ?? (past ? from : now);
+  const to = POINT_IN_TIME.has(edge.predicate) ? from : (edge.valid_to?.getTime() ?? (past ? from : now));
   return [from, to];
 }
 
@@ -169,8 +206,12 @@ async function overlap(g: Neighborhood, q: Request<'overlap'>, now: number) {
   const mine = starts.map((l): Link => ({ at: l.next, next: l.at, dir: 'in', row: { ...l.row, root: l.next, other: l.at } }));
   for (const link of [...mine, ...links.filter((l) => l.next !== root)]) {
     const period = span(link.row, now);
-    if (!period) { unknown_dates++; continue; }
-    const start = Math.max(lower, period[0]), end = Math.min(upper, period[1]);
+    if (!period) {
+      unknown_dates++;
+      continue;
+    }
+    const start = Math.max(lower, period[0]),
+      end = Math.min(upper, period[1]);
     if (start > end) continue;
     const group = at.get(link.at) ?? [];
     group.push({ link, start, end });
@@ -188,7 +229,9 @@ async function overlap(g: Neighborhood, q: Request<'overlap'>, now: number) {
         if (second.start > first.end) break;
         if (first.link.next === second.link.next || second.end < first.start) continue;
         matches.push({
-          entity: second.link.next, related: first.link.next, links: [first.link, second.link],
+          entity: second.link.next,
+          related: first.link.next,
+          links: [first.link, second.link],
           overlap: { from: asIso(Math.max(first.start, second.start)), to: asIso(Math.min(first.end, second.end)) },
         });
         if (matches.length > q.limit) break outer;
@@ -212,10 +255,11 @@ async function members(g: Neighborhood, network: Request<'monitor'>['network']):
   for (let i = 0; i < network.depth && frontier.length; i++) {
     const links = await g.links(frontier, network.dir, network.predicates);
     frontier = [];
-    for (const link of links) if (!visited.has(link.next)) {
-      frontier.push(link.next);
-      visited.add(link.next);
-    }
+    for (const link of links)
+      if (!visited.has(link.next)) {
+        frontier.push(link.next);
+        visited.add(link.next);
+      }
   }
   visited.delete(root!);
   return [...visited];
@@ -229,7 +273,10 @@ async function monitor(g: Neighborhood, q: Request<'monitor'>, now: number): Pro
   const [lo, hi] = bounds(q.during);
   const since = q.since ? isoToMs(q.since) : -Infinity;
   const tx = g.tx;
-  const stamps = q.event === 'updated' || !links.length ? [] : await tx<{ id: string; at: Date }[]>`
+  const stamps =
+    q.event === 'updated' || !links.length
+      ? []
+      : await tx<{ id: string; at: Date }[]>`
     select id::text as id, coalesce(${q.event === 'ended' ? tx`end_recorded_at` : tx`start_recorded_at`}, updated_at) as at
     from claim where id = any(${links.map((l) => l.row.claim_id)}::bigint[])`;
   const recorded = new Map(stamps.map((s) => [s.id, s.at.getTime()]));
@@ -242,7 +289,10 @@ async function monitor(g: Neighborhood, q: Request<'monitor'>, now: number): Pro
     if (noticed <= since || noticed > now) continue;
     matches.push({ entity: link.at, event_at: asIso(at), noticed_at: asIso(noticed), links: [link] });
   }
-  return g.cap(matches.sort((a, b) => cmp(b.noticed_at!, a.noticed_at!) || cmp(b.event_at!, a.event_at!) || cmp(a.entity, b.entity)), q.limit);
+  return g.cap(
+    matches.sort((a, b) => cmp(b.noticed_at!, a.noticed_at!) || cmp(b.event_at!, a.event_at!) || cmp(a.entity, b.entity)),
+    q.limit,
+  );
 }
 
 /** Follow a small set of named paths. Retain one witness per result in the
@@ -266,7 +316,10 @@ async function discover(g: Neighborhood, vocab: Vocab, q: z.infer<typeof travers
     for (const s of route) {
       prefix += JSON.stringify(s);
       const known = cache.get(prefix);
-      if (known) { frontier = known; continue; }
+      if (known) {
+        frontier = known;
+        continue;
+      }
       const next = new Map<string, Match>();
       for (const link of await g.links([...frontier.keys()], s.dir, s.predicates)) {
         if (next.has(link.next)) continue;
@@ -287,7 +340,7 @@ async function discover(g: Neighborhood, vocab: Vocab, q: z.infer<typeof travers
 /** Convert only the selected paths to public Facts, retaining their original direction. */
 async function present(tx: Tx, matches: Match[]) {
   const links = matches.flatMap((m) => m.links);
-  const rows = links.map(({ row, dir }) => dir === 'out' ? row : { ...row, root: row.other!, other: row.root });
+  const rows = links.map(({ row, dir }) => (dir === 'out' ? row : { ...row, root: row.other!, other: row.root }));
   const facts = await toFacts(tx, rows, 'out');
   const byId = new Map<string, EntityRef>();
   for (const f of facts) {
@@ -311,7 +364,11 @@ async function withContext<T extends { entity: EntityRef }>(g: Neighborhood, mat
   const items = new Map<string, Link[]>();
   for (const s of include) {
     g.check(s.predicates);
-    const links = await g.links(matches.map((m) => m.entity.id), s.dir, s.predicates);
+    const links = await g.links(
+      matches.map((m) => m.entity.id),
+      s.dir,
+      s.predicates,
+    );
     for (const l of links) {
       const group = items.get(l.at) ?? [];
       if (group.length < 12) group.push(l);
@@ -319,8 +376,11 @@ async function withContext<T extends { entity: EntityRef }>(g: Neighborhood, mat
       items.set(l.at, group);
     }
   }
-  const extra = await present(g.tx, matches.map(({entity}) => ({entity:entity.id, links:items.get(entity.id) ?? []})));
-  return matches.map((m, i) => ({ ...m, context:extra[i]!.facts }));
+  const extra = await present(
+    g.tx,
+    matches.map(({ entity }) => ({ entity: entity.id, links: items.get(entity.id) ?? [] })),
+  );
+  return matches.map((m, i) => ({ ...m, context: extra[i]!.facts }));
 }
 
 export async function graphOperation(tx: Tx, vocab: Vocab, q: GraphRequest) {
@@ -344,11 +404,21 @@ export async function graphOperation(tx: Tx, vocab: Vocab, q: GraphRequest) {
       const results = await withContext(g, rows, include);
       return { ...base, results, next: result.next, truncated: g.truncated };
     }
-    case 'shared': matches = await shared(g, q); break;
-    case 'path': matches = await path(g, q); break;
-    case 'similar': matches = await similar(g, q); break;
-    case 'overlap': ({ matches, unknown_dates } = await overlap(g, q, now)); break;
-    case 'monitor': matches = await monitor(g, q, now); break;
+    case 'shared':
+      matches = await shared(g, q);
+      break;
+    case 'path':
+      matches = await path(g, q);
+      break;
+    case 'similar':
+      matches = await similar(g, q);
+      break;
+    case 'overlap':
+      ({ matches, unknown_dates } = await overlap(g, q, now));
+      break;
+    case 'monitor':
+      matches = await monitor(g, q, now);
+      break;
   }
   return { ...base, results: await present(tx, matches), truncated: g.truncated, unknown_dates };
 }

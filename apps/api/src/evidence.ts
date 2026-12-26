@@ -7,13 +7,15 @@ import { episode, rankCols, winnerOrder, type FoldedRow } from './fold.js';
 import { toFacts } from './views.js';
 import type { Vocab } from './vocab.js';
 
-export const evidenceRequest = z.object({
-  subject: z.string().min(1).max(240),
-  predicate: z.string().min(1).max(64),
-  object: z.string().min(1).max(240).nullish(),
-  value: z.unknown().optional(),
-  offset: z.number().int().min(0).max(1_000_000).default(0),
-}).strict();
+export const evidenceRequest = z
+  .object({
+    subject: z.string().min(1).max(240),
+    predicate: z.string().min(1).max(64),
+    object: z.string().min(1).max(240).nullish(),
+    value: z.unknown().optional(),
+    offset: z.number().int().min(0).max(1_000_000).default(0),
+  })
+  .strict();
 
 export async function inspectEvidence(tx: Tx, vocab: Vocab, q: z.infer<typeof evidenceRequest>) {
   const p = vocab.predicates.get(q.predicate);

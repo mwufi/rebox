@@ -11,77 +11,101 @@ import { readKept, viewHref } from '../src/lib/views';
 import ExplorePage from '../src/pages/Explore';
 import { PREDICATES, fact, mockFetch, ref } from './fixtures';
 
-const person = ref('rbx:person:joy','Joy');
-const peer = ref('rbx:person:finn','Finn');
-const company = ref('rbx:company:bay','Bay');
-const work = fact({predicate:'worked_at',subject:person,object:company,value:{title:'Engineer'},valid_to:'2020-03-14'});
+const person = ref('rbx:person:joy', 'Joy');
+const peer = ref('rbx:person:finn', 'Finn');
+const company = ref('rbx:company:bay', 'Bay');
+const work = fact({ predicate: 'worked_at', subject: person, object: company, value: { title: 'Engineer' }, valid_to: '2020-03-14' });
 const clock = '2026-12-23T03:40:00.000Z';
 
-function open(path:string, truncated = false) {
+function open(path: string, truncated = false) {
   const m = mockFetch({
-    'GET /v0/server': () => ({ rebox:'v0',name:'Web',kinds:['person','company'],access:'public',you:{role:'anonymous',can_read:true,can:{}} }),
+    'GET /v0/server': () => ({
+      rebox: 'v0',
+      name: 'Web',
+      kinds: ['person', 'company'],
+      access: 'public',
+      you: { role: 'anonymous', can_read: true, can: {} },
+    }),
     'GET /v0/predicates': () => PREDICATES,
-    'GET /v0/entities*': () => [person,company],
-    'POST /v0/query': () => ({results:[person,peer],next:null}),
-    'POST /v0/evidence': () => ({sources:[
-      {fact:work,verdict:'selected',checked_at:clock},
-      {fact:{...work,value:{title:'Director'},source:'github'},verdict:'differs',superseded:true},
-    ],next:null}),
+    'GET /v0/entities*': () => [person, company],
+    'POST /v0/query': () => ({ results: [person, peer], next: null }),
+    'POST /v0/evidence': () => ({
+      sources: [
+        { fact: work, verdict: 'selected', checked_at: clock },
+        { fact: { ...work, value: { title: 'Director' }, source: 'github' }, verdict: 'differs', superseded: true },
+      ],
+      next: null,
+    }),
     'POST /v0/graph': (body) => {
-      const q=body as GraphQuestion;
-      const results=q.op==='monitor' && q.since ? [] : [{entity:person,facts:[work],
-        ...(q.op==='monitor' && {event_at:work.valid_to,noticed_at:clock})}];
-      return {op:q.op,as_of:clock,truncated,results};
+      const q = body as GraphQuestion;
+      const results =
+        q.op === 'monitor' && q.since
+          ? []
+          : [{ entity: person, facts: [work], ...(q.op === 'monitor' && { event_at: work.valid_to, noticed_at: clock }) }];
+      return { op: q.op, as_of: clock, truncated, results };
     },
   });
-  render(<ServerProvider serverKey={HOME} client={createClient({fetch:m.fetch})}>
-    <MemoryRouter initialEntries={[path]}><ExplorePage/></MemoryRouter>
-  </ServerProvider>);
-  return () => m.calls.filter((c) => c.url==='/v0/graph').map((c) => c.body as GraphQuestion);
+  render(
+    <ServerProvider serverKey={HOME} client={createClient({ fetch: m.fetch })}>
+      <MemoryRouter initialEntries={[path]}>
+        <ExplorePage />
+      </MemoryRouter>
+    </ServerProvider>,
+  );
+  return () => m.calls.filter((c) => c.url === '/v0/graph').map((c) => c.body as GraphQuestion);
 }
 
-beforeEach(()=>{localStorage.clear();clearCache();});
+beforeEach(() => {
+  localStorage.clear();
+  clearCache();
+});
 
-describe('Explore',()=>{
-  it('keeps consecutive edits on one role and runs the JSON the user sees',async()=>{
-    const questions=open('/explore?via='+company.id);
+describe('Explore', () => {
+  it('keeps consecutive edits on one role and runs the JSON the user sees', async () => {
+    const questions = open('/explore?via=' + company.id);
     await screen.findByText('1 result');
-    fireEvent.change(screen.getByLabelText('Previous role'),{target:{value:'engineer'}});
-    fireEvent.change(screen.getByLabelText('Founded since'),{target:{value:'2023'}});
-    await waitFor(()=>expect(questions().at(-1)).toMatchObject({op:'discover',find:'person',where:[
-      {edge:{past:true,to:company.id,property:{name:'title',contains:'engineer'}}},
-      {edge:{start_year:{from:2023,fallback:'founded_year'}}},
-    ]}));
-    await userEvent.click(screen.getByRole('button',{name:'Query'}));
-    const input = await screen.findByLabelText('Query JSON') as HTMLTextAreaElement;
+    fireEvent.change(screen.getByLabelText('Previous role'), { target: { value: 'engineer' } });
+    fireEvent.change(screen.getByLabelText('Founded since'), { target: { value: '2023' } });
+    await waitFor(() =>
+      expect(questions().at(-1)).toMatchObject({
+        op: 'discover',
+        find: 'person',
+        where: [
+          { edge: { past: true, to: company.id, property: { name: 'title', contains: 'engineer' } } },
+          { edge: { start_year: { from: 2023, fallback: 'founded_year' } } },
+        ],
+      }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Query' }));
+    const input = (await screen.findByLabelText('Query JSON')) as HTMLTextAreaElement;
     expect(JSON.parse(input.value)).toEqual(questions().at(-1));
-    const custom = {op:'shared',from:peer.id,to:person.id};
-    fireEvent.change(input,{target:{value:JSON.stringify(custom)}});
-    await userEvent.click(screen.getByRole('button',{name:'Run query'}));
-    await waitFor(()=>expect(questions().at(-1)).toEqual(custom));
-    expect(()=>readQuestion('{"op":"remove"}')).toThrow();
+    const custom = { op: 'shared', from: peer.id, to: person.id };
+    fireEvent.change(input, { target: { value: JSON.stringify(custom) } });
+    await userEvent.click(screen.getByRole('button', { name: 'Run query' }));
+    await waitFor(() => expect(questions().at(-1)).toEqual(custom));
+    expect(() => readQuestion('{"op":"remove"}')).toThrow();
   });
 
-  it('opens the evidence for each match including disagreement and stale input',async()=>{
+  it('opens the evidence for each match including disagreement and stale input', async () => {
     open('/explore');
-    await userEvent.click(await screen.findByRole('button',{name:'Source: By hand'}));
-    await userEvent.click(await screen.findByRole('button',{name:'Inspect evidence'}));
+    await userEvent.click(await screen.findByRole('button', { name: 'Source: By hand' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Inspect evidence' }));
     expect(await screen.findByText('Differs')).toBeTruthy();
     expect(screen.getByText(/Director/)).toBeTruthy();
     expect(screen.getByText('Checked')).toBeTruthy();
     expect(screen.getByText(/source has changed/)).toBeTruthy();
   });
 
-  it('saves a monitor, advances the read time using server time and reopens it',async()=>{
-    const questions=open('/explore?op=monitor&from='+peer.id+'&days=all');
+  it('saves a monitor, advances the read time using server time and reopens it', async () => {
+    const questions = open('/explore?op=monitor&from=' + peer.id + '&days=all');
     await screen.findByText('1 result');
-    await userEvent.click(screen.getByRole('button',{name:'Save monitor'}));
+    await userEvent.click(screen.getByRole('button', { name: 'Save monitor' }));
     const dialog = await screen.findByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText('Name'),{target:{value:'People who left'}});
-    await userEvent.click(within(dialog).getByRole('button',{name:'Save monitor'}));
-    await userEvent.click(await screen.findByRole('button',{name:'Mark all read'}));
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'People who left' } });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save monitor' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Mark all read' }));
     expect(await screen.findByText(/No matching changes/)).toBeTruthy();
-    expect(questions().at(-1)).toMatchObject({op:'monitor',event:'ended',since:clock});
+    expect(questions().at(-1)).toMatchObject({ op: 'monitor', event: 'ended', since: clock });
     const kept = readKept()[0]!;
     expect(viewHref(kept)).toContain('/explore?');
     expect(new URLSearchParams(kept.params).get('since')).toBe(clock);
@@ -89,43 +113,73 @@ describe('Explore',()=>{
     expect(await screen.findByText('1 result')).toBeTruthy();
   });
 
-  it('preserves a custom network across a read and a reset',async()=>{
-    const q = {op:'monitor',network:{ids:[person.id]},event:'ended',predicate:'worked_at'};
-    const requests = open('/explore?op=monitor&code='+encodeURIComponent(JSON.stringify(q)));
+  it('preserves a custom network across a read and a reset', async () => {
+    const q = { op: 'monitor', network: { ids: [person.id] }, event: 'ended', predicate: 'worked_at' };
+    const requests = open('/explore?op=monitor&code=' + encodeURIComponent(JSON.stringify(q)));
     await screen.findByText('1 result');
-    await userEvent.click(screen.getByRole('button',{name:'Save monitor'}));
-    const dialog=await screen.findByRole('dialog');
-    await userEvent.click(within(dialog).getByRole('button',{name:'Save monitor'}));
-    await userEvent.click(await screen.findByRole('button',{name:'Mark all read'}));
-    await waitFor(()=>expect(requests().at(-1)).toEqual({...q,since:clock}));
+    await userEvent.click(screen.getByRole('button', { name: 'Save monitor' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save monitor' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Mark all read' }));
+    await waitFor(() => expect(requests().at(-1)).toEqual({ ...q, since: clock }));
     await userEvent.click(await screen.findByText('Show earlier changes'));
-    await waitFor(()=>expect(requests().at(-1)).toEqual(q));
+    await waitFor(() => expect(requests().at(-1)).toEqual(q));
   });
 
-  it('never advances a partial monitor past unseen events',async()=>{
-    open('/explore?op=monitor&from='+peer.id,true);
+  it('never advances a partial monitor past unseen events', async () => {
+    open('/explore?op=monitor&from=' + peer.id, true);
     await screen.findByText(/reached its limit/);
-    await userEvent.click(screen.getByRole('button',{name:'Save monitor'}));
-    const dialog=await screen.findByRole('dialog');
-    await userEvent.click(within(dialog).getByRole('button',{name:'Save monitor'}));
-    await screen.findByRole('button',{name:'Edit monitor'});
+    await userEvent.click(screen.getByRole('button', { name: 'Save monitor' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save monitor' }));
+    await screen.findByRole('button', { name: 'Edit monitor' });
     expect(screen.queryByText('Mark all read')).toBeNull();
   });
 });
 
-const edge = (id:string,object_kind:string):Predicate => ({id,subject_kinds:['person'],object_kind,cardinality:'many',meta:{filterable:true}});
-it('uses the vocabulary for filters and professional, literary and custom relationships',()=>{
-  const v=choices([...PREDICATES,edge('explores','concept'),edge('composed','poem'),edge('wrote','book'),edge('led','round'),
-    edge('raised','round'),edge('took_part_in','round'),edge('managed_by','company')],['person','book','poem','author','company','fund','round']);
-  expect(makeQuestion({op:'discover',preset:'investors',stage:'Seed',show:'company'},v).question).toMatchObject({
-    from:{find:'round',where:[{attr:{predicate:'stage',eq:'Seed'}}]},paths:[[{dir:'in',predicates:['led','took_part_in']}],[{}, {dir:'out',predicates:['managed_by']}]],
+const edge = (id: string, object_kind: string): Predicate => ({
+  id,
+  subject_kinds: ['person'],
+  object_kind,
+  cardinality: 'many',
+  meta: { filterable: true },
+});
+it('uses the vocabulary for filters and professional, literary and custom relationships', () => {
+  const v = choices(
+    [
+      ...PREDICATES,
+      edge('explores', 'concept'),
+      edge('composed', 'poem'),
+      edge('wrote', 'book'),
+      edge('led', 'round'),
+      edge('raised', 'round'),
+      edge('took_part_in', 'round'),
+      edge('managed_by', 'company'),
+    ],
+    ['person', 'book', 'poem', 'author', 'company', 'fund', 'round'],
+  );
+  expect(makeQuestion({ op: 'discover', preset: 'investors', stage: 'Seed', show: 'company' }, v).question).toMatchObject({
+    from: { find: 'round', where: [{ attr: { predicate: 'stage', eq: 'Seed' } }] },
+    paths: [[{ dir: 'in', predicates: ['led', 'took_part_in'] }], [{}, { dir: 'out', predicates: ['managed_by'] }]],
   });
-  expect(makeQuestion({op:'shared',from:person.id,to:peer.id,show:'person'},v).question).toMatchObject({kinds:['person']});
-  const from='rbx:poem:raven';
-  expect(makeQuestion({op:'similar',from},v).question).toMatchObject({predicates:['explores'],kinds:['book','poem']});
-  expect(makeQuestion({op:'discover',preset:'themes',show:'author'},v).question).toMatchObject({paths:[[{dir:'in',predicates:['explores']},{dir:'in',predicates:['wrote','composed']}]]});
-  expect(makeQuestion({op:'overlap',via:company.id,year:'2018'},v).question).toMatchObject({during:{from:'2018-01-01',to:'2018-12-31'}});
-  expect(makeQuestion({op:'overlap',via:company.id,year:'201'},v).question).toBeUndefined();
-  const custom=choices([edge('visits','place')],['person','place']);
-  expect(makeQuestion({kind:'person',edge:'visits',via:'rbx:place:park'},custom).question).toMatchObject({find:'person',where:[{edge:{predicate:'visits',to:'rbx:place:park'}}]});
+  expect(makeQuestion({ op: 'shared', from: person.id, to: peer.id, show: 'person' }, v).question).toMatchObject({ kinds: ['person'] });
+  const from = 'rbx:poem:raven';
+  expect(makeQuestion({ op: 'similar', from }, v).question).toMatchObject({ predicates: ['explores'], kinds: ['book', 'poem'] });
+  expect(makeQuestion({ op: 'discover', preset: 'themes', show: 'author' }, v).question).toMatchObject({
+    paths: [
+      [
+        { dir: 'in', predicates: ['explores'] },
+        { dir: 'in', predicates: ['wrote', 'composed'] },
+      ],
+    ],
+  });
+  expect(makeQuestion({ op: 'overlap', via: company.id, year: '2018' }, v).question).toMatchObject({
+    during: { from: '2018-01-01', to: '2018-12-31' },
+  });
+  expect(makeQuestion({ op: 'overlap', via: company.id, year: '201' }, v).question).toBeUndefined();
+  const custom = choices([edge('visits', 'place')], ['person', 'place']);
+  expect(makeQuestion({ kind: 'person', edge: 'visits', via: 'rbx:place:park' }, custom).question).toMatchObject({
+    find: 'person',
+    where: [{ edge: { predicate: 'visits', to: 'rbx:place:park' } }],
+  });
 });

@@ -1,0 +1,130 @@
+# Explore the graph
+
+Open **Explore**. Pick a search, select a result, and follow the facts behind it. **Query** shows the JSON the page sent. Edit it, run it, or copy it into an application. A saved view reruns the question when you open it. A list keeps the entries you picked.
+
+## Workflows
+
+**Sourcing founders.** In Discover → Founders, choose a former employer, enter `engineer` and set a founding year. The employer, role and past status must all belong to one period. The founding date may come from the company if the link has no start. Open a result to see both sources. Add a prospect to your pipeline or select several people to save together.
+
+**Sharing investors.** In Discover → Investors, choose a stage and optionally a company. You can show people, firms or funds. For a direct investment with no funding round, choose Direct investments. Select rows, save them to a list, then open **Lists → Share**. Review the title and entries before creating a link. Only public entries on this graph qualify. A private graph requires membership. A snapshot keeps the approved membership until you update or revoke it. Names reflect the current public record. Private facts, notes and filters stay out of the snapshot.
+
+**Exploring literature.** In Discover → Works by theme, choose Isolation. Compare the authors, then open a work and choose **Find similar**. In the sample, *The Raven* and *Frankenstein* connect through Isolation. Use Works by author to start on the other side. The Authors and books template includes `composed`, `collected_in`, `explores` and `related_idea`. Themes are interpretive claims and can carry their own sources.
+
+## Six questions
+
+The examples use sample IDs from the People and Authors and books templates. For another graph, get its vocabulary from `GET /v0/predicates` and look up IDs with `GET /v0/search?q=…`. Send any of these JSON blocks to `POST /v0/graph` with `Content-Type: application/json`. Use the same authorization and lens as for a profile. An MCP client can pass the same body to `explore_graph` in its `question` argument.
+
+### 1. What do two entries have in common?
+
+```json
+{"op":"shared","from":"rbx:person:sample-odile-fernsby","to":"rbx:person:sample-tomas-reyes-oduya","predicates":["worked_at","founded"]}
+```
+
+This returns Halyard Data and Quillwork, with two facts per connection. To find mutual acquaintances, use `"predicates":["knows"],"kinds":["person"]`. Set `dir` to `out` or `in` to restrict traversal. Both directions are included by default.
+
+### 2. Who worked together in 2018?
+
+```json
+{"op":"overlap","predicate":"worked_at","via":"rbx:company:sample-halyard-data","during":{"from":"2018-01-01","to":"2018-12-31"}}
+```
+
+Each row contains two entries, both links and the intersection of their dates clipped to the requested range. Add `from` to compare one person with their peers. Omit `via` to follow all that person's employers. Unknown dates are counted separately. With only an end date, the link can establish that instant alone. An open period runs through the query time. A former role without an end establishes only its known start, if any.
+
+### 3. How are two entries connected?
+
+```json
+{"op":"path","from":"rbx:poem:sample-the-raven","to":"rbx:book:sample-frankenstein","predicates":["explores"],"depth":4}
+```
+
+The shortest visible route within the search limits keeps the original direction of each fact. In this case, both works point to the same theme. For a founder, use your entry ID and the founder's ID. Restrict predicates to relationships you trust for introductions. A path shows a connection. It cannot establish willingness to introduce you.
+
+### 4. Who has a similar background?
+
+```json
+{"op":"similar","from":"rbx:person:sample-odile-fernsby","predicates":["worked_at","founded"]}
+```
+
+Each distinct combination of relationship, direction and neighbor counts once. The score is the size of the intersection divided by the size of the union. A return to the same company never doubles the score. Results default to the starting kind. To compare books and poems, pass `"kinds":["book","poem"]` and `"predicates":["explores"]`.
+
+### 5. Which former engineers founded companies recently?
+
+```json
+{
+  "op":"discover","find":"person",
+  "where":[
+    {"edge":{"predicate":"worked_at","to":"rbx:company:sample-halyard-data","past":true,"property":{"name":"title","contains":"engineer"}}},
+    {"edge":{"predicate":"founded","start_year":{"from":2022,"to":2024,"fallback":"founded_year"}}}
+  ]
+}
+```
+
+The sample returns Tomás and Kofi. Substitute the ID for Stripe and the years of interest in a real graph. The filters test two facts independently. A match means the person held a former role and founded in the selected years. It does not establish which happened first. Use `started` or `ended` for precise ranges. Supply `next` as `cursor` to continue a result set.
+
+To follow multiple links, start with a single ID or filtered set. For example, the Funds and rounds template can find firms that backed a seed round themselves or through a fund.
+
+```json
+{
+  "op":"discover","from":{"find":"round","where":[{"attr":{"predicate":"stage","eq":"Seed"}}]},
+  "paths":[
+    [{"dir":"in","predicates":["led","took_part_in"]}],
+    [{"dir":"in","predicates":["led","took_part_in"]},{"dir":"out","predicates":["managed_by"]}]
+  ],
+  "kinds":["company"]
+}
+```
+
+This form returns a single witness path per result. Use `include` for extra context, such as authors of works about a theme.
+
+```json
+{
+  "op":"discover","from":"rbx:concept:sample-isolation",
+  "paths":[[{"dir":"in","predicates":["explores"]}]],
+  "include":[{"dir":"in","predicates":["wrote","composed"]}],
+  "kinds":["book","poem"]
+}
+```
+
+### 6. Who in my network left a job?
+
+```json
+{
+  "op":"monitor",
+  "network":{"from":"rbx:person:sample-odile-fernsby","predicates":["worked_at","founded"],"depth":2},
+  "predicate":"worked_at","event":"ended","during":{"from":"2020-01-01"}
+}
+```
+
+A network can also be `{"list":"local:list:…"}` or `{"ids":["…"]}`. The network excludes its starting entry. Use `started`, `ended` or `updated`. A missing date never produces a departure. Editing a job title alone never repeats a departure.
+
+- `event_at` is when the change happened. `during` filters that date.
+- `noticed_at` is the later of the event and the time Rebox recorded that boundary. `since` is an exclusive cutoff on this value. For late reports about older events, choose **All dates**.
+- The web app checks saved monitors while visible and shows counts in the sidebar. **Mark all read** saves the complete answer's `as_of` as the new cutoff. It is unavailable for partial answers. An API client can keep the same cutoff between polls. Monitors read currently visible links. Withdrawn facts disappear. There are no email or push notifications.
+
+## What the evidence means
+
+Use **View sources** on an entry, or open the source beside a result. `POST /v0/evidence` takes the subject ID, predicate, object ID for a link, and the fact's value. A multi-valued field uses its value to distinguish independent facts. The response groups visible accounts by the same fact key.
+
+| Verdict | Meaning |
+| --- | --- |
+| `selected` | The account shown for this viewer, by visibility, worker trust and recency |
+| `supports` | Same value and validity dates |
+| `differs` | Different details or dates for this fact |
+| `withdrawn` | A visible source withdrew this account |
+
+A difference can be incomplete information. Check the quote and dates before treating it as a contradiction. The profile shows the winning fact. If a withdrawal wins, the fact disappears. Use History for changes to a source over time.
+
+`valid_from` and `valid_to` describe the world. `observed_at` describes the source observation when known. `recorded_at` is the first write of the claim, and `updated_at` is its latest change. An unchanged sync can advance `checked_at` without changing any fact. A changed input that no longer confirms the claim is marked `superseded`. Unavailable timestamps stay empty.
+
+## Writing and resolving
+
+- `POST /v0/resolve` accepts inputs like `{"kind":"person","keys":{"github":"alex-lab","x_handle":"@alex_v"}}`. Use `id` only for `matched`. Check candidates for `review`. A name alone suggests candidates. Shared addresses and heavily reused identifiers are ignored for automatic matches. The worker holds ambiguous people and authors for review. After resolving the ambiguity, replay the affected source to apply the held observations.
+- Use **Add another period** to record a return. With the writer API, give a new link a stable `value.episode`, for example `{"title":"Director","episode":"second-tenure"}`. Keep that key for corrections, corroboration from another source, and withdrawals. The original link can keep its empty key. A key can contain 1–100 letters, digits, periods, dashes, underscores or colons. Identical keys describe competing accounts of one period. Rebox does not infer that two different dates must be two different jobs.
+- For an undated former role set `value.status` to `past`. Keep `valid_to` empty until there is a source for the date. Use ISO timestamps, UTC by default. A date-only upper bound includes the whole UTC day.
+
+## Limits and operations
+
+Graph results are bounded. `limit` defaults to 25 and can reach 100. Path depth can reach six. Network depth can reach two. A list or explicit network has a 500-entry limit. Traversal discovery starts from at most 100 filtered entries and follows at most four routes of four steps each. Each expansion uses at most 600 starting entries and 1,200 links from a busy entry per direction. Each request has a 12,000-link budget and up to 12 paged hub reads. When `truncated` is true, narrow the request before relying on absence, rankings or shortest paths. A `next` cursor instead indicates more pages of a filtered discovery.
+
+To upgrade, back up the database and stop writers. Run `db/migrate.sh --templates` with the migration owner's `DATABASE_URL` from this checkout. Start the matching API, web assets and worker together. Migration 0090 repairs the old bio parser's exact observation-as-departure signature. Migration 0094 rebuilds the claim uniqueness index for repeated periods. Allow time and disk space for that index. For older dates with no boundary history, the last write is the best available recording time. Existing graphs gain fields for their installed templates without sample entries.
+
+Freshness follows enabled connector schedules. GitHub also revisits older profiles that fell out of search. `REBOX_REFRESH_DAYS` defaults to 30 and zero disables that extra pass. X and Wikidata already refresh their configured sets. Hacker News revisits the recent window. Rebox never fetches an arbitrary URL from a handwritten citation. See [source schedules](SOURCES.md) for coverage.
