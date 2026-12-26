@@ -1,0 +1,328 @@
+/* Views made of blocks. */
+
+.view-page {
+  padding-bottom: 96px;
+}
+
+.view-page h1 {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.view-about {
+  max-width: 72ch;
+  margin-top: 4px;
+  color: var(--ink-2);
+}
+
+.view-by {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 4px;
+  color: var(--ink-3);
+  font-size: var(--t-sm);
+}
+
+.view-by .link-btn {
+  font-size: inherit;
+}
+
+.blocks {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 40px 32px;
+  padding: 32px var(--gutter) 0;
+}
+
+.block {
+  grid-column: span 6;
+  min-width: 0;
+}
+
+.block[data-span='2'] {
+  grid-column: span 2;
+}
+
+.block[data-span='3'] {
+  grid-column: span 3;
+}
+
+.block-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.block-head h2 {
+  min-width: 0;
+  padding-top: 3px;
+  overflow-wrap: anywhere;
+  font-size: var(--t-md);
+}
+
+.block-head .icon-btn {
+  margin-left: auto;
+  color: var(--ink-3);
+}
+
+.block-note {
+  max-width: 72ch;
+  margin-bottom: 8px;
+  color: var(--ink-2);
+  font-size: var(--t-sm);
+}
+
+.block-none,
+.block-rest {
+  color: var(--ink-3);
+  font-size: var(--t-sm);
+}
+
+.block-rest {
+  margin-top: 8px;
+}
+
+.block-error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink-2);
+  font-size: var(--t-sm);
+}
+
+/* Text */
+
+.block-text {
+  max-width: 72ch;
+}
+
+.block-text > * > :first-child {
+  margin-top: 0;
+}
+
+.block-text > * > :last-child {
+  margin-bottom: 0;
+}
+
+/* The page says once who can see it; only what fewer can see than that is marked. */
+
+.view-page[data-for='me'] .block {
+  --me-line: transparent;
+}
+
+.view-page[data-for='me'] .block .private-mark[data-space='me'],
+.view-page[data-for='team'] .block .private-mark[data-space='team'] {
+  display: none;
+}
+
+.view-page[data-for='team'] .block {
+  --team-line: transparent;
+}
+
+/* Number */
+
+.block-number {
+  color: var(--ink-2);
+}
+
+.block-number b {
+  margin-right: 4px;
+  color: var(--ink);
+  font-size: var(--t-2xl);
+  font-weight: 600;
+  font-variant-numeric: proportional-nums;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+/* Table: as tall as its rows, and never so tall that the page is lost in it. */
+
+.block-table {
+  display: flex;
+  --gutter: 0px;
+  height: calc(36px * (var(--rows) + 1) + 2px);
+  margin-top: 4px;
+}
+
+.phone .block-table {
+  display: block;
+  height: auto;
+}
+
+/* Board */
+
+.block-board {
+  display: grid;
+  grid-auto-columns: minmax(200px, 1fr);
+  grid-auto-flow: column;
+  gap: 24px;
+  overflow-x: auto;
+}
+
+.block-board h3,
+.block-days h3 {
+  padding: 8px 0;
+  font-size: var(--t-sm);
+}
+
+.block-board h3 {
+  overflow: hidden;
+  border-bottom: 1px solid var(--rule);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.block-board h3 .muted {
+  font-weight: 400;
+}
+
+.block-board ul,
+.block-days ul {
+  max-height: 440px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.block-days ul {
+  max-height: none;
+}
+
+.block-entry {
+  display: grid;
+  min-width: 0;
+  padding: 8px 0;
+}
+
+.block-entry:hover .block-entry-name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.block-entry-name,
+.block-entry-more {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.block-entry-more {
+  color: var(--ink-3);
+  font-size: var(--t-sm);
+}
+
+.block-board li + li {
+  border-top: 1px solid var(--rule-2);
+}
+
+/* Timeline */
+
+.block-days {
+  max-height: 520px;
+  overflow-y: auto;
+}
+
+.block-days li {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.block-days time {
+  padding-top: 9px;
+  color: var(--ink-3);
+  font-size: var(--t-sm);
+}
+
+/* Charts, on the page's own paper */
+
+.block .columns {
+  padding: 0;
+  background: none;
+  color: var(--ink);
+}
+
+.block .columns figcaption,
+.block .columns-ticks {
+  color: var(--ink-3);
+}
+
+.block .columns figcaption b {
+  color: var(--ink);
+  font-family: inherit;
+  font-variant-numeric: proportional-nums;
+}
+
+.block .columns-ticks span {
+  margin-left: calc(50% / var(--n));
+  transform: translateX(-50%);
+}
+
+.block .columns-plot {
+  height: 140px;
+}
+
+.block .columns-plot span {
+  justify-content: center;
+}
+
+.block .columns-plot span::after {
+  background: var(--rule);
+}
+
+.block .columns-plot i {
+  max-width: 24px;
+  border-radius: 4px 4px 0 0;
+  background: var(--accent);
+}
+
+.block .columns-plot:hover span:not([data-on]) i {
+  opacity: 0.45;
+}
+
+/* Graph */
+
+.block .graph-canvas {
+  height: 480px;
+  margin-top: 4px;
+  border-radius: var(--radius-lg);
+  background: var(--frame);
+}
+
+.graph-canvas[data-in-page] {
+  touch-action: pan-y;
+}
+
+.graph-canvas[data-in-page] .graph-node:first-child > .node-name {
+  font-size: calc(13px * var(--inv));
+}
+
+@media (max-width: 1080px) {
+  .block[data-span='2'],
+  .block[data-span='3'] {
+    grid-column: span 3;
+  }
+}
+
+@media (max-width: 860px) {
+  .blocks {
+    gap: 32px 16px;
+    padding-top: 24px;
+  }
+
+  .block[data-span='3'] {
+    grid-column: span 6;
+  }
+
+  .block .graph-canvas {
+    height: 380px;
+    min-height: 0;
+  }
+
+  .block-board {
+    grid-auto-columns: minmax(220px, 78%);
+  }
+}

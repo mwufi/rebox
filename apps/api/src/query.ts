@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { claimFacts, type Fact } from './views.js';
 import type { Frag, Tx } from './db.js';
 import { decodeCursor, encodeCursor, isIdCursor } from './cursor.js';
-import { isIsoDate, isoToMs } from './dates.js';
+import { isIsoDate, isoToMs, isTimeZone } from './dates.js';
 import { canonicalIds, entityRefs, mergedFrom, type EntityRef } from './entities.js';
 import { badRequest, validation, type ErrorDetail } from './errors.js';
 import {
@@ -97,6 +97,16 @@ const attrFilter = z
   .strict();
 export const filterSchema = z.union([nameFilter, edgeFilter, attrFilter, crmFilterSchema]);
 
+/** Counts instead of rows: how many entries there are for each value, linked entry or period. */
+export const groupSchema = z
+  .object({
+    predicate: z.string().min(1),
+    dir: z.enum(['out', 'in']).default('out'),
+    by: z.enum(['day', 'week', 'month', 'year']).optional(),
+    tz: z.string().refine(isTimeZone, 'must be a time zone such as America/Chicago').default('UTC'),
+  })
+  .strict();
+
 export const querySchema = z
   .object({
     find: z.string().min(1),
@@ -107,6 +117,7 @@ export const querySchema = z
     sort: z.union([sortSchema, crmSortSchema]).nullish(),
     count: z.boolean().default(false),
     explain: z.boolean().default(false),
+    group: groupSchema.nullish(),
   })
   .strict();
 
@@ -133,6 +144,17 @@ export interface QueryPlan {
   sortAfter: SortKey | null;
   count: boolean;
   explain?: boolean;
+  group?: (Column & { by?: Period; tz: string }) | null;
+}
+
+type Period = 'day' | 'week' | 'month' | 'year';
+
+export interface Group {
+  /** One of these: the field's value, the entry at the other end of the link, or the first day of the period. */
+  value?: unknown;
+  entity?: EntityRef;
+  from?: string;
+  n: number;
 }
 
 export interface QueryResult {
@@ -140,6 +162,10 @@ export interface QueryResult {
   next: string | null;
   /** With `count`: how many match, up to MAX_COUNT. */
   count?: number;
+  /** With `group`: the largest groups, or for periods the latest in order, how many there are in all, and how many entries are in none. */
+  groups?: Group[];
+  group_count?: number;
+  ungrouped?: number;
 }
 
 function zodMessage(err: z.ZodError): string {
@@ -216,6 +242,10 @@ export function planQuery(body: unknown, vocab: Vocab): QueryPlan {
   const crmColumns = q.columns.flatMap((c) => ('crm' in c ? [c] : []));
   const by = q.sort;
   const sort = !by ? null : 'crm' in by ? by : (column(by).map((c) => ({ ...c, order: by.order }))[0] ?? null);
+  const g = q.group;
+  const group = g ? (column(g).map((c) => ({ ...c, by: g.by, tz: g.tz }))[0] ?? null) : null;
+  if (group?.by && !isEdge(group.p) && group.p.meta.value_type !== 'date') details.push({ index: -1, message: `group.by needs a date or a link, and ${group.p.id} is neither` });
+  if (g && (sort || columns.length || crmColumns.length || q.cursor || q.explain)) details.push({ index: -1, message: 'group goes with find, where, limit and count only' });
   if (details.length) throw validation(details);
   return {
     find: q.find,
@@ -228,6 +258,7 @@ export function planQuery(body: unknown, vocab: Vocab): QueryPlan {
     sortAfter: sort ? decodeCursor(q.cursor, isSortKey) : null,
     count: q.count,
     explain: q.explain,
+    group,
   };
 }
 
@@ -477,7 +508,7 @@ interface Row {
 const list = (tx: Tx, parts: Frag[], sep: Frag) => (parts.length ? parts.reduce((acc, part) => tx`${acc}${sep}${part}`) : tx``);
 
 /** The rows of a page, one past its end, in order, and with `count` how many match. */
-async function readPage(tx: Tx, plan: QueryPlan, filters: CompiledFilter[], crm: CrmNames, walkMin?: number): Promise<{ rows: Row[]; count: number | null }> {
+async function readPage(tx: Tx, plan: QueryPlan, filters: CompiledFilter[], crm: CrmNames, walkMin?: number): Promise<{ rows: Row[]; count: number | null; grouped?: Grouped }> {
   // Every filter gives an index-driven candidate set: a superset of the entities it matches, since the
   // matching claim may have lost the fold. Private CRM filters are exact, and some of them only exclude.
   const candidates: { cf: CompiledFilter; name: string; cte: Frag }[] = [];
@@ -520,12 +551,12 @@ async function readPage(tx: Tx, plan: QueryPlan, filters: CompiledFilter[], crm:
   // Sorted by name, a name filter is a condition on the names read, and costs next to nothing.
   const sort = plan.sort;
   const onName = (cf: CompiledFilter) => cf.type === 'name' && sort !== null && !('crm' in sort) && sort.p.id === 'name';
-  const ofKind = sort || plan.count ? await kindSize(tx, plan.find) : 0;
+  const ofKind = sort || plan.count || plan.group ? await kindSize(tx, plan.find) : 0;
   const walkFrom = walkMin ?? (filters.some(onName) ? WALK_MIN_NAMED : Math.max(WALK_MIN, Math.sqrt(12 * plan.limit * ofKind)));
   // The filtered entities themselves, read once for the count and the page, unless there are too many.
   const most = Math.max(walkFrom, MAX_COUNT * 1.2);
   let ids: string[] | null = null;
-  if (candidates.length && (sort || plan.count)) {
+  if (candidates.length && (sort || plan.count || plan.group)) {
     const over = Math.ceil(most) + 1;
     // Seeing that one set is too large takes no more than reading that much of it.
     const [raw] = candidates.length > 1 ? [] : await tx<{ n: number }[]>`select count(*)::int as n from (select 1 from ${candidates[0]!.cte} c limit ${over}) c`;
@@ -550,6 +581,8 @@ async function readPage(tx: Tx, plan: QueryPlan, filters: CompiledFilter[], crm:
     return [define({ name: 'step_0', cte: start }), ...steps, define({ name: 'matched', cte: tx`(select id from ${tx(`step_${claims.length}`)})` })];
   };
 
+  const tooMany = (to: string) => badRequest(`more than ${Math.floor(candidates.length ? most : SORT_MAX).toLocaleString('en')} entries is too many to ${to}`);
+
   // The count stops at MAX_COUNT, so a larger set does not need an exact one.
   const counted = async (): Promise<number | null> => {
     if (!plan.count) return null;
@@ -558,6 +591,11 @@ async function readPage(tx: Tx, plan: QueryPlan, filters: CompiledFilter[], crm:
     const [row] = await tx<{ n: number }[]>`with ${list(tx, matched(), tx`, `)} select count(*)::int as n from matched`;
     return Math.min(row!.n, MAX_COUNT);
   };
+
+  if (plan.group) {
+    if (ofKind > SORT_MAX && !ids) throw tooMany('count this way; add a filter');
+    return { rows: [], count: await counted(), grouped: await readGroups(tx, matched(), plan.group, plan.limit) };
+  }
 
   if (!sort) {
     const after = plan.after ? tx`and e.id > ${plan.after}` : tx``;
@@ -597,7 +635,7 @@ async function readPage(tx: Tx, plan: QueryPlan, filters: CompiledFilter[], crm:
 
   // Folding every value of a very large kind takes seconds to minutes, more than anyone waits for.
   if (ofKind > SORT_MAX && !ids) {
-    throw badRequest(`more than ${Math.floor(candidates.length ? most : SORT_MAX).toLocaleString('en')} entries is too many to sort this way; add a filter, or sort by name or by a number`);
+    throw tooMany('sort this way; add a filter, or sort by name or by a number');
   }
 
   // Everything that matches, with the value it is sorted by. Without a filter on a large kind, reading the
@@ -621,6 +659,35 @@ async function readPage(tx: Tx, plan: QueryPlan, filters: CompiledFilter[], crm:
   return { rows, count: plan.count && rows[0] ? Math.min(rows[0].n!, MAX_COUNT) : await counted() };
 }
 
+interface Grouped {
+  top: { key: string; value: unknown; n: number }[];
+  groups: number;
+  ungrouped: number;
+}
+
+/**
+ * How many of the CTE `matched` there are in each group. An entry with several values is in each of their
+ * groups, once. A date without a time is that day everywhere; one with a time is a day where `tz` is.
+ */
+async function readGroups(tx: Tx, matched: Frag[], g: NonNullable<QueryPlan['group']>, limit: number): Promise<Grouped> {
+  const edge = isEdge(g.p);
+  const local = edge
+    ? tx`(case when c.valid_from = date_trunc('day', c.valid_from) then c.valid_from::timestamp else c.valid_from at time zone ${g.tz}::text end)`
+    : tx`(case when c.value_text !~ '^\\d{4}-\\d{2}-\\d{2}' then null when length(c.value_text) = 10 then c.value_text::timestamp else c.value_text::timestamptz at time zone ${g.tz}::text end)`;
+  const key = g.by ? tx`to_char(date_trunc(${g.by}::text, ${local}), 'YYYY-MM-DD')` : edge ? tx`c.other` : tx`c.value_text`;
+  const [row] = await tx<[Grouped]>`
+    with ${list(tx, matched, tx`, `)},
+    keyed as materialized (
+      select c.id, ${key} as key, ${edge ? tx`null::jsonb` : tx`c.value`} as value from ${foldedOver(tx, 'matched', g.p, g.dir)} c
+      ${edge ? tx`where exists (select 1 from entity oe where oe.id = c.other offset 0)` : tx``}),
+    sized as (select key, min(value::text)::jsonb as value, count(distinct id)::int as n from keyed where key is not null group by key)
+    select (select count(*) from sized)::int as groups,
+           ((select count(*) from matched) - (select count(distinct id) from keyed where key is not null))::int as ungrouped,
+           coalesce((select jsonb_agg(jsonb_build_object('key', t.key, 'value', t.value, 'n', t.n) order by t.ord)
+             from (select s.*, row_number() over (order by ${g.by ? tx`s.key desc` : tx`s.n desc, s.key`}) as ord from sized s order by ord limit ${limit}) t), '[]') as top`;
+  return { ...row, top: g.by ? row.top.reverse() : row.top };
+}
+
 async function kindSize(tx: Tx, find: string): Promise<number> {
   const [row] = await tx<{ n: number }[]>`select coalesce(sum(entities), 0)::int as n from entity_count where kind = ${find}`;
   return row!.n;
@@ -639,11 +706,17 @@ export async function runQuery(tx: Tx, plan: QueryPlan, walkMin?: number): Promi
   // The right plan depends on the values: an account with five followers or one with 100,000. Left to
   // itself, Postgres settles on one plan for all of them after a few requests on the same connection.
   await tx`select set_config('plan_cache_mode', 'force_custom_plan', true)`;
-  const { rows, count } = await readPage(tx, plan, filters, crm, walkMin);
+  const { rows, count, grouped } = await readPage(tx, plan, filters, crm, walkMin);
   await tx`select set_config('plan_cache_mode', 'auto', true)`;
 
   const page = rows.slice(0, plan.limit);
   const last = page[page.length - 1];
+  if (grouped) {
+    const { by, p } = plan.group!;
+    const entities = isEdge(p) && !by ? await entityRefs(tx, grouped.top.map((t) => t.key)) : null;
+    const groups = grouped.top.map(({ key, value, n }): Group => ({ ...(by ? { from: key } : entities ? { entity: entities.get(key) ?? { id: key, kind: key.split(':')[1]!, name: null } } : { value }), n }));
+    return { results: [], next: null, ...(count === null ? {} : { count }), groups, group_count: grouped.groups, ungrouped: grouped.ungrouped };
+  }
   const refIds = page.flatMap((r) => [r.id, ...r.reasons.flatMap((m) => (m?.other ? [m.other] : []))]);
   const refs = await entityRefs(tx, refIds);
   const proof = new Map<string, Fact[]>();

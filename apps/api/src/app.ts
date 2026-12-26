@@ -33,6 +33,7 @@ import { inviteRoutes } from './routes/invites.js';
 import { LIVE_PATH, liveRoutes } from './routes/live.js';
 import { SYNC_PATH, syncRoutes } from './routes/sync.js';
 import { readRoutes } from './routes/read.js';
+import { pageRoutes } from './routes/pages.js';
 import { removalRoutes } from './routes/removals.js';
 import { PROOF_PATH, SERVER_PATH, serverRoutes } from './routes/server.js';
 import { shareRoutes } from './routes/shares.js';
@@ -180,6 +181,7 @@ export function createApp(given: Deps) {
   app.route('/', accountRoutes(deps));
   app.route('/', workerRoutes(deps));
   app.route('/', crmRoutes(deps));
+  app.route('/', pageRoutes(deps));
   app.route('/', assistantRoutes(deps));
   app.route('/', appRoutes(deps));
   app.route('/', syncRoutes(deps));

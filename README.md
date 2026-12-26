@@ -2,7 +2,7 @@
 
 A programmable knowledge graph. Explore people, companies and investments, or connect books and poems through their authors and themes. The same queries work with your own vocabulary.
 
-Open **Explore** to run a search, inspect its evidence and edit the query as JSON. [Try six graph operations](docs/GRAPH.md) from the browser, HTTP or an assistant.
+Open **Explore** to run a search, inspect its evidence and edit the query as JSON. [Try six graph operations](docs/GRAPH.md) from the browser, HTTP or an assistant. Ask an assistant to "show me views for these questions" and it [makes a page](docs/GRAPH.md#views-from-questions) that answers them and stays up to date.
 
 ## How it fits together
 

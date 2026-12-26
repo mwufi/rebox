@@ -3,7 +3,7 @@
  * response a caller was not meant to see carries a word from a private layer. A new route must be
  * added to ROUTES; the first test fails until it is.
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GRAPH_ROLES } from '../src/auth.js';
 import { ADMIN, INGEST, nameClaim, setupApp, uid } from './helpers.js';
 
@@ -57,6 +57,13 @@ const ROUTES: Walk[] = [
   { route: 'POST /v0/resolve', allowed: everyone, body: { kind: 'person', name: TEAM_WORD } },
   { route: 'POST /v0/graph', allowed: everyone, body: { op: 'similar', from: person } },
   { route: 'POST /v0/evidence', allowed: everyone, body: { subject: person, predicate: 'name' } },
+  { route: 'GET /v0/views', allowed: everyone },
+  { route: 'GET /v0/views/:id', allowed: everyone },
+  { route: 'POST /v0/views', allowed: signedIn },
+  { route: 'PUT /v0/views/:id', allowed: signedIn },
+  { route: 'POST /v0/views/:id/undo', allowed: signedIn },
+  { route: 'DELETE /v0/views/:id', allowed: signedIn },
+  { route: 'POST /v0/views/run', allowed: everyone, body: { block: { show: 'table', query: { find: 'company', where: [{ name: TEAM_WORD }] } } } },
   { route: 'POST /v0/query', allowed: everyone, body: { find: 'company', where: [{ name: TEAM_WORD }] } },
   { route: 'POST /v0/match', allowed: everyone, body: { entries: [{ kind: 'company', name: TEAM_WORD }] } },
   { route: 'GET /v0/changes', allowed: everyone },
@@ -268,6 +275,14 @@ beforeAll(async () => {
     crmIds.pipelines = pipeline.body.id;
   }
   crmIds.entries = person;
+  for (const [space, word, who] of [['me', OWN_WORD, headers.owner], ['team', TEAM_WORD, headers.steward]] as const) {
+    expect((await t.post('/v0/views', { space, name: word, blocks: [{ show: 'text', text: word }] }, who)).status).toBe(201);
+  }
+});
+
+// The other suites share this database, and see what the team has.
+afterAll(async () => {
+  for (const { id, name } of (await t.get('/v0/views', headers.steward)).body.views) if (name === TEAM_WORD) await t.del(`/v0/views/${id}`, headers.steward);
 });
 
 describe('every route, every caller', () => {
@@ -289,7 +304,7 @@ describe('every route, every caller', () => {
 
   it('nothing private reaches a caller outside it', async () => {
     const seen = { [TEAM_WORD]: new Set<Caller>(), [OWN_WORD]: new Set<Caller>(), [firm]: new Set<Caller>() };
-    for (const w of ROUTES.filter((r) => r.route.startsWith('GET ') || ['POST /v0/query', 'POST /v0/match', 'POST /v0/crm/:space/match'].includes(r.route))) {
+    for (const w of ROUTES.filter((r) => r.route.startsWith('GET ') || ['POST /v0/query', 'POST /v0/views/run', 'POST /v0/match', 'POST /v0/crm/:space/match'].includes(r.route))) {
       for (const caller of CALLERS) {
         const text = JSON.stringify([(await call(t, w, caller)).body, (await call(t, w, caller, 'me')).body]);
         for (const word of Object.keys(seen)) if (text.includes(word)) seen[word]!.add(caller);

@@ -166,6 +166,7 @@ Columns and sorting (all optional), so one request fills a page of a table:
 - `columns`: at most 20. A column's key is the predicate, prefixed `in:` for `dir: "in"`. Cells hold folded values; empty cells are left out. An item in a private layer also carries `layer`, so a table can show what not everyone sees. An edge cell carries at most 3 items, current first, and `n` when there are more.
 - `sort`: by an attribute (numbers as numbers, text without case) or, for an edge predicate, by how many edges each entity has. Entities without a value come last in both orders. The default order is by id. A cursor belongs to the sort it came from. In a kind with more than 100,000 entries, only a sort by name or by a number works without a filter; any other needs filters that leave few enough to sort, and is refused otherwise (400, with a message to show).
 - `count`: how many entities match, counted up to 10,000.
+- `group`: `{"predicate", "dir?", "by?", "tz?"}` counts what matches instead of listing it. The response gains `"groups": [{"value" | "entity" | "from", "n"}], "group_count", "ungrouped"`, and `results` is empty. Groups by value or linked entry come largest first; with `by` (`day`, `week`, `month` or `year`, of a date field or of when a link began) they are the latest periods that have any, oldest first, and `from` is the day each starts in the time zone `tz`. An entity counts once in each group it is in, and in `ungrouped` when it is in none. `limit` is how many groups. It goes with neither `columns`, `sort` nor `cursor`.
 
 The server stops a database statement after 30 seconds, here and in every other route, and answers 503 `{"error": "timeout", "message"}`. Nothing of the request is saved.
 
@@ -364,7 +365,7 @@ An account is a person who signs in to one server with a token. It reads the pub
 - Followed graphs (migration 0040): kind `graph`, in the layer `user/<id>/graphs`, with the private attributes `graph_address` (the server's address), `graph_id` (its permanent id, §15) and `graph_name`. `POST /v0/query {"find": "graph", "where": [], "columns": [{"predicate": "graph_address"}, …]}` returns the caller's own.
 - Copying entries to another graph follows the same rule: the explorer reads each entry, and the ones it is linked to, with no token, and writes only what that answer holds. Nothing can be copied out of a private server, nor a `local:` entry, a Team fact or an Only me fact out of a public one. It asks `match` (§19, §21) what the other graph has already, leaves the values there as they are, leaves out fields that graph lacks, and writes the rest with `POST /v0/edits` or `POST /v0/crm/:space/edits`, one change per entry with the note `Copied from <name>` and the entry's page as its source. A person who may only suggest sends one suggestion.
 - The explorer keeps one `graph` entity per public server in the person's account on the server that served it, with the id `local:graph:<local_ids><12 hex of sha256(server id, or address without one)>`. Each time that server is opened signed in, the browser's list and the account's are brought together: a graph only in the account is added to the browser, a public graph only in the browser is written to the account, a changed address or name is rewritten, and a graph removed in another browser is dropped unless this browser is signed in to it. Removing a graph forgets its entity. Private servers and tokens are never written there, so after a new browser or a moved explorer the person signs in once to get the list back, and then signs in again to each server that needs it.
-- Saved tables (migration 0070): kind `view`, with the private attributes `view_name`, `view_kind` (the kind the table shows) and `view_params` (its address after `?`), in the layer `user/<id>/views`, or in `firm/views` (§17) for one the Team shares. `POST /v0/query {"find": "view", "where": [], "columns": [{"predicate": "view_name"}, …]}` returns those the caller may read. The explorer keeps a visitor's saved tables in the browser and moves them into the account at the first visit signed in.
+- Saved tables (migration 0070): kind `view`, with the private attributes `view_name`, `view_kind` (the kind the table shows) and `view_params` (its address after `?`), in the layer `user/<id>/views`, or in `firm/views` (§17) for one the Team shares. `POST /v0/query {"find": "view", "where": [], "columns": [{"predicate": "view_name"}, …]}` returns those the caller may read. A view made of blocks has `view_kind = "@page"` (§27). The explorer keeps a visitor's saved tables in the browser and moves them into the account at the first visit signed in.
 
 ## 17. Roles, the Team space and settings (migration 0020)
 
@@ -605,11 +606,11 @@ Editors and up. A member may not, even where public editing is open (§17): a fi
 - A refresh token that is used again after its successor was ends the assistant (`assistant.ended`, reason `token_reused`). Within a minute it is only refused, and while the successor is unused it gives another pair, since the first answer may have been lost. One that has not been back for 90 days has to ask again.
 - Claude on the web calls from Anthropic's network, so it can only connect to a graph with an address and a certificate that work on the internet. Claude Code signs in from the person's own computer.
 
-**Tools.** `about_graph`, `search`, `get_entry`, `find_entries`, `explore_graph`, `inspect_sources` and `resolve_identity` for everyone. Use `read_pipeline` for a visible private space. `add_note` requires `writes`.
+**Tools.** `about_graph`, `search`, `get_entry`, `find_entries`, `explore_graph`, `inspect_sources` and `resolve_identity` for everyone. Use `read_pipeline` for a visible private space. `add_note` requires `writes`. `try_view` runs the blocks of a view (§27) without saving; with a private space in sight, `list_views` and `read_view` read the saved ones; with `writes`, `save_view` and `delete_view` keep them. `writes` reaches private spaces only, never what everyone sees.
 
 - A tool has no access of its own. It calls the routes in this document inside the same process, as the caller, so row-level security and every check on a role hold for it as they do for a browser. A new tool must do the same.
 - Answers are JSON in words a person uses, and each fact says `who_can_see` it: Everyone (All members), Team, Only me. Entries say it when it is not everyone.
-- `writes` allows notes in the spaces the key sees, and nothing else: there is no way for an assistant to change, or suggest a change to, what everyone sees. So a page that tries to talk an assistant into telling what it knows finds no tool here to do it with. A note keeps the assistant's name in `via`, beside its `author`.
+- `writes` allows notes and views (§27) in the spaces the key sees, and nothing else: there is no way for an assistant to change, or suggest a change to, what everyone sees. So a page that tries to talk an assistant into telling what it knows finds no tool here to do it with. A note keeps the assistant's name in `via`, beside its `author`.
 - Limits (§52): a question counts once, as a search does, however many routes it takes to answer.
 
 ## 24. Connections (migration 0034)
@@ -655,6 +656,40 @@ A connection belongs to one person, reads one outside source every hour, and nev
 - `apps/api/src/routes/apps.ts` lists every route an app key opens. A new route is closed to them until it is added there.
 - A place in the live stream is `(change.tx, change.seq)`, read up to the oldest transaction that is still running. One that runs for long holds the stream back for everyone, so keep writes short.
 
+## 27. Views made of blocks (migration 0110)
+
+A view can be a page of blocks. A block is a question in the terms of §6 or §25 and a way to show its answer. The page is data: a program makes one with the calls below, the explorer draws it at `/v/:id`, and whoever opens it is answered with what they may see.
+
+The page is a row of `view_page`, since a claim is too small for it. It belongs to a `view` entry (§16) with `view_kind = "@page"` in `user/<id>/views` or `firm/views`, so it is listed with the other saved views and goes when the entry does. `view_params` holds a mark that is new at every save, which puts each change into the feed (§6, §26).
+
+| Method + path | Effect |
+| --- | --- |
+| `GET /v0/views` | `{views: [{id, space, name, description?, updated_at, changed_by, via, blocks}]}` that the caller may read; `blocks` is how many. `via` is the assistant that made the last change for `changed_by` |
+| `GET /v0/views/:id` | one, with its `blocks` and `can_undo` |
+| `POST /v0/views {"space", "name", "description?", "blocks"}` | account: makes one, for `me` or for the `team` (editors and up) → 201 |
+| `PUT /v0/views/:id {"name", "description?", "blocks"}` | whoever may write its space: replaces it |
+| `POST /v0/views/:id/undo` | swaps it with what it was before the last change; again, back |
+| `DELETE /v0/views/:id` | deletes it |
+| `POST /v0/views/run {"block", "tz?", "cursor?"}` | anyone who may read: answers one block, saved or not. Counts as a search (§52) |
+
+App keys (§26) open the reads and `run`.
+
+| `show` | Takes | Answer |
+| --- | --- | --- |
+| `text` | `text`, in Markdown | nothing |
+| `number` | `query: {find, where}` | `count` |
+| `table` | `query: {find, where, columns, sort, limit}` | as `POST /v0/query`; `next` goes in `cursor` |
+| `board` | the same `query`, `group: {predicate, dir?}` | the rows, with the group among their cells |
+| `timeline` | `query: {find, where, columns, limit}`, `date`: a date field | the rows, latest first |
+| `chart` | `query: {find, where, limit}`, `group: {predicate, dir?, by?}` | `groups` (§6) |
+| `graph` | `query: {find, where, limit}`, `links: [{dir, predicates}]` | as `POST /v0/graph`; the links are in each result's `context` |
+| `connections` | `question`: a body of `POST /v0/graph` | its answer |
+
+- Every block may have a `title`, a `note` and a `width` (`full` or `half`). At most 24 blocks and 64,000 characters of JSON a page, and 300 pages a space.
+- In `gte`, `lte`, `from`, `to` and `since` a date may be `now`, `today`, `week`, `month` or `year` (the start of each, where the person is), with an offset in `min`, `h`, `d`, `w`, `m` (months) or `y`: `today-7d`, `month-1m`, `now-15min`. It becomes a date each time the block runs. `lte` on a day includes that day.
+- A page is saved only when all its questions can be asked. The error names the block.
+- The explorer asks again a moment after something changes, and each minute.
+
 ## 50. Starter templates (migration 0051)
 
 A server set up with `./rebox up` has no vocabulary until its owner picks a template. `GET /v0/server` then carries `needs_template: true`.
@@ -690,7 +725,7 @@ In production every caller has a budget a minute. It refills evenly, so a short 
 
 | What | Visitor, by address | Account or external bot |
 | --- | --- | --- |
-| `GET /v0/search`, `POST /v0/{query,match,graph,resolve,evidence,shared-list}`, `POST /mcp`, `POST /mcp/me` | 120 | 300 |
+| `GET /v0/search`, `POST /v0/{query,match,graph,resolve,evidence,shared-list,views/run}`, `POST /mcp`, `POST /mcp/me` | 120 | 300 |
 | any other call under `/v0` that is not a GET | 60 | 300 |
 | `/v0/auth/*`, `/v0/setup` | 30 | 30, by address |
 

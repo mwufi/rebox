@@ -76,7 +76,9 @@ beforeAll(async () => {
   }
 });
 
-const READS = ['about_graph', 'explore_graph', 'find_entries', 'get_entry', 'inspect_sources', 'resolve_identity', 'search'];
+const READS = ['about_graph', 'explore_graph', 'find_entries', 'get_entry', 'inspect_sources', 'resolve_identity', 'search', 'try_view'];
+/** With a private space in sight. */
+const VIEWS = [...READS, 'list_views', 'read_view'].sort();
 
 describe('what an assistant sees', () => {
   /** Everything the reading tools have to say. */
@@ -105,12 +107,12 @@ describe('what an assistant sees', () => {
     ['me, of somebody else', async () => (await key(person.editor, 'me')).key, { team: true, own: false }],
     ['me, of a member', async () => (await key(person.member, 'me')).key, { team: false, own: false }],
   ];
-  it.each(cases)('%s', async (_name, make, sees) => {
+  it.each(cases)('%s', async (name, make, sees) => {
     const a = await connect(await make());
     const said = await all(a);
     expect(said).toContain('Acme Robots');
     expect({ team: said.includes(TEAM), own: said.includes(OWN) }).toEqual(sees);
-    expect((await a.tools()).filter((x) => x !== 'read_pipeline')).toEqual(READS);
+    expect((await a.tools()).filter((x) => x !== 'read_pipeline')).toEqual(sees.team || name.startsWith('me') ? VIEWS : READS);
   });
 
   it('uses the same graph questions and evidence with an assistant key', async () => {

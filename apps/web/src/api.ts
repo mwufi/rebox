@@ -341,6 +341,45 @@ export interface GraphAnswer {
   next?: string | null;
   unknown_dates?: number;
 }
+
+/** A group of a query's answer: a value, an entry, or a period and the day it starts. */
+export interface Group {
+  value?: unknown;
+  entity?: EntityRef;
+  from?: string;
+  n: number;
+}
+export type Period = 'day' | 'week' | 'month' | 'year';
+type Rows = Pick<Query, 'find' | 'where'>;
+type AsRows = Rows & Pick<Query, 'columns' | 'sort' | 'limit'>;
+/** One question on a page, and how to show its answer (CONTRACTS §27). Dates in it may be words such as `today-7d`. */
+export type PageBlock = { title?: string; note?: string; width?: 'full' | 'half' } & (
+  | { show: 'text'; text: string }
+  | { show: 'number'; query: Rows }
+  | { show: 'table'; query: AsRows }
+  | { show: 'board'; query: AsRows; group: PredicateColumn }
+  | { show: 'timeline'; query: Rows & Pick<Query, 'columns' | 'limit'>; date: string }
+  | { show: 'chart'; query: Rows & Pick<Query, 'limit'>; group: PredicateColumn & { by?: Period } }
+  | { show: 'graph'; query: Rows & Pick<Query, 'limit'>; links: GraphStep[] }
+  | { show: 'connections'; question: GraphQuestion }
+);
+/** A saved view made of blocks. */
+export interface PageView {
+  id: string;
+  space: 'me' | 'team';
+  name: string;
+  description?: string;
+  updated_at: string;
+  changed_by: { id: string; name: string | null } | null;
+  /** The assistant that made the last change for them. */
+  via: string | null;
+  blocks: PageBlock[];
+  can_undo: boolean;
+}
+export type PageBody = Pick<PageView, 'name' | 'description' | 'blocks'>;
+/** What a block found; which parts are there depends on what it shows. */
+export type BlockAnswer = Partial<QueryResult> & { as_of: string; groups?: Group[]; group_count?: number; ungrouped?: number };
+
 export interface SourceRecord {
   fact: Fact;
   verdict: 'selected' | 'supports' | 'differs' | 'withdrawn';
@@ -504,7 +543,7 @@ export interface Assistant {
   id: string;
   name: string;
   sees: Reach;
-  /** May add notes to the private spaces it sees. */
+  /** May add notes, and make and change views, in the private spaces it sees. */
   writes: boolean;
   /** The site of one that signed in, `localhost` for one on a computer; null for one that was given a key. */
   from?: string | null;
@@ -823,6 +862,14 @@ export function createClient(opts: ClientOptions = {}) {
         `/v0/stats/timeseries${qs({ metric: p.metric, by: p.by, bucket: p.bucket, since: p.since })}`,
         p,
       ),
+
+    // ── Views made of blocks (§27) ──
+    page: (id: string, o: Sig = {}) => call<PageView>('GET', `/v0/views/${enc(id)}`, o),
+    makePage: (space: PageView['space'], body: PageBody) => call<PageView>('POST', '/v0/views', { body: { space, ...body } }),
+    savePage: (id: string, body: PageBody) => call<PageView>('PUT', `/v0/views/${enc(id)}`, { body }),
+    undoPage: (id: string) => call<PageView>('POST', `/v0/views/${enc(id)}/undo`, { body: {} }),
+    deletePage: (id: string) => call<{ deleted: string }>('DELETE', `/v0/views/${enc(id)}`),
+    runBlock: (body: { block: PageBlock; tz?: string; cursor?: string }, o: Sig = {}) => call<BlockAnswer | (GraphAnswer & { next?: null })>('POST', '/v0/views/run', { body, ...o }),
 
     // ── Your own layers (§16) ──
     writeMine: (layer: string, claims: MyClaim[]) => call<{ written: number; minted: number }>('POST', '/v0/me/claims', { body: { layer, claims } }),

@@ -24,3 +24,11 @@ export function isoToMs(s: string): number {
   if (offset) return Date.parse(offset[0].length === 3 ? date + ':00' : date);
   return Date.parse(date.endsWith('Z') ? date : date + 'Z');
 }
+
+export function isTimeZone(tz: string): boolean {
+  try {
+    return tz.length <= 64 && Boolean(new Intl.DateTimeFormat('en', { timeZone: tz }));
+  } catch {
+    return false;
+  }
+}

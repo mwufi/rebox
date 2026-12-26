@@ -33,6 +33,12 @@ export function updateCache(key: string, value: unknown) {
   for (const again of [...onScreen]) again();
 }
 
+/** Forgets one answer, and asks again for it where it is on the page. */
+export function askAgain(key: string) {
+  cache.delete(seen(key));
+  for (const again of [...onScreen]) again();
+}
+
 const elsewhere = new Set<() => void>();
 /** Runs `forget` on clearCache too, for answers kept outside this cache. */
 export const onClear = (forget: () => void) => void elsewhere.add(forget);

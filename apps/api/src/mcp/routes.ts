@@ -32,11 +32,11 @@ export function mcpRoutes({ config, settings, vocab }: RouteDeps, inside: Inside
     // One question a request, so that they are counted one by one (§52).
     if (Array.isArray(body)) throw badRequest('send one message at a time');
     const forwarded = c.req.header('x-forwarded-for');
-    const ask: Ask = async (path, send) => {
+    const ask: Ask = async (path, send, as) => {
       const res = await inside(
         path,
         {
-          method: send ? 'POST' : 'GET',
+          method: as ?? (send ? 'POST' : 'GET'),
           headers: { 'x-request-id': c.get('requestId'), ...(send ? { 'content-type': 'application/json' } : {}), ...(forwarded ? { 'x-forwarded-for': forwarded } : {}) },
           ...(send ? { body: JSON.stringify(send) } : {}),
         },

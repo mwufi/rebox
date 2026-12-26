@@ -36,14 +36,21 @@ const typeOf = (p: Predicate): CellType => {
   return t === 'int' || t === 'number' ? 'number' : t === 'url' ? 'url' : t === 'date' ? 'date' : t === 'bool' ? 'checkbox' : p.id === 'domain' ? 'url' : 'text';
 };
 
+/** A field as a column, read from either end of a link. */
+export function fieldOf(p: Predicate, dir: 'in' | 'out', byId: ReadonlyMap<string, Predicate>): Field {
+  return dir === 'out'
+    ? { key: p.id, ref: { predicate: p.id }, predicate: p, label: labelOf(p.id, byId), type: typeOf(p) }
+    : { key: `in:${p.id}`, ref: { predicate: p.id, dir: 'in' }, predicate: p, label: incomingLabel(p.id, byId), type: 'record' };
+}
+
 /** Every field a table of `kind` can show, the ones worth reading first. */
 export function fieldsFor(preds: Predicate[], kind: string): Field[] {
   const byId = new Map(preds.map((p) => [p.id, p]));
   const fields: Field[] = [];
   for (const p of preds) {
     if (!isShown(p)) continue;
-    if (p.subject_kinds.includes(kind)) fields.push({ key: p.id, ref: { predicate: p.id }, predicate: p, label: labelOf(p.id, byId), type: typeOf(p) });
-    if (p.object_kind === kind) fields.push({ key: `in:${p.id}`, ref: { predicate: p.id, dir: 'in' }, predicate: p, label: incomingLabel(p.id, byId), type: 'record' });
+    if (p.subject_kinds.includes(kind)) fields.push(fieldOf(p, 'out', byId));
+    if (p.object_kind === kind) fields.push(fieldOf(p, 'in', byId));
   }
   return fields.sort((a, b) => weight(a) - weight(b) || a.label.localeCompare(b.label));
 }
