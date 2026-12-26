@@ -25,7 +25,7 @@ export function SettingsPage() {
   const you = card?.you;
   const tabs: Tab[] = [
     ...(you?.role === 'user' ? [{ id: 'you', label: 'You', content: <AccountSettings /> }] : []),
-    ...(held.data && you?.role === 'user' && (you.can?.team || held.data.connections.length)
+    ...(held.data && you?.role === 'user' && !you.seeing && (you.can?.team || held.data.connections.length)
       ? [{ id: 'calendar', label: 'Calendar', content: <CalendarSettings connections={held.data.connections} canShare={!!you.can?.team} reload={held.reload} /> }]
       : []),
     ...(you?.role === 'user' ? [{ id: 'assistants', label: 'Assistants', content: <AssistantSettings /> }] : []),
