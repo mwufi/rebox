@@ -16,7 +16,7 @@ import { isEdge, type Predicate, type Vocab, type VocabCache } from './vocab.js'
 
 export const MAX_BATCH = 1000;
 
-const ENTITY_ID_RE = /^(rbx|local):([a-z]+):[a-z0-9-]+$/;
+export const ENTITY_ID_RE = /^(rbx|local):([a-z]+):[a-z0-9-]+$/;
 const LAYER_RE = /^(?:(public|firm)\/([a-z0-9_-]+)|(team|user)\/([a-z0-9_.-]+)\/([a-z0-9_-]+))$/;
 
 const entityId = z.string().regex(ENTITY_ID_RE, 'must match (rbx|local):<kind>:<[a-z0-9-]+>');

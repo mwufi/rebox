@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "id": "founder_search",
+  "name": "Founder search",
+  "description": "Uses the words of the template People and companies.",
+  "questions": [
+    {
+      "id": "former_colleagues",
+      "show": "connections",
+      "title": "Who left a company and founded one?",
+      "note": "The job and the founding year are checked separately. A match does not say which came first.",
+      "question": {
+        "op": "discover",
+        "find": "person",
+        "where": [
+          {
+            "edge": {
+              "predicate": "worked_at",
+              "to": { "input": "employer" },
+              "past": true,
+              "property": { "name": "title", "contains": { "input": "role" } }
+            }
+          },
+          {
+            "edge": {
+              "predicate": "founded",
+              "start_year": { "from": { "input": "since" }, "to": { "input": "until" }, "fallback": "founded_year" }
+            }
+          }
+        ]
+      },
+      "inputs": [
+        { "id": "employer", "type": "entry", "label": "Used to work at", "kinds": ["company"] },
+        { "id": "role", "type": "text", "label": "Job title contains", "default": "engineer" },
+        { "id": "since", "type": "year", "label": "Founded from", "min": 1900, "max": 2100 },
+        { "id": "until", "type": "year", "label": "Founded until", "min": 1900, "max": 2100 }
+      ],
+      "profile": { "input": "employer", "title": "Founders who worked here" }
+    },
+    {
+      "id": "seed_firms",
+      "show": "connections",
+      "title": "Which firms managed funds in rounds of one stage?",
+      "note": "Needs the template Funds and rounds.",
+      "question": {
+        "op": "discover",
+        "from": { "find": "round", "where": [{ "attr": { "predicate": "stage", "eq": { "input": "stage" } } }] },
+        "paths": [
+          [{ "dir": "in", "predicates": ["led", "took_part_in"] }],
+          [{ "dir": "in", "predicates": ["led", "took_part_in"] }, { "dir": "out", "predicates": ["managed_by"] }]
+        ],
+        "kinds": ["company"]
+      },
+      "inputs": [
+        {
+          "id": "stage",
+          "type": "choice",
+          "label": "Stage",
+          "options": [{ "value": "Pre-seed" }, { "value": "Seed" }, { "value": "Series A", "label": "A" }],
+          "default": "Seed"
+        }
+      ]
+    }
+  ]
+}
