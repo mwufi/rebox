@@ -1,4 +1,4 @@
-import type { Db } from './db.js';
+import type { Db, Tx } from './db.js';
 import { NO_VIEW } from './db.js';
 import type { NormalizerName } from './normalize.js';
 
@@ -63,26 +63,27 @@ export interface VocabCache {
   invalidate(): void;
 }
 
+/** The vocabulary as this transaction sees it, and the predicates as they are stored. */
+export async function readVocab(tx: Tx): Promise<{ vocab: Vocab; rows: Predicate[] }> {
+  const rows = await tx<Predicate[]>`select id, subject_kinds, object_kind, cardinality, meta from predicate order by id`;
+  const named = await tx<{ id: string; one: string; many: string; hidden: boolean }[]>`select id, one, many, hidden from kind order by id`;
+  const predicates = new Map<string, Predicate>();
+  const kinds = new Set<string>(rows.find((r) => r.id === 'name')?.subject_kinds);
+  for (const r of rows) {
+    const p: Predicate = { ...r, meta: r.meta ?? {} };
+    if (LIST_PREDICATES.includes(p.id) && !p.subject_kinds.includes('list')) p.subject_kinds = [...p.subject_kinds, 'list'];
+    predicates.set(p.id, p);
+    p.subject_kinds.forEach((k) => kinds.add(k));
+    if (p.object_kind) kinds.add(p.object_kind);
+  }
+  const names = new Map(named.map(({ id, one, many, hidden }) => [id, { one, many, ...(hidden ? { hidden } : {}) } as KindName]));
+  return { vocab: { predicates, kinds, names }, rows };
+}
+
 export function createVocabCache(db: Db): VocabCache {
   let cache: { at: number; vocab: Promise<Vocab> } | null = null;
 
-  async function load(): Promise<Vocab> {
-    const [rows, named] = await db.withView(NO_VIEW, async (tx) => [
-      await tx<Predicate[]>`select id, subject_kinds, object_kind, cardinality, meta from predicate order by id`,
-      await tx<{ id: string; one: string; many: string; hidden: boolean }[]>`select id, one, many, hidden from kind order by id`,
-    ] as const);
-    const predicates = new Map<string, Predicate>();
-    const kinds = new Set<string>(rows.find((r) => r.id === 'name')?.subject_kinds);
-    for (const r of rows) {
-      const p: Predicate = { ...r, meta: r.meta ?? {} };
-      if (LIST_PREDICATES.includes(p.id) && !p.subject_kinds.includes('list')) p.subject_kinds = [...p.subject_kinds, 'list'];
-      predicates.set(p.id, p);
-      p.subject_kinds.forEach((k) => kinds.add(k));
-      if (p.object_kind) kinds.add(p.object_kind);
-    }
-    const names = new Map(named.map(({ id, one, many, hidden }) => [id, { one, many, ...(hidden ? { hidden } : {}) } as KindName]));
-    return { predicates, kinds, names };
-  }
+  const load = async (): Promise<Vocab> => (await db.withView(NO_VIEW, readVocab)).vocab;
 
   return {
     get() {
