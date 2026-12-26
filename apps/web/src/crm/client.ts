@@ -107,6 +107,8 @@ export interface Note {
   body: string;
   happened_at: string;
   author: string;
+  /** The assistant that wrote it for them. */
+  via?: string | null;
   entries: EntityRef[];
   created_at: string;
   updated_at: string;

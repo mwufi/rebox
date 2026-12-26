@@ -10,7 +10,7 @@ import { cors } from 'hono/cors';
 import { requestId, type RequestIdVariables } from 'hono/request-id';
 import { callerAddress } from './address.js';
 import { actorOf, createAudit, type Audit } from './audit.js';
-import { authenticate, isMember, unauthorized, type Principal } from './auth.js';
+import { authenticate, forbidden, isMember, unauthorized, type Principal } from './auth.js';
 import type { Config } from './config.js';
 import { connectRoutes } from './connect/routes.js';
 import { crmRoutes } from './crm/routes.js';
@@ -21,8 +21,10 @@ import { accountRoutes } from './routes/accounts.js';
 import { adminRoutes } from './routes/admin.js';
 import { editRoutes } from './routes/edits.js';
 import { auditRoutes } from './routes/audit.js';
+import { assistantRoutes } from './routes/assistants.js';
 import { healthRoutes } from './routes/health.js';
 import { internalRoutes } from './routes/internal.js';
+import { MCP_PATH, mcpRoutes } from './mcp/routes.js';
 import { importRoutes } from './routes/imports.js';
 import { inviteRoutes } from './routes/invites.js';
 import { readRoutes } from './routes/read.js';
@@ -58,9 +60,10 @@ export interface RouteDeps extends Deps {
   audit: Audit;
 }
 
-export type AppEnv = { Variables: RequestIdVariables & { principal: Principal } };
+/** `inside`: set on the requests that answer an assistant's question, which carry who is asking. No request from outside can have it. */
+export type AppEnv = { Variables: RequestIdVariables & { principal: Principal }; Bindings: { inside?: Principal } };
 
-const API_PREFIXES = ['/v0', '/internal', '/health'];
+const API_PREFIXES = ['/v0', '/internal', '/health', MCP_PATH, '/.well-known'];
 /** What a private graph still answers without a token: its card, and the way in. */
 const isOpenPath = (path: string) => ['/health', SERVER_PATH, PROOF_PATH, '/v0/setup'].includes(path) || path.startsWith('/v0/auth/');
 const isApiPath = (path: string) => API_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
@@ -105,12 +108,15 @@ export function createApp(given: Deps) {
       path: c.req.path,
       status: c.res.status,
       actor: actorOf(c.get('principal')),
+      ...(c.get('principal')?.assistant ? { assistant: c.get('principal').assistant!.id } : {}),
       address: callerAddress(c, deps.config.trustProxy),
       ms: Math.round((performance.now() - start) * 10) / 10,
     });
   });
   // CORS * for /v0/* (CONTRACTS §15).
   app.use('/v0/*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], exposeHeaders: ['Retry-After'], maxAge: 600 }));
+  app.use(MCP_PATH, cors({ origin: '*', allowMethods: ['POST'], exposeHeaders: ['Retry-After'], maxAge: 600 }));
+  app.use(MCP_PATH, bodyLimit({ maxSize: 128 * 1024 }));
   app.use('/auth/*', bodyLimit({ maxSize: 16 * 1024 }));
   app.use('/internal/*', bodyLimit({ maxSize: 16 * 1024 * 1024 }));
   app.use('/v0/*', bodyLimit({ maxSize: 256 * 1024 }));
@@ -119,13 +125,15 @@ export function createApp(given: Deps) {
     // An answer made for one person must not be kept and handed to the next by anything in between.
     if (isApiPath(c.req.path) && c.req.header('authorization')) c.header('cache-control', 'no-store');
     if (isApiPath(c.req.path)) {
-      const principal = await authenticate(
+      const inside = c.env?.inside;
+      const principal = inside ?? await authenticate(
         deps.config,
         { authorization: c.req.header('authorization'), viewer: c.req.header('x-rebox-viewer'), see: c.req.header('x-rebox-see') },
         deps.db,
       );
       c.set('principal', principal);
-      const wait = limiter?.check(c, principal) ?? 0;
+      if (principal.assistant && !inside && c.req.path !== MCP_PATH) throw forbidden(`an assistant's key works at ${MCP_PATH} only`);
+      const wait = inside ? 0 : (limiter?.check(c, principal) ?? 0);
       if (wait > 0) {
         c.header('Retry-After', String(wait));
         return c.json({ error: 'rate_limited', message: `too many requests; try again in ${wait} second${wait === 1 ? '' : 's'}`, retry_after: wait }, 429);
@@ -158,6 +166,8 @@ export function createApp(given: Deps) {
   app.route('/', accountRoutes(deps));
   app.route('/', workerRoutes(deps));
   app.route('/', crmRoutes(deps));
+  app.route('/', assistantRoutes(deps));
+  app.route('/', mcpRoutes(deps, (path, init, env) => app.request(path, init, env)));
   app.route('/', connectRoutes(deps));
 
   const dir = deps.publicDir;

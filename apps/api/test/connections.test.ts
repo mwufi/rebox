@@ -158,6 +158,7 @@ describe('a connected calendar', () => {
     expect(JSON.stringify(seen)).not.toMatch(/Secret|Dinner|Board/);
     expect((await panel(acme)).meetings).toHaveLength(3);
     expect((await panel(bob, zen)).meetings.map((m: any) => m.own_title)).toEqual(['Board', 'Dinner', 'Secret raise']);
+    expect((await panel(bob, { ...zen, auth: { ...zen.auth, 'x-rebox-see': 'team' } })).meetings.map((m: any) => m.own_title)).toEqual([null, null, null]);
     expect((await panel(bob, zen, 'me')).meetings).toEqual([]);
   });
 

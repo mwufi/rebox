@@ -96,27 +96,52 @@ a.note {
   cursor: pointer;
 }
 
-.audiences label:not(:has(:checked)) .space-tag {
+.audiences label:not(:has(:checked)) .space-tag,
+.reaches label:not(:has(:checked)) .space-tag {
   color: var(--ink-2);
 }
 
-.audiences label:has(:checked) {
+.audiences label:has(:checked),
+.reaches label:has(:checked) {
   border-color: var(--space-ink, var(--ink));
   background: var(--space-paper, var(--paper));
 }
 
-.audiences label:has(:checked) .space-tag:not([data-space]) {
+.audiences label:has(:checked) .space-tag:not([data-space]),
+.reaches label:has(:checked) .space-tag:not([data-space]) {
   color: var(--ink);
 }
 
-.audiences label:has(:focus-visible) {
+.audiences label:has(:focus-visible),
+.reaches label:has(:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
-.audiences input {
+.audiences input,
+.reaches input {
   position: absolute;
   opacity: 0;
+}
+
+.reaches {
+  display: grid;
+  gap: 6px;
+}
+
+.reaches label {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 9px 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.check-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .link-btn {

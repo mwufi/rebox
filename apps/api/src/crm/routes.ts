@@ -168,8 +168,9 @@ export function crmRoutes({ audit, db, vocab, writer }: RouteDeps) {
   });
   app.get('/v0/crm/:space/entries/:id', async (c) => {
     const panel = await within(c, (tx, s) => entryPanel(tx, s, entity(c)), true);
-    // Read apart from the space, which never sees what someone keeps to themselves.
-    const own = await ownTitles(db, c.get('principal').viewer!, panel.meetings.filter((m) => !m.title).map((m) => m.key));
+    // Read apart from the space, which never sees what someone keeps to themselves; nor do they, while they see what it sees.
+    const { viewer, asTeam } = c.get('principal');
+    const own = await ownTitles(db, viewer!, asTeam ? [] : panel.meetings.filter((m) => !m.title).map((m) => m.key));
     return c.json({ ...panel, meetings: panel.meetings.map((m) => ({ ...m, own_title: own.get(m.key) ?? null })) });
   });
   app.patch('/v0/crm/:space/entries/:id', async (c) => {

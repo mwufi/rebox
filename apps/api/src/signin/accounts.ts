@@ -91,6 +91,7 @@ export async function openSession(tx: Tx, accountId: string, days: number, renew
 export async function endAccess(tx: Tx, accountId: string, except: string | null = null): Promise<void> {
   await tx`delete from account_session where account_id = ${accountId} and token_hash is distinct from ${except}`;
   await tx`update account set token_hash = null, token_used_at = null where id = ${accountId}`;
+  await tx`delete from assistant where account_id = ${accountId}`;
   await tx`update invite set uses_left = 0 where account_id = ${accountId}`;
 }
 

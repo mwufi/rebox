@@ -1,6 +1,7 @@
 /** /api: the endpoints programs read this graph through, with examples that work on it. */
 import { ChevronRight, Play } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import type { Client } from '../api';
 import { CopyButton } from '../components/bits';
 import { useApi, useAsync, useTitle } from '../lib/hooks';
@@ -165,7 +166,7 @@ function Row({ e, x, origin }: { e: Endpoint; x: Example; origin: string }) {
 export function ApiPage() {
   useTitle('API');
   const client = useApi();
-  const { loading } = useSession();
+  const { card, loading } = useSession();
   const [own] = useKinds(['company', 'person']);
   const kind = own ?? 'company';
   const first = useAsync(own && !loading ? `api-example:${kind}` : null, (signal) => client.query({ find: kind, where: [], limit: 1 }, { signal })).data?.results[0];
@@ -174,6 +175,14 @@ export function ApiPage() {
     <div className="api-page">
       <PageHeader title="API" />
       <p className="api-about">Everything on these pages is also JSON at {client.base || window.location.origin}</p>
+      <p className="api-about">
+        Claude and other assistants connect over MCP at {client.base || window.location.origin}/mcp
+        {card?.you.role === 'user' && (
+          <>
+            , with a key from <Link to="/settings/assistants">your settings</Link>
+          </>
+        )}
+      </p>
       {ENDPOINTS.map((g) => (
         <section key={g.title}>
           <h2>{g.title}</h2>

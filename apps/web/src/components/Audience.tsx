@@ -16,13 +16,13 @@ export function AccessIcon({ access, size = 13 }: { access: ServerCard['access']
 }
 
 /** Who can see something: a private space in its colour, or everyone the graph lets in (`on`: another graph than the open one). */
-export function Audience({ space, on }: { space: PrivateSpace | null; on?: ServerCard }) {
+export function Audience({ space, on, label }: { space: PrivateSpace | null; on?: ServerCard; label?: string }) {
   const session = useSession();
   const card = on ?? session.card;
   return (
     <span className="space-tag" data-space={space ?? undefined}>
       {space ? <SpaceIcon space={space} size={13} /> : <AccessIcon access={card?.access} />}
-      {space ? PRIVATE_NAME[space] : everyoneOn(card)}
+      {label ?? (space ? PRIVATE_NAME[space] : everyoneOn(card))}
     </span>
   );
 }

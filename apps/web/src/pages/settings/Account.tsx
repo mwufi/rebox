@@ -112,6 +112,7 @@ export function AccountSettings() {
               </Button>
             )}
           </div>
+          {canSignOut && <p className="muted small">That also ends your access token and your assistants.</p>}
         </section>
       )}
       {me.entries.length > 0 && (

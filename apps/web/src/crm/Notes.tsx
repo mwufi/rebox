@@ -71,6 +71,7 @@ function NoteItem({ note, entity }: { note: Note; entity: string }) {
       <div className="crm-note-head">
         <strong>{nameOf(note.author)}</strong>
         <span className="muted">
+          {note.via && `with ${note.via} · `}
           {note.type !== 'note' && `${typeLabel(note.type)} · `}
           <time dateTime={note.happened_at}>{dayText(dayOf(note.happened_at))}</time>
         </span>

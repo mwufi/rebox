@@ -43,6 +43,7 @@ const ELSEWHERE = [
   /^POST \/v0\/entities\/:id\/(wiki|duplicate|removal-request)$/,
   /^POST \/v0\/admin\/(merge|split|review\/:id\/dismiss)$/,
   /^PATCH \/v0\/me$/,
+  /^(POST|DELETE) \/mcp$/,
   /^(POST|PUT|PATCH) \/v0\/crm\//,
   // Someone's own connection is nobody else's business.
   /^\w+ \/v0\/connections/,
@@ -63,6 +64,12 @@ const STEPS: Step[] = [
   ['GET /v0/admin/users.csv', 'people.exported', () => t.get('/v0/admin/users.csv', owner)],
   ['POST /v0/admin/users/:id/sign-in-link', 'account.link_made', () => t.post('/v0/admin/users/ed/sign-in-link', {}, owner), () => 'ed'],
   ['POST /v0/me/sign-in-link', 'account.link_made', () => t.post('/v0/me/sign-in-link', {}, owner), () => 'olive'],
+  ['POST /v0/me/assistants', 'assistant.connected', async () => {
+    const r = await t.post('/v0/me/assistants', { name: 'Claude', sees: 'team' }, owner);
+    kept.assistant = r.body.id;
+    return r;
+  }, () => kept.assistant!],
+  ['DELETE /v0/me/assistants/:id', 'assistant.ended', () => t.del(`/v0/me/assistants/${kept.assistant}`, owner), () => kept.assistant!],
   ['POST /v0/admin/invites', 'invite.made', async () => {
     const r = await t.post('/v0/admin/invites', { role: 'member' }, owner);
     kept.invite = r.body.id;
