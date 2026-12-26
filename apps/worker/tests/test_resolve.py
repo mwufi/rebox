@@ -843,3 +843,76 @@ def test_different_wikidata_items_are_not_joined_by_a_domain(resolver, owner):
     seed(owner, "rbx:company:acme", "company", ("domain", "acme.ai"), ("x_id", "1"))
     res = resolver.resolve([ci(company(name="Acme", domain="acme.ai", x_id="2"), "headcount", 1)])
     assert res.claims[0].subject_id == "rbx:company:acme"
+
+
+def test_conflicting_person_keys_are_held_without_writing_to_the_oldest(resolver, owner):
+    seed(owner, "rbx:person:one", "person", ("x_handle", "mira"))
+    seed(owner, "rbx:person:two", "person", ("github", "mira-c"))
+    res = resolver.resolve([ci(person(x_handle="mira", github="mira-c"), "headline", "Partner")])
+    assert not res.claims and res.stats["review"] == res.stats["rejected"] == 1
+    resolver.commit(res)
+    assert log_rows(owner)[0]["entity_id"] is None
+    assert res.reviews[0].entity_ids == ["rbx:person:one", "rbx:person:two"]
+
+
+@pytest.mark.parametrize("reused", [False, True])
+def test_same_name_same_employer_cannot_override_different_account(resolver, owner, reused):
+    seed(owner, "rbx:company:shop", "company", ("domain", "shop.test"))
+    seed(owner, "rbx:person:alex", "person", ("name", "Alex"), ("x_id", "1"), ("x_handle", "alex"))
+    owner.execute(
+        "insert into claim (layer_id, subject, predicate, object_id, source_ref) "
+        "values ('public/manual', 'rbx:person:alex', 'worked_at', 'rbx:company:shop', 'job')"
+    )
+    ref = person(
+        name="Alex", x_id="2", x_handle="alex" if reused else "alex2", ctx=[company(domain="shop.test")]
+    )
+    res = resolver.resolve([ci(ref, "headline", "Engineer")])
+    assert res.claims[0].subject_id == mint_id("person", {"x_id": "2"}, "", "")
+
+
+def test_bare_names_are_record_scoped_in_a_single_batch(resolver):
+    claims = [
+        ("rec-1", ci(person(name="Jo"), "headline", "Engineer")),
+        ("rec-2", ci(person(name="Jo"), "headline", "Founder")),
+        ("rec-1", ci(person(name="Jo"), "name", "Jo")),
+    ]
+    together = resolver.resolve(claims)
+    first, second, again = [c.subject_id for c in together.claims[:3]]
+    assert first == again != second
+    assert [first, second] == [resolver.resolve([item]).claims[0].subject_id for item in claims[:2]]
+
+
+def test_cache_does_not_assign_a_shared_alias_to_the_last_resolved_person(resolver, owner):
+    seed(owner, "rbx:person:a", "person", ("github", "mira"), ("x_id", "1"))
+    seed(owner, "rbx:person:b", "person", ("github", "mira"), ("x_id", "2"))
+    res = resolver.resolve(
+        [
+            ci(person(github="mira", x_id="1"), "headline", "First"),
+            ci(person(github="mira"), "headline", "Unknown"),
+            ci(person(github="mira", x_id="2"), "headline", "Second"),
+        ]
+    )
+    assert [(c.subject_id, c.value) for c in res.claims] == [
+        ("rbx:person:a", "First"),
+        ("rbx:person:b", "Second"),
+    ]
+    assert res.reviews[0].entity_ids == ["rbx:person:a", "rbx:person:b"]
+
+
+def test_cache_keeps_track_of_multiple_new_holders_of_a_key(resolver):
+    res = resolver.resolve(
+        [
+            ci(person(github="mira", x_id="1"), "headline", "First"),
+            ci(person(github="mira", x_id="2"), "headline", "Second"),
+            ci(person(github="mira"), "headline", "Unknown"),
+        ]
+    )
+    first, second = [c.subject_id for c in res.claims]
+    assert first != second
+    assert res.reviews[0].entity_ids == sorted([first, second])
+
+
+def test_conflicting_stable_ids_in_a_single_input_do_not_mint_a_person(resolver):
+    res = resolver.resolve([ci(person(x_id=["123", "456"]), "headline", "Unknown")])
+    assert not res.claims and res.stats["rejected"] == 1
+    assert "x_id" in res.rejected[0][1]

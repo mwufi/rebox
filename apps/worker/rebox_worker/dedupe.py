@@ -12,7 +12,7 @@ feed are written by the one place that owns merges. Review items go to ``review_
 (``kind='possible_duplicate'``), like the resolver's.
 
 1. **Shared identity key.** Un-merged entities of the same kind that share a value of
-   ``wikidata, domain, github, x_handle, x_id, linkedin, hn_user`` (one indexed query per
+   ``wikidata, domain, github, x_handle, x_id, linkedin, hn_user, open_library, isbn`` (one query per
    predicate, ``claim_value_text_idx``); groups that share members are unioned. Left out: values
    that identify nobody (``keys.why_shared``), a value more than ``keys.MAX_HOLDERS`` entities
    carry (it only joins those that also share a name) and an X handle seen on two X accounts.
@@ -106,12 +106,14 @@ from .resolve import _canonicalize
 
 log = logging.getLogger(__name__)
 
-IDENTITY_PREDICATES = ("wikidata", "domain", "github", "x_handle", "x_id", "linkedin", "hn_user")
+IDENTITY_PREDICATES = (
+    "wikidata", "domain", "github", "x_handle", "x_id", "linkedin", "hn_user", "open_library", "isbn"
+)
 # Any of these makes a company "keyed" (phase 2); the rest are only names.
 KEY_PREDICATES = (*IDENTITY_PREDICATES, "website", "url")
 # Two different values of one of these between two members = different things.
 STRONG_KEYS: dict[str, tuple[str, ...]] = {"person": ("wikidata", "x_id", "github", "x_handle")}
-DEFAULT_STRONG_KEYS = ("wikidata", "x_id")
+DEFAULT_STRONG_KEYS = ("wikidata", "x_id", "open_library")
 DEFAULT_KINDS = ("company", "person")
 REVIEW_KIND = "possible_duplicate"
 MAX_DEPTH = 20

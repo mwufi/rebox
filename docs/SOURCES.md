@@ -35,7 +35,7 @@ One raw record per organization (`external_id = <QID>`), holding all of its bind
 
 **Identity rules.** A company's `domain` comes only from a website on the company's own host: the site root, or a page whose host matches the company name. It is not used when two in-scope items share it (Mozilla / Mozilla Corporation, GitHub / GitHub, Inc.). An X or GitHub handle shared by two in-scope items is likewise recorded as a fact but not used as an identity key. People carry their company as `context`.
 
-**source_ref.** `wikidata:<subject QID>:<property|predicate>[:<object key>]`, e.g. `wikidata:Q7624104:P112:Q7146257`, `wikidata:Q21708200:P169:Q7407093:2023-11-22`.
+**source_ref.** `wikidata:<subject QID>:<property|predicate>[:<object key>]`, e.g. `wikidata:Q7624104:P112:Q7146257`, `wikidata:Q21708200:P169:Q7407093:2023-11-22`. Dated CEO statements keep the term identifier from this reference as `value.episode` (for example, `wikidata:2023-11-22`). A new end date updates the same term. Undated statements keep the empty key. A change to the start date changes the provider reference. Review superseded references before using `replay wikidata --retract-stale`.
 
 ---
 
@@ -67,6 +67,8 @@ One raw record per organization (`external_id = <QID>`), holding all of its bind
 **Enabled only with `GITHUB_TOKEN`.** Without it, `enabled()` is false, the scheduler skips it, and `fetch` refuses to run. No GitHub access existed when this was built, so it is tested only on synthetic fixtures (`fixtures/raw/github/`, logins like `example-octo-1`).
 
 **Fetched.** `GET /search/users?q=location:"San Francisco" followers:<range> type:user` over follower ranges 100–149, 150–199, 200–299, 300–499, 500–999, 1000–2999 and ≥3000. Search returns at most 1,000 results per query, and a range above that is logged as truncated. Then `GET /users/<login>` for each, and `GET /orgs/<org>` for a `company` of the form `@org` (once per run; a 404 means no edge). One raw record per user (`external_id = user:<login>`) with its org.
+
+**Rechecks.** Full syncs reserve up to 25 profiles older than `REBOX_REFRESH_DAYS` (default 30, zero disables the extra pass). Profiles outside the current search get another lookup. The oldest checks run first. A reservation prevents duplicate attempts for a day. A missing profile leaves its history intact. An unchanged response updates only the check time. Limited runs skip the extra pass.
 
 **Cursor.** `{"last_login"}`, the last login written, so an interrupted or `--limit` run resumes. It resets after a complete pass.
 

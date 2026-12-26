@@ -13,6 +13,7 @@ export interface ClaimKey {
   subject: string;
   predicate: string;
   object_id: string | null;
+  value?: unknown;
 }
 
 export interface ClaimState extends ClaimKey {
@@ -34,10 +35,11 @@ export async function claimStates(tx: Tx, layer: string, keys: readonly ClaimKey
     from claim c
     join (
       select ${layer}::text as layer_id, x.*
-      from jsonb_to_recordset(${tx.json(keys as never)}::jsonb) as x(source_ref text, subject text, predicate text, object_id text)
+      from jsonb_to_recordset(${tx.json(keys as never)}::jsonb) as x(source_ref text, subject text, predicate text, object_id text, value jsonb)
       offset 0
     ) k on c.layer_id = k.layer_id and c.source_ref = k.source_ref and c.subject = k.subject and c.predicate = k.predicate
      and coalesce(c.object_id, '') = coalesce(k.object_id, '')
+     and rebox_episode(c.object_id, c.value) = rebox_episode(k.object_id, k.value)
     order by c.id
     for update of c`;
 }

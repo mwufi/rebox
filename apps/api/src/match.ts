@@ -3,7 +3,7 @@
  * another graph. Answers only with what the view it runs in can see, and writes nothing.
  */
 import { z } from 'zod';
-import { findByKeys, findByName, normalizeKey } from './crm/entries.js';
+import { inspectKeys, findByName, normalizeKey } from './matching.js';
 import { parse } from './crm/util.js';
 import type { Tx } from './db.js';
 import { entityRefs, type EntityRef } from './entities.js';
@@ -32,6 +32,7 @@ export interface Matched {
   same: EntityRef | null;
   /** Without one: entries of that kind with exactly this name, which may be somebody else. */
   named: EntityRef[];
+  review?: true;
 }
 
 export async function matchEntries(tx: Tx, vocab: Vocab, raw: unknown): Promise<{ entries: Matched[] }> {
@@ -40,8 +41,14 @@ export async function matchEntries(tx: Tx, vocab: Vocab, raw: unknown): Promise<
     name: e.name?.trim() || null,
     keys: Object.entries(e.keys).flatMap(([predicate, values]) => values.flatMap((v) => normalizeKey(vocab, e.kind, predicate, v) ?? [])),
   }));
-  const byKey = await findByKeys(tx, wanted);
-  const byName = await findByName(tx, wanted.map((w, i) => ({ kind: w.kind, name: byKey[i]!.length ? '' : (w.name ?? '') })));
-  const refs = await entityRefs(tx, [...byKey.flatMap((ids) => ids.slice(0, 1)), ...byName.flat()]);
-  return { entries: wanted.map((_, i) => ({ same: refs.get(byKey[i]![0] ?? '') ?? null, named: byName[i]!.slice(0, 5).flatMap((id) => refs.get(id) ?? []) })) };
+  const byKey = await inspectKeys(tx, wanted);
+  const byName = await findByName(tx, wanted.map((w, i) => ({ kind: w.kind, name: byKey[i]!.candidates.length ? '' : (w.name ?? '') })));
+  const refs = await entityRefs(tx, [...byKey.flatMap((row) => row.id ? [row.id] : []), ...byName.flat()]);
+  const entries = wanted.map((w, i): Matched => {
+    const result = byKey[i]!;
+    const named = byName[i]!.flatMap((id) => refs.get(id) ?? [])
+      .filter((e) => e.name?.trim().toLowerCase() === w.name?.toLowerCase()).slice(0, 5);
+    return { same: result.id ? refs.get(result.id) ?? null : null, named, ...(result.review ? { review: true } : {}) };
+  });
+  return { entries };
 }

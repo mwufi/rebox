@@ -173,6 +173,8 @@ function FactForm({ entity, predicate, fact, options, onDone }: { entity: EditFa
   const [until, setUntil] = useState(showDate(fact?.valid_to));
   const [source, setSource] = useState('');
   const [removing, setRemoving] = useState(false);
+  const [period, setPeriod] = useState('');
+  const [former, setFormer] = useState(record?.status === 'past');
   const number = predicate.meta.value_type === 'int' || predicate.meta.value_type === 'number';
   const bool = predicate.meta.value_type === 'bool';
   const { format, currency } = predicate.meta;
@@ -182,16 +184,23 @@ function FactForm({ entity, predicate, fact, options, onDone }: { entity: EditFa
   const once = POINT_IN_TIME.has(predicate.id);
   const [showDates, setShowDates] = useState(once || !!fact?.valid_from || !!fact?.valid_to);
   const subject = { id: entity.id };
-  const old = fact && { op: 'remove' as const, subject, predicate: predicate.id, ...(fact.object ? { object: { id: fact.object.id } } : { value: fact.value }) };
+  const old = fact && !period && { op: 'remove' as const, subject, predicate: predicate.id,
+    ...(fact.object ? { object: { id: fact.object.id }, ...(record?.episode ? { value: { episode: record.episode } } : {}) } : { value: fact.value }) };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (removing) return void (await send({ changes: [old!] }, source));
+    if (removing && old) return void (await send({ changes: [old] }, source));
     const [start, end] = [readDate(from), readDate(until)];
     const written = predicate.meta.value_type !== 'date' || !!readDate(value);
     if (!written || (from.trim() && !start) || (until.trim() && !end)) return setError('Write a date as 2023, 2023-05 or 2023-05-01.');
+    if (start && end && start > end) return setError('The end needs to be on or after the start.');
+    if (period && !start && !end) return setError('Give this period a start or end date.');
     const filled = Object.fromEntries(Object.entries(props).flatMap(([k, v]) => (v.trim() ? [[k, v.trim()]] : [])));
-    const extra = { ...(record ?? {}), ...Object.fromEntries(details.map(([k]) => [k, filled[k]])) };
+    const extra: Record<string, unknown> = { ...(period ? { episode: period } : record ?? {}), ...Object.fromEntries(details.map(([k]) => [k, filled[k]])) };
+    if (edge && !once && (former || record?.status === 'past')) {
+      if (!end && former) extra.status = 'past';
+      else delete extra.status;
+    }
     const kept = Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined));
     const said = structured || edge ? (Object.keys(kept).length ? kept : null) : number && !format ? Number(value) : bool ? value === 'true' : value.trim();
     const target = fresh !== null ? { new: 'it' } : { id: object };
@@ -253,6 +262,14 @@ function FactForm({ entity, predicate, fact, options, onDone }: { entity: EditFa
               {(id) => <Input id={id} maxLength={500} value={props[k]} onChange={(e) => setProps({ ...props, [k]: e.target.value })} />}
             </Labeled>
           ))}
+          {edge && !once && fact && !period && (
+            <button type="button" className="link-btn" onClick={() => {
+              setPeriod(crypto.randomUUID());
+              setFrom(''); setUntil(''); setProps(Object.fromEntries(details.map(([k]) => [k, ''])));
+              setFormer(false); setShowDates(true); setError(null);
+            }}>Add another period</button>
+          )}
+          {period && <p className="muted">This adds a separate period and keeps the earlier dates.</p>}
           {dated && !showDates && (
             <button type="button" className="link-btn" onClick={() => setShowDates(true)}>
               Add dates
@@ -264,13 +281,19 @@ function FactForm({ entity, predicate, fact, options, onDone }: { entity: EditFa
               {!once && <Labeled label="Until">{(id) => <Input id={id} placeholder="now" value={until} onChange={(e) => setUntil(e.target.value)} />}</Labeled>}
             </div>
           )}
+          {edge && !once && !until && (showDates || former) && (
+            <label className="edit-former">
+              <input type="checkbox" checked={former} onChange={(e) => setFormer(e.target.checked)} />
+              Ended, date unknown
+            </label>
+          )}
         </>
       )}
       {!fact && <AudiencePicker value={to} options={options} onChange={setTo} />}
       <Source value={source} onChange={setSource} needed={may === 'suggest'} />
       {problem(error)}
       <div className="edit-actions">
-        {fact && !removing && predicate.id !== 'name' && (
+        {fact && !period && !removing && predicate.id !== 'name' && (
           <Button variant="ghost" onClick={() => setRemoving(true)}>
             Remove
           </Button>
@@ -281,7 +304,7 @@ function FactForm({ entity, predicate, fact, options, onDone }: { entity: EditFa
           </Button>
         )}
         <Button type="submit" variant={removing ? 'danger' : 'primary'} disabled={busy || !ready}>
-          {removing ? (may === 'publish' ? 'Remove' : 'Suggest removing') : may !== 'publish' ? 'Suggest' : fact || options.length < 2 ? 'Save' : addFor(to, card)}
+          {removing ? (may === 'publish' ? 'Remove' : 'Suggest removing') : may !== 'publish' ? 'Suggest' : period ? 'Add period' : fact || options.length < 2 ? 'Save' : addFor(to, card)}
         </Button>
       </div>
     </form>

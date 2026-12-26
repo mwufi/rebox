@@ -4,7 +4,7 @@
  * - Anchor = the requested (root) entity; the claim's anchor side is `subject` for dir=out and
  *   `object_id` for dir=in. Claims on any entity merged (transitively) into the root count as
  *   claims on the root.
- * - Fold key = root + predicate + (canonical other entity for edges | value for `many`
+ * - Fold key = root + predicate + (canonical other entity + optional episode for edges | value for `many`
  *   attributes | nothing for `one` attributes).
  * - Winner per key = narrowest layer scope (user > team > firm > public), then the writing
  *   worker's trust (CONTRACTS §12; claims with no worker count as 0.5 — only a fallback since migration 0008 attributes legacy claims), then
@@ -46,10 +46,12 @@ export interface FoldedRow {
   layer_id: string;
   source: string;
   source_ref: string;
+  created_at: Date;
   updated_at: Date;
   worker_id: string | null;
   evidence: unknown[] | null;
   support: number;
+  source_count?: number;
 }
 
 /** A folded edge with its place in the listing: the raw other id the walk found it at. */
@@ -75,6 +77,14 @@ export interface FoldOptions {
 export interface EdgeKey {
   predicate: string;
   other: string;
+  /** Present only when a page ends partway through one relationship. */
+  episode?: string;
+}
+
+/** A stable user-defined key for repeated links. The original link has the empty key. */
+export function episode(value: unknown): string {
+  const key = (value as { episode?: unknown } | null)?.episode;
+  return typeof key === 'string' ? key : '';
 }
 
 /**
@@ -115,7 +125,7 @@ const otherOf = (tx: Tx, dir: Dir) => (dir === 'out' ? tx`c.object_id` : tx`c.su
  */
 const claimsWhere = (tx: Tx, cond: Frag) => tx`lateral (
       select c.id, c.layer_id, c.subject, c.predicate, c.object_id, c.value, c.valid_from, c.valid_to, c.retract,
-             c.source_ref, c.updated_at, c.worker_id, c.evidence
+             c.source_ref, c.created_at, c.updated_at, c.worker_id, c.evidence
       from claim c where ${cond} offset 0)`;
 
 /**
@@ -126,9 +136,9 @@ function candidates(tx: Tx, dir: Dir, from: Frag, root: Frag, direct: Frag) {
   const otherCol = otherOf(tx, dir);
   return tx`
     select ${root} as root, ${rankCols(tx, direct)}, c.predicate, c.subject, c.object_id, c.value, c.valid_from, c.valid_to,
-           c.retract, c.layer_id, c.source_ref, c.worker_id, c.evidence, l.source,
+           c.retract, c.layer_id, c.source_ref, c.created_at, c.worker_id, c.evidence, l.source,
            case when c.object_id is null then null else coalesce(oc.root, ${otherCol}) end as other,
-           case when p.object_kind is not null then coalesce(oc.root, ${otherCol})
+           case when p.object_kind is not null then coalesce(oc.root, ${otherCol}) || '|' || rebox_episode(c.object_id, c.value)
                 when p.cardinality = 'many' then c.value::text
                 else '' end as fold_key,
            -- For one-cardinality attributes, only rows with the same value corroborate the winner.
@@ -160,7 +170,9 @@ function foldTail(tx: Tx) {
     ),
     counted as (
       select *, count(*) filter (where not retract and dup = 1)
-                  over (partition by root, predicate, fold_key, support_key)::int as support
+                  over (partition by root, predicate, fold_key, support_key)::int as support,
+             count(*) filter (where not retract and dup = 1)
+                  over (partition by root, predicate, fold_key)::int as source_count
       from ranked
     ),
     winners as (
@@ -169,12 +181,12 @@ function foldTail(tx: Tx) {
       order by root, predicate, fold_key, ${winnerOrder(tx)}
     )
     select w.root, w.id::text as claim_id, w.predicate, w.subject, w.object_id, w.other, w.value,
-           w.valid_from, w.valid_to, w.layer_id, w.source, w.source_ref, w.updated_at,
-           w.worker_id, w.evidence, w.support
+           w.valid_from, w.valid_to, w.layer_id, w.source, w.source_ref, w.created_at, w.updated_at,
+           w.worker_id, w.evidence, w.support, w.source_count
     from winners w
     where not w.retract
       and (w.other is null or exists (select 1 from entity oe where oe.id = w.other offset 0))
-    order by w.root, w.predicate, w.other nulls first, w.value::text`;
+    order by w.root, w.predicate, w.other nulls first, w.fold_key collate "C", w.value::text`;
 }
 
 /** Folds every visible claim of `roots` in one direction (see the module comment). */
@@ -314,11 +326,14 @@ async function foldKeys(tx: Tx, group: readonly string[], dir: Dir, keys: readon
   const rows = await tx<FoldedRow[]>`
     with cand as (${candidates(tx, dir, from, tx`${root}::text`, tx`${anchorCol} = ${root}::text`)}),
     ${foldTail(tx)}`;
-  const byKey = new Map(rows.map((r) => [`${r.predicate} ${r.other}`, r]));
-  return keys.flatMap((k) => {
-    const row = byKey.get(`${k.predicate} ${k.other}`);
-    return row ? [{ ...row, pos: k.pos }] : [];
-  });
+  const byKey = new Map<string, FoldedRow[]>();
+  for (const row of rows) {
+    const key = `${row.predicate} ${row.other}`;
+    const group = byKey.get(key) ?? [];
+    group.push(row);
+    byKey.set(key, group);
+  }
+  return keys.flatMap((k) => (byKey.get(`${k.predicate} ${k.other}`) ?? []).map((row) => ({ ...row, pos: k.pos })));
 }
 
 /** Up to `limit` folded edges of each predicate after its position, in listing order. */
@@ -354,6 +369,12 @@ export async function foldEdgePage(tx: Tx, { root, dir, predicates, after, limit
   for (const predicate of await edgePredicates(tx, group, dir, after?.predicate)) {
     if (predicates && !predicates.includes(predicate)) continue;
     const other = predicate === after?.predicate ? after.other : '';
+    if (after?.episode !== undefined && predicate === after.predicate) {
+      const [m] = await tx<{ root: string }[]>`select root from entity_merge where member = ${other}`;
+      const tail = await foldKeys(tx, group, dir, [{ predicate, pos: other, other: m?.root ?? other, seen: false, upto: null }]);
+      rows.push(...tail.filter((r) => episode(r.value) > after.episode!).slice(0, limit - rows.length));
+      if (rows.length >= limit) break;
+    }
     rows.push(...(await fillPages(tx, group, dir, [{ predicate, other }], limit - rows.length)));
     if (rows.length >= limit) break;
   }
@@ -406,10 +427,10 @@ async function countEdges(tx: Tx, group: readonly string[], dir: Dir, predicates
   if (exact.length) {
     const rows = await tx<{ predicate: string; n: number }[]>`
       with keys as (
-        select c.predicate, coalesce(m.root, ${otherCol}) as other, bool_or(c.retract) as any_retract, array_agg(c.id) as ids
+        select c.predicate, coalesce(m.root, ${otherCol}) as other, rebox_episode(c.object_id, c.value) as episode, bool_or(c.retract) as any_retract, array_agg(c.id) as ids
         from claim c left join entity_merge m on m.member = ${otherCol}
         where ${isAnchor} and c.predicate = any(${exact}::text[]) and c.object_id is not null
-        group by 1, 2
+        group by 1, 2, 3
       ),
       -- Entity RLS is home_layer = any(rebox_visible()), and home_layer is a not-null reference to
       -- layer (which has no RLS). So when every layer is visible, so is every entity, and the
@@ -429,7 +450,10 @@ async function countEdges(tx: Tx, group: readonly string[], dir: Dir, predicates
           order by ${winnerOrder(tx)}
           limit 1))
       group by k.predicate`;
-    for (const r of rows) totals[r.predicate] = r.n;
+    for (const r of rows) {
+      totals[r.predicate] = Math.min(r.n, MAX_EDGE_COUNT);
+      if (r.n > MAX_EDGE_COUNT) capped.push(r.predicate);
+    }
   }
   return { totals, capped };
 }

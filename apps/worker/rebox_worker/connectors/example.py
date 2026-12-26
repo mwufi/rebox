@@ -72,7 +72,7 @@ class Example:
             key = _edge_key(edge["entity"])
             for pred, value in sorted(edge["entity"].get("identity", {}).items()):
                 claim(pred, subject=other, key=key, value=value)  # the other end's identities too
-            fields = {"value": edge.get("value"), "valid_from": edge.get("valid_from")}
+            fields = {key: edge.get(key) for key in ("value", "valid_from", "valid_to")}
             if edge.get("dir", "out") == "out":
                 claim(edge["predicate"], object=other, key=key, **fields)
             else:  # edge points at this record's entity, e.g. "<person> founded <this company>"

@@ -125,7 +125,7 @@ describe('EntityPage timeline and wiki', () => {
     expect(items[2]!.querySelector('time')!.textContent).toBe('');
     await userEvent.click(within(items[0]!).getByRole('button', { name: /^Source:.* and 1 more$/ }));
     const panel = await screen.findByRole('dialog', { name: /^Source:/ });
-    expect(within(panel).getByText('2 sources agree')).toBeTruthy();
+    expect(within(panel).getByText('2 sources')).toBeTruthy();
     expect(within(panel).getByRole('link', { name: 'example.com' }).getAttribute('href')).toBe('https://example.com/post');
   });
 
@@ -144,8 +144,8 @@ describe('EntityPage timeline and wiki', () => {
 
     await userEvent.click(within(wiki).getByRole('button', { name: 'Update' }));
     await waitFor(() => expect(within(wiki).getByText('New article.')).toBeTruthy());
-    const post = m.calls.find((c) => c.method === 'POST')!;
-    expect(post.url).toBe('/v0/entities/rbx%3Aperson%3Aodile/wiki');
+    const posts = m.calls.filter((c) => c.method === 'POST' && c.url !== '/v0/graph');
+    expect(posts.map((c) => c.url)).toEqual(['/v0/entities/rbx%3Aperson%3Aodile/wiki']);
     expect(within(wiki).getByRole('button', { name: 'Write again' })).toBeTruthy();
   });
 
@@ -180,7 +180,7 @@ describe('EntityPage timeline and wiki', () => {
 });
 
 describe('Avatar', () => {
-  it('shows the image for http(s) avatars and initials otherwise', async () => {
+  it('allows http(s) portraits and distinguishes namesakes with stable local artwork', async () => {
     const { Avatar } = await import('../src/ui');
     const { container, rerender } = render(<Avatar entity={{ id: 'rbx:person:a', kind: 'person', name: 'Ada Lovelace', avatar: 'https://img.example/a.png' }} />);
     const img = container.querySelector('img')!;
@@ -188,7 +188,12 @@ describe('Avatar', () => {
     expect(img.getAttribute('referrerpolicy')).toBe('no-referrer');
     rerender(<Avatar entity={{ id: 'rbx:person:a', kind: 'person', name: 'Ada Lovelace', avatar: 'javascript:alert(1)' }} />);
     expect(container.querySelector('img')).toBeNull();
-    expect(container.textContent).toBe('AL');
+    const artwork = container.querySelector('svg')?.innerHTML;
+    expect(artwork).toBeTruthy();
+    rerender(<Avatar entity={{ id: 'rbx:person:a', kind: 'person', name: 'Ada' }} />);
+    expect(container.querySelector('svg')?.innerHTML).toEqual(artwork);
+    rerender(<Avatar entity={{ id: 'rbx:person:b', kind: 'person', name: 'Ada Lovelace' }} />);
+    expect(container.querySelector('svg')?.innerHTML).not.toEqual(artwork);
   });
 });
 

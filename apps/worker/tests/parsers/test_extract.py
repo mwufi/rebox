@@ -202,7 +202,7 @@ def test_org_names_and_handles_must_be_in_the_text():
 
 def test_handle_org_becomes_company_ref_with_x_handle_identity():
     claims = find(recorded_claims("x_parse/bios.json"), "Marc Bell")
-    (w,) = [c for c in by_pred(claims, "worked_at") if c.valid_to is None]
+    (w,) = [c for c in by_pred(claims, "worked_at") if (c.value or {}).get("status") != "past"]
     assert w.object.kind == "company" and w.object.identity == {"x_handle": "harborvc_ex"}
     assert w.value == {"title": "Investor"}  # "investing at @x" -> investor role
     # the unknown company also gets a name claim with evidence (so the resolver adds none)
@@ -215,12 +215,12 @@ def test_ex_and_prev_become_ended_roles():
     ended = {
         (c.object.identity.get("x_handle") or c.object.name): c
         for c in by_pred(claims, "worked_at")
-        if c.valid_to
+        if (c.value or {}).get("status") == "past"
     }
     assert set(ended) == {"stripe_ex", "Plaidly"}
-    assert all(c.valid_to == "2026-10-25" for c in ended.values())  # observed date
-    assert ended["Plaidly"].value == {"title": "PM"}
-    (current,) = [c for c in by_pred(claims, "worked_at") if c.valid_to is None]
+    assert all(c.valid_to is None and _ev(c)["observed_at"] == "2026-10-25" for c in ended.values())
+    assert ended["Plaidly"].value == {"title": "PM", "status": "past"}
+    (current,) = [c for c in by_pred(claims, "worked_at") if (c.value or {}).get("status") != "past"]
     assert current.value == {"title": "CEO"}  # "co-founder & CEO" -> founded + CEO
     (f,) = by_pred(claims, "founded")
     assert f.object.identity == {"x_handle": "tallyhq_ex"}
@@ -284,7 +284,7 @@ def test_unknown_account_gets_identity_and_name_with_evidence():
 
 def test_github_bio_plain_company_and_past_role():
     claims = find(recorded_claims("x_parse/bios.json"), "Rosa Diaz")
-    roles = {(c.object.name, c.valid_to is not None) for c in by_pred(claims, "worked_at")}
+    roles = {(c.object.name, (c.value or {}).get("status") == "past") for c in by_pred(claims, "worked_at")}
     assert roles == {("Vercel", False), ("Heroku", True)}
     assert all(c.subject.identity["github"] == "octo-ex-9" for c in claims if c.predicate == "worked_at")
     assert {_ev(c)["url"] for c in claims} == {"https://github.com/octo-ex-9"}

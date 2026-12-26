@@ -9,19 +9,21 @@ export interface Forget {
   object?: string | null;
   value?: unknown;
   source_ref?: string | null;
+  episode?: string;
 }
 
 /** Deletes the facts each item matches; what an item leaves out matches anything. Entries left with nothing go too. */
 export async function forgetClaims(tx: Tx, layer: Pick<ParsedLayer, 'id' | 'scope'>, actor: string, items: readonly Forget[], meta: EditMeta = {}): Promise<{ deleted: number; entities: number }> {
-  const rows = items.map((i) => ({ subject: i.subject, predicate: i.predicate ?? null, object: i.object ?? null, value: i.value ?? null, source_ref: i.source_ref ?? null }));
+  const rows = items.map((i) => ({ subject: i.subject, predicate: i.predicate ?? null, object: i.object ?? null, value: i.value ?? null, source_ref: i.source_ref ?? null, episode: i.episode ?? null }));
   const keys = await tx<ClaimKey[]>`
-    select distinct c.source_ref, c.subject, c.predicate, c.object_id
+    select distinct c.source_ref, c.subject, c.predicate, c.object_id, c.value
     from claim c
-    join jsonb_to_recordset(${tx.json(rows as never)}::jsonb) as x(subject text, predicate text, object text, value jsonb, source_ref text)
+    join jsonb_to_recordset(${tx.json(rows as never)}::jsonb) as x(subject text, predicate text, object text, value jsonb, source_ref text, episode text)
       on c.subject = x.subject
      and (x.predicate is null or c.predicate = x.predicate)
      and (x.object is null or c.object_id = x.object)
      and (x.value is null or jsonb_typeof(x.value) = 'null' or c.value = x.value)
+     and (x.episode is null or rebox_episode(c.object_id, c.value) = x.episode)
      and (x.source_ref is null or c.source_ref = x.source_ref)
     where c.layer_id = ${layer.id}`;
   const gone = await claimStates(tx, layer.id, keys);

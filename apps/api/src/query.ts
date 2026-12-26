@@ -7,6 +7,7 @@
  * for their merge target. Each filter also yields a `reasons` string for result rows.
  */
 import { z } from 'zod';
+import { claimFacts, type Fact } from './views.js';
 import type { Frag, Tx } from './db.js';
 import { decodeCursor, encodeCursor, isIdCursor } from './cursor.js';
 import { isIsoDate, isoToMs } from './dates.js';
@@ -56,6 +57,9 @@ export const MAX_COUNT = 10_000;
 const scalar = z.union([z.string(), z.number(), z.boolean()]);
 const isoDate = z.string().refine(isIsoDate, 'must be an ISO date or timestamp');
 
+export const dateRange = z.object({ from: isoDate.nullish(), to: isoDate.nullish() }).strict()
+  .refine((d) => !d.from || !d.to || isoToMs(d.from) <= isoToMs(d.to) + (d.to.length === 10 ? 86_399_999 : 0), 'from must not be after to');
+
 const nameFilter = z.object({ name: z.string().trim().min(1).max(200) }).strict();
 const edgeFilter = z
   .object({
@@ -64,7 +68,13 @@ const edgeFilter = z
         predicate: z.string().min(1),
         dir: z.enum(['out', 'in']).default('out'),
         to: z.string().min(1).nullish(),
-        during: z.object({ from: isoDate.nullish(), to: isoDate.nullish() }).strict().nullish(),
+        during: dateRange.nullish(),
+        started: dateRange.optional(),
+        ended: dateRange.optional(),
+        past: z.boolean().optional(),
+        property: z.object({ name: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), contains: z.string().trim().min(1).max(200) }).strict().optional(),
+        // For links without an exact start, e.g. a company's founding year.
+        start_year: z.object({ from: z.number().int().min(1000).max(9999), to: z.number().int().min(1000).max(9999), fallback: z.string().min(1).optional() }).strict().optional(),
       })
       .strict(),
   })
@@ -85,7 +95,7 @@ const attrFilter = z
       }),
   })
   .strict();
-const filterSchema = z.union([nameFilter, edgeFilter, attrFilter, crmFilterSchema]);
+export const filterSchema = z.union([nameFilter, edgeFilter, attrFilter, crmFilterSchema]);
 
 export const querySchema = z
   .object({
@@ -96,6 +106,7 @@ export const querySchema = z
     columns: z.array(z.union([columnSchema, crmColumnSchema])).max(MAX_COLUMNS).default([]),
     sort: z.union([sortSchema, crmSortSchema]).nullish(),
     count: z.boolean().default(false),
+    explain: z.boolean().default(false),
   })
   .strict();
 
@@ -106,7 +117,7 @@ type AttrFilter = z.infer<typeof attrFilter>['attr'];
 export type CompiledFilter =
   | { type: 'name'; text: string }
   /** `targets`: `f.to` with everything merged into the same entity, filled in when the query runs. */
-  | { type: 'edge'; p: Predicate; f: EdgeFilter; targets?: string[] }
+  | { type: 'edge'; p: Predicate; f: EdgeFilter; targets?: string[]; fallback?: Predicate }
   | { type: 'attr'; p: Predicate; f: AttrFilter }
   | { type: 'crm'; f: CrmFilter };
 type ClaimFilter = Exclude<CompiledFilter, { type: 'crm' }>;
@@ -121,10 +132,11 @@ export interface QueryPlan {
   sort: Sort | CrmSort | null;
   sortAfter: SortKey | null;
   count: boolean;
+  explain?: boolean;
 }
 
 export interface QueryResult {
-  results: (EntityRef & { reasons: string[]; cells?: Record<string, Cell> })[];
+  results: (EntityRef & { reasons: string[]; facts?: Fact[]; cells?: Record<string, Cell> })[];
   next: string | null;
   /** With `count`: how many match, up to MAX_COUNT. */
   count?: number;
@@ -167,9 +179,13 @@ export function planQuery(body: unknown, vocab: Vocab): QueryPlan {
       if (!isEdge(p)) return fail(`${p.id} is an attribute; use {attr}`);
       const kindOk = f.edge.dir === 'out' ? p.subject_kinds.includes(q.find) : p.object_kind === q.find || p.object_kind === '*';
       if (!kindOk) return fail(`${p.id} (dir ${f.edge.dir}) cannot apply to kind ${q.find}`);
-      const d = f.edge.during;
-      if (d?.from && d.to && isoToMs(d.from) > isoToMs(d.to)) return fail('during.from must not be after during.to');
-      filters.push({ type: 'edge', p, f: f.edge });
+      const year = f.edge.start_year;
+      if (year && year.from > year.to) return fail('start_year.from must not be after to');
+      const fallback = year?.fallback ? vocab.predicates.get(year.fallback) : undefined;
+      if (year?.fallback && (!fallback || isEdge(fallback) || fallback.meta.value_type !== 'int' || !fallback.meta.filterable || fallback.cardinality !== 'one')) {
+        return fail('start_year.fallback must be a filterable single integer attribute');
+      }
+      filters.push({ type: 'edge', p, f: f.edge, fallback });
     } else {
       if (isEdge(p)) return fail(`${p.id} is an edge; use {edge}`);
       if (!p.subject_kinds.includes(q.find)) return fail(`${p.id} does not apply to kind ${q.find}`);
@@ -211,6 +227,7 @@ export function planQuery(body: unknown, vocab: Vocab): QueryPlan {
     sort,
     sortAfter: sort ? decodeCursor(q.cursor, isSortKey) : null,
     count: q.count,
+    explain: q.explain,
   };
 }
 
@@ -249,8 +266,10 @@ function filterSource(tx: Tx, cf: ClaimFilter, anchorExpr: Frag) {
 
   let sameKey = tx``;
   // The targets are one entity and what was merged into it, so they share a key.
-  if (cf.type === 'edge') sameKey = cf.targets ? tx`and c2.other = any(${cf.targets}::text[])` : tx`and ${canonOf(tx, tx`c2.other`)} = ${canonOf(tx, tx`c.other`)}`;
-  else if (cf.type === 'attr' && cf.p.cardinality === 'many') sameKey = tx`and c2.value = c.value`;
+  if (cf.type === 'edge') {
+    const same = cf.targets ? tx`c2.other = any(${cf.targets}::text[])` : tx`${canonOf(tx, tx`c2.other`)} = ${canonOf(tx, tx`c.other`)}`;
+    sameKey = tx`and ${same} and rebox_episode(c2.other, c2.value) = rebox_episode(c.other, c.value)`;
+  } else if (cf.type === 'attr' && cf.p.cardinality === 'many') sameKey = tx`and c2.value = c.value`;
 
   return tx`
     from ${anchoredClaims(tx, dir)} c join layer l on l.id = c.layer_id
@@ -291,7 +310,6 @@ function matchCondition(tx: Tx, cf: ClaimFilter) {
     return tx`c.value_text ilike ${likePattern(cf.text)}`;
   }
   if (cf.type === 'edge') {
-    const { during } = cf.f;
     // The other side must be visible (RLS on entity), as in the fold.
     // Equivalent to `exists (entity where id = canonical(c.other))`: a merge row is only visible
     // when its root is, so this is either a merge-map hit or a visible entity. Written as two
@@ -301,18 +319,58 @@ function matchCondition(tx: Tx, cf: ClaimFilter) {
       tx`(exists (select 1 from entity_merge cn where cn.member = c.other) or exists (select 1 from entity oe where oe.id = c.other))`,
     ];
     if (cf.targets) parts.push(tx`c.other = any(${cf.targets}::text[])`);
-    if (during?.to) {
-      const ub = upperBound(during.to);
-      parts.push(
-        ub.op === 'lt'
-          ? tx`(c.valid_from is null or c.valid_from < ${ub.at}::timestamptz)`
-          : tx`(c.valid_from is null or c.valid_from <= ${ub.at}::timestamptz)`,
-      );
-    }
-    if (during?.from) parts.push(tx`(c.valid_to is null or c.valid_to >= ${during.from}::timestamptz)`);
+    parts.push(...linkConditions(tx, cf));
     return parts.reduce((acc, part) => tx`${acc} and ${part}`);
   }
   return attrCondition(tx, cf.p, cf.f);
+}
+
+
+type LinkFilter = Extract<ClaimFilter, { type: 'edge' }>;
+
+/** Resolve the same one-valued year the viewer sees on the linked entity. */
+function yearClaim(tx: Tx, cf: LinkFilter, field: 'id' | 'year') {
+  const p = cf.fallback!;
+  const target = canonOf(tx, tx`c.other`);
+  return tx`(select ${field === 'id' ? tx`c.id::text` : tx`(c.value_text)::numeric`}
+    from (select ${target} as id) linked
+    cross join lateral (select c.id, c.value_text ${filterSource(tx, { type: 'attr', p, f: { predicate: p.id, gte: 1000, lte: 9999 } }, tx`linked.id`)}
+      order by c.id desc limit 1) c)`;
+}
+
+/** Keep role, period and property constraints on the same effective occurrence. */
+function linkConditions(tx: Tx, cf: LinkFilter, candidate = false): Frag[] {
+  const { during, started, ended, property, past, start_year: year } = cf.f;
+  const parts: Frag[] = [];
+  const before = (col: Frag, value: string) => {
+    const ub = upperBound(value);
+    return ub.op === 'lt' ? tx`${col} < ${ub.at}::timestamptz` : tx`${col} <= ${ub.at}::timestamptz`;
+  };
+  if (during?.from || during?.to) {
+    // Unknown is not "always". With just an end we can attest to that day only.
+    const first = tx`coalesce(c.valid_from, c.valid_to)`;
+    const last = POINT_IN_TIME.has(cf.p.id) ? first : tx`coalesce(c.valid_to, case when c.value->>'status' = 'past' then c.valid_from else now() end)`;
+    parts.push(tx`${first} is not null`);
+    if (during.to) parts.push(before(first, during.to));
+    if (during.from) parts.push(tx`${last} >= ${during.from}::timestamptz`);
+  }
+  for (const [range, col] of [[started, tx`c.valid_from`], [ended, tx`c.valid_to`]] as const) {
+    if (!range) continue;
+    parts.push(tx`${col} is not null`);
+    if (range.from) parts.push(tx`${col} >= ${range.from}::timestamptz`);
+    if (range.to) parts.push(before(col, range.to));
+  }
+  if (past !== undefined) {
+    const over = tx`(c.valid_to <= now() or (c.valid_to is null and c.value->>'status' = 'past'))`;
+    parts.push(past ? over : tx`(c.valid_from <= now() and (c.valid_to > now() or (c.valid_to is null and c.value->>'status' is distinct from 'past')))`);
+  }
+  if (property) parts.push(tx`(c.value->>${property.name}::text) ilike ${likePattern(property.contains)}`);
+  if (year && !(candidate && cf.fallback)) {
+    const start = tx`extract(year from c.valid_from)`;
+    const y = cf.fallback ? tx`coalesce(${start}, ${yearClaim(tx, cf, 'year')})` : start;
+    parts.push(tx`${y} between ${year.from}::int and ${year.to}::int`);
+  }
+  return parts;
 }
 
 const likePattern = (text: string) => '%' + likeEscape(text) + '%';
@@ -360,17 +418,13 @@ function claimCandidates(tx: Tx, cf: Exclude<ClaimFilter, { type: 'name' }>) {
       select c.subject from claim c
       where c.predicate = ${cf.p.id} and c.object_id is null and ${attrCondition(tx, cf.p, cf.f)})`;
   }
-  const { during, dir } = cf.f;
+  const { dir } = cf.f;
   const [anchor, other] = dir === 'out' ? [tx`c.subject`, tx`c.object_id`] : [tx`c.object_id`, tx`c.subject`];
   const parts: Frag[] = [];
   // Without a target, claim_edge_predicate_idx (migration 0012) finds the edges by predicate alone.
   const samePredicate = cf.targets ? tx`c.predicate = ${cf.p.id}` : tx`c.predicate collate "C" = ${cf.p.id}`;
   if (cf.targets) parts.push(tx`and ${other} = any(${cf.targets}::text[])`);
-  if (during?.to) {
-    const ub = upperBound(during.to);
-    parts.push(ub.op === 'lt' ? tx`and (c.valid_from is null or c.valid_from < ${ub.at}::timestamptz)` : tx`and (c.valid_from is null or c.valid_from <= ${ub.at}::timestamptz)`);
-  }
-  if (during?.from) parts.push(tx`and (c.valid_to is null or c.valid_to >= ${during.from}::timestamptz)`);
+  for (const condition of linkConditions(tx, cf, true)) parts.push(tx`and ${condition}`);
   return tx`(
     select ${anchor!} from claim c
     where ${samePredicate} and c.object_id is not null ${parts.reduce((acc, p) => tx`${acc} ${p}`, tx``)})`;
@@ -394,6 +448,7 @@ function nameCandidates(tx: Tx, text: string) {
 function reasonColumn(tx: Tx, cf: CompiledFilter) {
   if (cf.type === 'crm') return tx`null::jsonb`;
   return tx`(select jsonb_build_object(
+      'id', c.id::text, 'extra', ${cf.type === 'edge' && cf.fallback ? tx`case when c.valid_from is null then ${yearClaim(tx, cf, 'id')} end` : tx`null`},
       'value', c.value, 'other', case when c.other is null then null else ${canonOf(tx, tx`c.other`)} end,
       'from', c.valid_from, 'to', c.valid_to)
     ${filterSource(tx, cf, tx`e.id`)}
@@ -401,6 +456,8 @@ function reasonColumn(tx: Tx, cf: CompiledFilter) {
 }
 
 interface Matched {
+  id: string;
+  extra: string | null;
   value: unknown;
   other: string | null;
   from: string | null;
@@ -589,6 +646,17 @@ export async function runQuery(tx: Tx, plan: QueryPlan, walkMin?: number): Promi
   const last = page[page.length - 1];
   const refIds = page.flatMap((r) => [r.id, ...r.reasons.flatMap((m) => (m?.other ? [m.other] : []))]);
   const refs = await entityRefs(tx, refIds);
+  const proof = new Map<string, Fact[]>();
+  if (plan.explain) {
+    const claims = new Map<string, string[]>();
+    for (const row of page) {
+      const ids = row.reasons.flatMap((m) => m ? [m.id, ...(m.extra ? [m.extra] : [])] : []);
+      claims.set(row.id, [...new Set(ids)]);
+    }
+    const byId = new Map<string, Fact>();
+    await claimFacts(tx, [...new Set([...claims.values()].flat())], (id, fact) => byId.set(id, fact));
+    for (const [root, ids] of claims) proof.set(root, ids.flatMap((id) => byId.get(id) ?? []));
+  }
   const pageIds = page.map((r) => r.id);
   const [cells, crmCellsOf] = await Promise.all([
     plan.columns.length ? readCells(tx, pageIds, plan.columns) : null,
@@ -598,6 +666,7 @@ export async function runQuery(tx: Tx, plan: QueryPlan, walkMin?: number): Promi
     results: page.map((r) => ({
       ...(refs.get(r.id) ?? { id: r.id, kind: r.kind, name: null }),
       reasons: plan.filters.map((cf, i) => (cf.type === 'crm' ? crmReason(cf.f, crm) : formatReason(cf, r.reasons[i] ?? null, (id) => refs.get(id)?.name ?? id))),
+      ...(plan.explain ? { facts: proof.get(r.id) ?? [] } : {}),
       ...(cells || crmCellsOf ? { cells: { ...cells?.get(r.id), ...crmCellsOf?.get(r.id) } } : {}),
     })),
     next: rows.length > plan.limit && last ? encodeCursor(plan.sort ? { v: last.v, id: last.id } : { id: last.id }) : null,
@@ -613,7 +682,7 @@ const year = (ts: string | null) => (ts ? ts.slice(0, 4) : null);
  * Edge predicates that happen at one moment (a launch, a post, an acquisition): their validity
  * is a single date, never a range that runs on to "now".
  */
-export const POINT_IN_TIME: ReadonlySet<string> = new Set(['launched', 'posted', 'attended', 'milestone', 'acquired']);
+export const POINT_IN_TIME: ReadonlySet<string> = new Set(['launched', 'posted', 'attended', 'milestone', 'acquired', 'led', 'took_part_in', 'raised', 'invested_in', 'founded']);
 
 /** " 2019–2021", " 2019", " since 2019", " until 2021", or "" — never a dangling dash. */
 export function formatSpan(from: string | null, to: string | null, pointInTime = false): string {

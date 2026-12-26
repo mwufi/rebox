@@ -433,6 +433,30 @@ def test_round_trip_into_empty_db_reproduces_entity_views(
     ]
 
 
+def test_return_to_same_employer_from_one_document_survives_reimport(
+    db, owner, tmp_path, src_client, tgt_db, tgt_owner, tgt_client
+):
+    seed_source(src_client, db)
+    source = "xa:user:1:worked_at:kv"
+    owner.execute(
+        """insert into claim(layer_id,subject,predicate,object_id,source_ref,worker_id,
+                             evidence,value,valid_from,valid_to)
+           select layer_id,subject,predicate,object_id,source_ref,worker_id,evidence,
+                  '{"title":"Analyst","episode":"earlier"}','2014-03-31','2017-05-01'
+             from claim where source_ref = %s""",
+        (source,),
+    )
+    path = tmp_path / "periods.rebox.jsonl.gz"
+    export_layers(db, LAYERS, path, source_instance="periods")
+    import_bundle(path, tgt_db, tgt_client, ImportOptions(batch_claims=5))
+    second = import_bundle(path, tgt_db, tgt_client, ImportOptions(batch_claims=2))
+    assert all(layer.written == 0 for layer in second.layers.values())
+    roles = tgt_owner.execute(
+        "select value->>'title' as title from claim where source_ref=%s order by valid_from", (source,)
+    ).fetchall()
+    assert [r["title"] for r in roles] == ["Analyst", "Partner"]
+
+
 def test_import_merges_onto_existing_entities_with_other_ids(bundle, apis, tgt_db, tgt_client, target_urls):
     path, _ = bundle
     # Zen's graph: Ada minted from her GitHub login (another id), Stripe minted from its domain.

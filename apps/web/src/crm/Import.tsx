@@ -211,35 +211,35 @@ function Problems({ problems }: { problems: Problem[] }) {
   );
 }
 
-function Doubts({ rows, decisions, onDecide }: { rows: { row: number; name: string | null; others: EntityRef[] }[]; decisions: Record<string, string>; onDecide: (d: Record<string, string>) => void }) {
+function Doubts({ rows, decisions, onDecide }: { rows: { row: number; name: string | null; others: EntityRef[]; conflict?: boolean }[]; decisions: Record<string, string>; onDecide: (d: Record<string, string>) => void }) {
   if (!rows.length) return null;
   return (
     <section className="crm-section" aria-label="Possible matches">
       <div className="crm-section-head">
         <h3>Is this the same one?</h3>
-        <Button size="sm" variant="ghost" onClick={() => onDecide(Object.fromEntries(rows.filter((r) => r.others.length === 1).map((r) => [r.row, r.others[0]!.id])))}>
+        <Button size="sm" variant="ghost" onClick={() => onDecide({ ...decisions, ...Object.fromEntries(rows.filter((r) => !r.conflict && r.others.length === 1).map((r) => [r.row, r.others[0]!.id])) })}>
           Yes to all with one match
         </Button>
       </div>
-      <p className="muted">These have a name that is already here, and nothing else to tell them apart.</p>
+      <p className="muted">{rows.some((r) => r.conflict) ? 'Rows with conflicting identifiers stay out unless you choose an entry.' : 'These names already appear in the graph. Choose a match only if you’re sure.'}</p>
       <ul className="crm-list">
         {rows.slice(0, 200).map((r) => (
           <li key={r.row} className="crm-doubt">
             <span>
-              {r.name} <span className="muted">row {rowNumber(r.row)}</span>
+              {r.name} <span className="muted">row {rowNumber(r.row)}{r.conflict && ' · Conflicting identifiers'}</span>
             </span>
             <EntityChip entity={r.others[0]!} />
             <Select
               size="sm"
               label={`${r.name}, row ${rowNumber(r.row)}`}
-              value={decisions[r.row] ?? 'new'}
+              value={decisions[r.row] ?? (r.conflict ? 'skip' : 'new')}
               onChange={(v) => onDecide({ ...decisions, [r.row]: v })}
-              options={[{ value: 'new', label: 'No, add a new one' }, ...r.others.map((o) => ({ value: o.id, label: r.others.length > 1 ? `Yes, ${displayName(o)} (${o.id.split(':').pop()})` : 'Yes, the same' })), { value: 'skip', label: 'Leave this row out' }]}
+              options={[...(r.conflict ? [] : [{ value: 'new', label: 'No, add a new one' }]), ...r.others.map((o) => ({ value: o.id, label: r.others.length > 1 ? `Yes, ${displayName(o)} (${o.id.split(':').pop()})` : 'Yes, the same' })), { value: 'skip', label: 'Leave this row out' }]}
             />
           </li>
         ))}
       </ul>
-      {rows.length > 200 && <p className="muted">And {(rows.length - 200).toLocaleString('en-US')} more, added as new.</p>}
+      {rows.length > 200 && <p className="muted">And {(rows.length - 200).toLocaleString('en-US')} more. Unresolved conflicts will be skipped.</p>}
     </section>
   );
 }
@@ -442,9 +442,14 @@ export function Import({ to }: { to: ImportInto }) {
   }
 
   if (checked) {
-    const kinds = (action: PreviewRow['action']) => new Set(checked.rows.filter((r) => r.action === action).map((r) => r.key)).size;
-    const skipped = checked.rows.filter((r) => r.action === 'skip').length;
-    const doubts = checked.rows.flatMap((r, row) => (r.action === 'create' && r.others.length ? [{ row, name: r.name, others: r.others }] : []));
+    const decided = checked.rows.map((r, row) => {
+      const pick = decisions[row];
+      if (!pick) return r;
+      return { ...r, action: pick === 'skip' ? 'skip' : pick === 'new' ? 'create' : 'update', key: pick === 'new' ? r.key : pick };
+    });
+    const kinds = (action: PreviewRow['action']) => new Set(decided.filter((r) => r.action === action).map((r) => r.key)).size;
+    const skipped = decided.filter((r) => r.action === 'skip').length;
+    const doubts = checked.rows.flatMap((r, row) => ((r.action === 'create' || r.conflict) && r.others.length ? [{ row, name: r.name, others: r.others, conflict: r.conflict }] : []));
     const linked = new Map<string, Set<string>>();
     for (const a of checked.rows.flatMap((r) => r.adds ?? [])) linked.set(a.kind, (linked.get(a.kind) ?? new Set()).add(a.name.toLowerCase()));
     const problems = checked.rows.flatMap((r, row) => (r.action === 'skip' ? [] : r.problems.map((message) => ({ row, message }))));

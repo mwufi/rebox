@@ -33,7 +33,7 @@ Budgets and usage:
 
 | text | facts → claims |
 | --- | --- |
-| bios | role at an org → `worked_at` (value `{title}` if the title is in the text); past roles ("ex-", "prev", "formerly", "alum") → `worked_at` with `valid_to` = observed date; founder → `founded`; investor ("investing at @x", "Partner @fund", "GP at") → `worked_at` with the written title or `Investor`; city → `based_in` |
+| bios | role at an org → `worked_at` (value `{title}` if the title is in the text); past roles ("ex-", "prev", "formerly", "alum") → `worked_at` with `value.status = "past"`, no inferred departure date and the observation on the evidence; founder → `founded`; investor ("investing at @x", "Partner @fund", "GP at") → `worked_at` with the written title or `Investor`; city → `based_in` |
 | posts | milestones `{title, kind ∈ launch, funding, hire, acquisition, product, award, other; url}` dated by the post (`valid_from`), on the company (and on the author when first-person); `acquired` edges; "welcome @a to @b" / "I'm joining @b" → `worked_at(a → b, valid_from = post date)` |
 | articles | milestones and `acquired` for the companies the article names (never people) |
 

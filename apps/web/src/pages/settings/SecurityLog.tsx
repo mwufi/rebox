@@ -14,7 +14,7 @@ const GROUPS = [
   { value: 'sign_in.refused,token.refused,access.refused', label: 'Refused' },
   { value: 'account.made,account.changed,account.token_made,account.token_ended,account.link_made,invite.made,invite.cancelled,assistant.connected,assistant.ended', label: 'People' },
   { value: 'settings.changed,template.added,sample.removed,vocabulary.changed,alert.tested,bot.made,bot.changed,bot.token_made', label: 'Settings and bots' },
-  { value: 'team.exported,team.deleted,log.exported,people.exported,entry.removed,removal.dismissed,removal.lifted,removal.kept_out', label: 'Data taken out or deleted' },
+  { value: 'list.shared,list.revoked,team.exported,team.deleted,log.exported,people.exported,entry.removed,removal.dismissed,removal.lifted,removal.kept_out', label: 'Data taken out or deleted' },
 ];
 
 const HOW: Record<string, string> = { link: 'with a link', setup: 'with the setup link', token: 'with an access token', google: 'with Google', x: 'with X', cosign: 'with Cosign', sso: 'with single sign-on' };
@@ -97,6 +97,10 @@ export function whatHappened({ action, actor, target, detail: d }: SecurityEvent
       return `changed the bot ${target?.id}`;
     case 'bot.token_made':
       return `made a new token for the bot ${target?.id}`;
+    case 'list.shared':
+      return d.updated ? 'updated a shared list' : 'shared a list by link';
+    case 'list.revoked':
+      return 'turned off a list link';
     case 'team.exported':
       return `downloaded ${d.format === 'json' ? 'everything in the Team space' : 'a table from the Team space'}`;
     case 'team.deleted':

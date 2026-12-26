@@ -8,11 +8,13 @@ import { alreadyHere, identityOf, prepare, privateChangesBody, type Target } fro
 import type { Db } from '../db.js';
 import { entityRefs } from '../entities.js';
 import { badRequest } from '../errors.js';
+import { episode } from '../fold.js';
+import { inspectKeys } from '../matching.js';
 import { forgetClaims } from '../forget.js';
 import { isEdge, type Vocab } from '../vocab.js';
 import type { Writer } from '../writer.js';
 import type { Space } from './access.js';
-import { addRecords, findByKeys, placeOf, type Wanted } from './entries.js';
+import { addRecords, placeOf, type Wanted } from './entries.js';
 import { ensureSpace, logEvents, newId, parse } from './util.js';
 
 export async function editFacts(db: Db, writer: Writer, vocab: Vocab, s: Space, raw: unknown): Promise<{ published: true; entities: Record<string, string>; action: string | null }> {
@@ -27,7 +29,9 @@ export async function editFacts(db: Db, writer: Writer, vocab: Vocab, s: Space, 
   const ids = await db.withView(s.view, async (tx) => {
     await ensureSpace(tx, s);
     // Whatever its people can already see is the entry to add to, wherever it is kept.
-    const found = (await findByKeys(tx, added.map((a) => a.entry))).map((hits) => hits[0]);
+    const matches = await inspectKeys(tx, added.map((a) => a.entry));
+    if (matches.some((m) => m.review)) throw badRequest('These identifiers disagree. Check the existing entries before adding another.');
+    const found = matches.map((m) => m.id ?? undefined);
     const refs = await entityRefs(tx, found.filter((id) => id !== undefined));
     const here = new Map(added.flatMap(({ key }, i) => (found[i] ? [[key, refs.get(found[i])!] as const] : [])));
     if (here.size) throw alreadyHere(here);
@@ -58,7 +62,7 @@ export async function editFacts(db: Db, writer: Writer, vocab: Vocab, s: Space, 
   const removed = body.changes.filter((c) => c.op === 'remove');
   await db.withView(s.view, async (tx) => {
     if (removed.length) {
-      const items = removed.map((c) => ({ subject: idOf(c.subject), predicate: c.predicate, object: c.object ? idOf(c.object) : null, value: c.object ? null : c.value }));
+      const items = removed.map((c) => ({ subject: idOf(c.subject), predicate: c.predicate, object: c.object ? idOf(c.object) : null, value: c.object ? null : c.value, episode: c.object ? episode(c.value) : undefined }));
       await forgetClaims(tx, { id: s.layer, scope: s.id === 'team' ? 'firm' : 'user' }, s.account, items, meta);
     }
     if (added.length) {

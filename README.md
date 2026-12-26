@@ -1,6 +1,8 @@
 # Rebox
 
-An open graph of people, companies, launches and events, starting with the San Francisco startup world.
+A programmable knowledge graph. Explore people, companies and investments, or connect books and poems through their authors and themes. The same queries work with your own vocabulary.
+
+Open **Explore** to run a search, inspect its evidence and edit the query as JSON. [Try six graph operations](docs/GRAPH.md) from the browser, HTTP or an assistant.
 
 ## How it fits together
 
@@ -17,7 +19,7 @@ An open graph of people, companies, launches and events, starting with the San F
 ```
 
 - **Four concepts:** entity, claim, layer, predicate. See `docs/CONTRACTS.md`.
-- **Every fact is a claim in a layer, written by a worker in a run.** Public layers are `public/<source>`; private layers come later with Rebox for Firms. Workers (`dbooth-spider-465908`, `xbio-parser-229837`, …) have trust; the fold picks a winner by scope, then trust, then recency.
+- **Every fact is a claim in a layer, written by a worker in a run.** Public layers are `public/<source>`. Personal and team layers keep private facts separate. Workers (`dbooth-spider-465908`, `xbio-parser-229837`, …) have trust; the fold picks a winner by scope, then trust, then recency.
 - **Two services:** `api` (TypeScript: read API, claims writer, explorer, wikis) and `worker` (Python: connectors, parsers, resolver, jobs, maintenance commands), plus Postgres, a raw store and Grafana.
 
 ## Layout

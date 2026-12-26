@@ -37,6 +37,7 @@ from typing import Any
 
 import httpx
 
+from ..freshness import stale_records
 from ..models import ClaimInput, CursorUpdate, EntityRef, RawRecord
 from .base import Ctx
 from .hn import get_json, site_domain
@@ -107,10 +108,26 @@ class GitHub:
             ctx.log.info("github: %d users found, %d after cursor %r", len(logins), len(todo), after)
             orgs: dict[str, Any] = {}
             n = 0
-            for login in todo:
+            # Revisit profiles which have fallen out of the search (e.g. a move).
+            # Complete the normal cursor first. Limited samples never spend extra requests.
+            found = {key for key, _ in logins}
+            extra = []
+            if ctx.limit is None:
+                for key in stale_records(ctx, self.name):
+                    prefix, _, login = key.partition(":")
+                    if prefix == "user" and _LOGIN_RE.fullmatch(login) and login.lower() not in found:
+                        extra.append(login)
+            for login in [*todo, *extra]:
                 if ctx.limit is not None and n >= ctx.limit:
                     return  # cursor stays at the last login, the next run continues from there
-                user = get(f"/users/{login}")
+                try:
+                    user = get(f"/users/{login}")
+                except httpx.HTTPStatusError as exc:
+                    if exc.response.status_code != 404:
+                        raise
+                    # A missing page does not establish a departure date.
+                    ctx.add_usage(missing_profiles=1)
+                    continue
                 org_login = org_of(user.get("company"))
                 if org_login and org_login.lower() not in orgs:
                     try:
@@ -128,7 +145,10 @@ class GitHub:
                 yield RawRecord.new(
                     self.name, f"user:{login.lower()}", payload, url=f"https://github.com/{login}"
                 )
-                yield CursorUpdate(cursor={"last_login": login.lower()})
+                if login.lower() in found:
+                    yield CursorUpdate(cursor={"last_login": login.lower()})
+                else:
+                    ctx.add_usage(revisited=1)
         yield CursorUpdate(cursor={"last_login": None, "last_run_users": n})  # pass complete
 
     def _search(self, get: Callable[..., Any], ctx: Ctx) -> Iterator[str]:

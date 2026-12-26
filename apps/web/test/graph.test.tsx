@@ -64,7 +64,7 @@ describe('the graph', () => {
     open(SF.id);
     await userEvent.click(await screen.findByRole('button', { name: '+18 more companies' }));
     expect(await screen.findByRole('button', { name: '+6 more companies' })).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: /^Tenant/ })).toHaveLength(24);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Tenant/ })).toHaveLength(24));
   });
 
   it('hides a kind, with whatever only it led to', async () => {

@@ -42,6 +42,7 @@ from psycopg.types.json import Jsonb
 from .client import ClaimsClient, minted_ids
 from .connectors.base import Connector, Ctx
 from .db import Db
+from .freshness import remember_origins
 from .identity import Active, RunTracker, WorkerSpec, connector_run_stats, run_kind
 from .models import ClaimInput, ClaimWrite, CursorUpdate, IdRef, RawRecord
 from .rawstore import RawStore
@@ -221,13 +222,20 @@ def _write_records(
         result = deps.client.write(
             connector.layer, res.claims, worker=active.worker_id, run_id=active.run_id, drop_rejected=True
         )
+        refused = {id(r.claim) for r in result.rejected}
+        remember_origins(
+            deps.db,
+            connector.layer,
+            active.worker_id,
+            records,
+            [(key, c) for key, c in res.writes if id(c) not in refused],
+        )
         resolver.commit(res)  # resolution_log + review items, after the writer accepted the claims
         batch.batches = 1
-        batch.claims = len(res.claims)
+        batch.claims = len(res.writes)
         batch.written = result.written
         batch.minted = res.count("minted")
         if result.rejected:  # an entity whose every claim was refused was not minted after all
-            refused = {id(r.claim) for r in result.rejected}
             kept = set().union(*(minted_ids(c) for c in res.claims if id(c) not in refused))
             batch.minted = sum(1 for r in res.logs if r.decision == "minted" and r.entity_id in kept)
         batch.matched = res.count("matched")

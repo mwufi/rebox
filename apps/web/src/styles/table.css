@@ -269,25 +269,6 @@
   min-width: 0;
 }
 
-.member-pic {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  overflow: hidden;
-  border-radius: 50%;
-  background: var(--press);
-  font-size: 9px;
-  font-weight: 650;
-  flex: none;
-}
-
-.member-pic img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
 .tr.foot {
   position: sticky;
   bottom: 0;

@@ -71,8 +71,8 @@ export const TEMPLATES: Template[] = [
   {
     id: 'books',
     name: 'Authors and books',
-    description: 'Who wrote what, in which series and genre, and who influenced whom. For readers and fan communities.',
-    kinds: ['author', 'book', 'series', 'genre'],
+    description: 'Connect books and poems through authors, influences, genres and shared themes.',
+    kinds: ['author', 'book', 'series', 'genre', 'poem', 'concept'],
     access: 'public',
     writes: 'reviewed',
     sample: books,

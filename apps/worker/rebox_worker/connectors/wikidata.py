@@ -418,6 +418,9 @@ class Wikidata:
                 "ceo_of",
                 key,
                 object=company,
+                # The connector already gives each dated term its own source key. Keep
+                # that distinction when competing accounts are folded into a profile.
+                value={"episode": f"wikidata:{st['start']}"} if st["start"] else None,
                 valid_from=st["start"],
                 valid_to=st["end"],
             )

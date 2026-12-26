@@ -68,6 +68,17 @@ def test_ceo_terms_have_dates_and_distinct_source_refs():
     )
     assert [(a, b) for a, b, _ in terms] == [("2019-03-01", "2023-11-17"), ("2023-11-22", None)]
     assert len({r for _, _, r in terms}) == 2
+    assert {
+        c.value["episode"] for c in claims if c.predicate == "ceo_of" and c.subject.name == "Sam Altman"
+    } == {"wikidata:2019-03-01", "wikidata:2023-11-22"}
+    # A provider changing the order or adding an end date must not renumber either term.
+    rec = record("wikidata", "Q21708200")
+    rec.payload["bindings"].reverse()
+    for binding in rec.payload["bindings"]:
+        if binding.get("prop") == "P169" and binding.get("start", "").startswith("2023-11-22"):
+            binding["end"] = "2025-01-02T00:00:00Z"
+    returned = next(c for c in Wikidata().extract(rec) if c.source_ref == terms[1][2])
+    assert returned.valid_to == "2025-01-02" and returned.value == {"episode": "wikidata:2023-11-22"}
 
 
 def test_one_record_groups_all_bindings_of_an_organization():

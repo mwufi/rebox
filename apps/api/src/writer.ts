@@ -9,6 +9,7 @@ import { isIsoDate, isoToMs } from './dates.js';
 import { forbidden, mintPrefix } from './auth.js';
 import { claimStates, PEOPLE_WORKER, recordEdits, type ClaimKey, type EditMeta } from './edits.js';
 import { ApiError, conflict, validation, type ErrorDetail } from './errors.js';
+import { episode } from './fold.js';
 import { checkNormalized, isNormalizerName } from './normalize.js';
 import { removedClaims } from './removal.js';
 import { isEdge, type Predicate, type Vocab, type VocabCache } from './vocab.js';
@@ -202,6 +203,8 @@ function validateClaim(c: ClaimIn, vocab: Vocab, layer: ParsedLayer): string[] {
     const v = c.value;
     if (v !== undefined && v !== null && (typeof v !== 'object' || Array.isArray(v))) {
       errors.push('edge value must be an object of edge props or null');
+    } else if (v && 'episode' in v && (typeof v.episode !== 'string' || !/^[a-zA-Z0-9_.:-]{1,100}$/.test(v.episode))) {
+      errors.push('episode must be a stable key of 1–100 letters, digits, underscores, periods, colons or dashes');
     }
   } else {
     if (c.object) errors.push(`${p.id} is an attribute: object is not allowed`);
@@ -447,7 +450,7 @@ function claimRows(claims: ClaimIn[], request: ClaimIn[] = claims): ClaimRow[] {
     const index = request === claims ? i : request.indexOf(c);
     const subject = refId(c.subject);
     const object = c.object ? refId(c.object) : null;
-    const key = JSON.stringify([c.source_ref, subject, c.predicate, object ?? '']);
+    const key = JSON.stringify([c.source_ref, subject, c.predicate, object ?? '', object ? episode(c.value) : '']);
     byKey.delete(key); // keep insertion order = last occurrence
     byKey.set(key, {
       index,
@@ -485,7 +488,7 @@ async function upsertClaims(tx: Tx, layer: string, worker: string | null, runId:
     from jsonb_to_recordset(${tx.json(rows.map((r) => r.row) as never)}::jsonb) as x(
       subject text, predicate text, object_id text, value jsonb,
       valid_from timestamptz, valid_to timestamptz, retract boolean, source_ref text, evidence jsonb)
-    on conflict (layer_id, source_ref, subject, predicate, coalesce(object_id, ''))
+    on conflict (layer_id, source_ref, subject, predicate, coalesce(object_id, ''), rebox_episode(object_id, value))
     do update set value = excluded.value, valid_from = excluded.valid_from, valid_to = excluded.valid_to,
                   retract = excluded.retract, evidence = excluded.evidence, worker_id = excluded.worker_id,
                   run_id = excluded.run_id, updated_at = now()

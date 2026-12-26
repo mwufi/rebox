@@ -185,6 +185,7 @@ export interface PreviewRow {
   action: 'create' | 'update' | 'skip';
   match: { by: 'key' | 'name'; entity: EntityRef } | null;
   others: EntityRef[];
+  conflict?: boolean;
   /** What the row links to that is not there yet. An older server does not say. */
   adds?: { kind: string; name: string }[];
   /** New entries with the name of one that was taken down. They are left out unless `options.taken_down`. */

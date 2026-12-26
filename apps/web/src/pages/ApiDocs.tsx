@@ -43,6 +43,27 @@ export const ENDPOINTS: { title: string; list: Endpoint[] }[] = [
         body: (x) => ({ find: x.kind, where: [{ name: x.word }], columns: [{ predicate: 'description' }], count: true, limit: 20 }),
       },
       {
+        method: 'POST',
+        path: '/v0/graph',
+        title: 'Explore connections',
+        more: 'Choose shared, overlap, path, similar, discover or monitor. Results include the facts that connect them. Open Explore to edit and save a query.',
+        body: (x) => ({ op: 'similar', from: x.id, limit: 10 }),
+      },
+      {
+        method: 'POST',
+        path: '/v0/evidence',
+        title: 'Compare sources for a fact',
+        more: 'See which source won, which agree, and which differ. Include the object for a link and the value for a repeated period or a field with several values.',
+        body: (x) => ({ subject: x.id, predicate: 'name' }),
+      },
+      {
+        method: 'POST',
+        path: '/v0/resolve',
+        title: 'Check identity across sources',
+        more: 'Supply keys such as an email or domain. A name alone can suggest matches for review.',
+        body: (x) => ({ kind: x.kind, name: x.word }),
+      },
+      {
         method: 'GET',
         path: '/v0/entities/:id',
         title: 'One entry with its facts and links',
@@ -108,7 +129,7 @@ export function curlOf(e: Endpoint, origin: string, x: Example): string {
 }
 
 async function run(client: Client, e: Endpoint, x: Example): Promise<unknown> {
-  return e.method === 'GET' ? client.request<unknown>('GET', pathOf(e, x)) : client.query(e.body!(x) as Parameters<Client['query']>[0]);
+  return client.request<unknown>(e.method, pathOf(e, x), { body: e.body?.(x) });
 }
 
 function Row({ e, x, origin }: { e: Endpoint; x: Example; origin: string }) {

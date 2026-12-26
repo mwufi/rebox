@@ -292,19 +292,6 @@
   background: var(--frame-hover);
 }
 
-.account-pic {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: #fff;
-  color: var(--g);
-  font-size: 10px;
-  font-weight: 700;
-  flex: none;
-}
-
 .account-name {
   overflow: hidden;
   text-overflow: ellipsis;

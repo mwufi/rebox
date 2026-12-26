@@ -6,8 +6,9 @@ import type { Db, Tx } from './db.js';
 import { isIsoDate } from './dates.js';
 import { PEOPLE_LAYER, type EditMeta } from './edits.js';
 import { canonicalIds, entityRefs, type EntityRef } from './entities.js';
-import { ApiError, validation, type ErrorDetail } from './errors.js';
-import { foldFacts } from './fold.js';
+import { ApiError, badRequest, validation, type ErrorDetail } from './errors.js';
+import { episode, foldFacts } from './fold.js';
+import { inspectKeys } from './matching.js';
 import { isShared } from './keys.js';
 import { isNormalizerName, normalizers } from './normalize.js';
 import { namesakes } from './removal.js';
@@ -63,7 +64,7 @@ export type Target = Change['subject'];
 export type Changes = z.infer<typeof changesBody>;
 
 /** Identity keys, strongest first, as the worker mints with them (CONTRACTS §3). */
-const MINT_ORDER = ['wikidata', 'domain', 'github', 'x_id', 'x_handle', 'linkedin', 'hn_user', 'hn_story', 'url', 'website'];
+const MINT_ORDER = ['wikidata', 'open_library', 'isbn', 'domain', 'github', 'x_id', 'x_handle', 'linkedin', 'hn_user', 'hn_story', 'url', 'website'];
 const B32 = 'abcdefghijklmnopqrstuvwxyz234567';
 
 function base32(bytes: Buffer): string {
@@ -138,12 +139,10 @@ export async function findExisting(tx: Tx, body: Changes, vocab: Vocab): Promise
   for (const [key, { kind }] of Object.entries(body.new)) {
     const pairs = [...identityOf(body, key, vocab)].flatMap(([predicate, values]) => values.map((value) => ({ predicate, value })));
     if (pairs.length === 0) continue;
-    const rows = await tx<{ id: string }[]>`
-      select distinct e.id from jsonb_to_recordset(${tx.json(pairs)}::jsonb) as k(predicate text, value text)
-      join claim c on c.predicate = k.predicate and c.value_text = k.value and c.object_id is null and not c.retract
-      join entity e on e.id = c.subject and e.kind = ${kind} order by e.id limit 1`;
-    if (!rows[0]) continue;
-    const id = (await canonicalIds(tx, [rows[0].id])).get(rows[0].id)!;
+    const [match] = await inspectKeys(tx, [{ kind, keys: pairs, name: null }]);
+    if (match!.review) throw badRequest('These identifiers disagree. Check the existing entries before adding another.');
+    if (!match!.id) continue;
+    const id = match!.id;
     const ref = (await entityRefs(tx, [id])).get(id);
     if (ref) found.set(key, ref);
   }
@@ -292,7 +291,7 @@ export async function showChanges(tx: Tx, bodies: readonly Changes[], vocab: Voc
               (f) =>
                 f.root === subject.id &&
                 f.predicate === c.predicate &&
-                (object ? 'id' in object && f.other === object.id : p?.cardinality === 'one' || JSON.stringify(f.value) === JSON.stringify(c.value)),
+                (object ? 'id' in object && f.other === object.id && episode(f.value) === episode(c.value) : p?.cardinality === 'one' || JSON.stringify(f.value) === JSON.stringify(c.value)),
             )
           : undefined;
       return {

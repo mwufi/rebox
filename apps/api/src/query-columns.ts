@@ -75,7 +75,7 @@ export function sortCte(tx: Tx, s: Sort): Frag {
   if (isEdge(s.p)) {
     const [anchor, other] = s.dir === 'out' ? [tx`c.subject`, tx`c.object_id`] : [tx`c.object_id`, tx`c.subject`];
     return tx`sorted(id, v) as materialized (
-      select coalesce(a.root, ${anchor}), count(distinct coalesce(o.root, ${other}))::numeric
+      select coalesce(a.root, ${anchor}), count(distinct (coalesce(o.root, ${other}), rebox_episode(c.object_id, c.value)))::numeric
       from claim c
       left join entity_merge a on a.member = ${anchor}
       left join entity_merge o on o.member = ${other}

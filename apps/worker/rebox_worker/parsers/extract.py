@@ -408,9 +408,11 @@ class Extraction:
         past = f.status == "past"
         if past and f.founder and not PAST_MARKER.search(f.quote):
             past = False  # "co-founder @x" with no ex-/prev/former: the model guessed the tense
-        valid_to = self.date if past else None
+        # A biography says a role is over. The crawl time dates the evidence only.
+        if past:
+            value = {**(value or {}), "status": "past"}
         if not f.founder or title or past:
-            self.add(self.subject, "worked_at", key, f.quote, object=company, value=value, valid_to=valid_to)
+            self.add(self.subject, "worked_at", key, f.quote, object=company, value=value)
         if f.founder:
             self.add(self.subject, "founded", key, f.quote, object=company)
 

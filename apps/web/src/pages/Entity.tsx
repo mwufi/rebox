@@ -8,7 +8,8 @@ import { AddButton } from '../components/Editing';
 import { EntryHeader } from '../components/EntryHeader';
 import { HiddenEntry } from '../components/Lens';
 import { FactList } from '../components/Facts';
-import { MiniGraph } from '../components/MiniGraph';
+import { ConnectionsPreview } from '../components/ConnectionsPreview';
+import { EntrySources } from '../components/Source';
 import { TimelineView } from '../components/Timeline';
 import { WikiSection } from '../components/Wiki';
 import { CrmEntryPanel } from '../crm';
@@ -45,10 +46,8 @@ export function EntityBody({ view, preds }: { view: EntityView; preds: Predicate
             {fields.length > 0 && <FactList groups={fields} />}
             <AddButton entity={view} />
           </section>
-          <MiniGraph view={view} />
-          <p className="entry-note">
-            {plural(g.total + 1, 'fact')} from {sources.join(', ')}
-          </p>
+          <ConnectionsPreview view={view} />
+          <EntrySources view={view} preds={preds} caption={`${plural(g.total + 1, 'fact')} from ${sources.join(', ')}`}/>
           {view.merged_from.length > 0 && (
             <div className="entry-note" role="note">
               Merged from {plural(view.merged_from.length, 'other entry', 'other entries')}
@@ -84,7 +83,7 @@ function TimelineSection({ id }: { id: string }) {
     }
   };
   // One kind of link told again by date adds nothing to its own list.
-  const retold = events.every((e) => e.other) && new Set(events.map((e) => `${e.dir}|${e.predicate}`)).size === 1;
+  const retold = events.every((e) => e.other && !(e.fact?.value as { episode?: string } | null)?.episode) && new Set(events.map((e) => `${e.dir}|${e.predicate}`)).size === 1;
   if (r.data && !next && (events.length === 0 || retold)) return null;
   return (
     <section id="timeline" aria-labelledby={`tl-h-${id}`}>

@@ -351,7 +351,8 @@ class FakeWriter:
                                           valid_from, valid_to,
                                           retract, source_ref, worker_id, run_id, evidence)
                        values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                       on conflict (layer_id, source_ref, subject, predicate, coalesce(object_id, ''))
+                       on conflict (layer_id, source_ref, subject, predicate, coalesce(object_id, ''),
+                                    rebox_episode(object_id, value))
                        do update set value = excluded.value, valid_from = excluded.valid_from,
                                      valid_to = excluded.valid_to, retract = excluded.retract,
                                      evidence = excluded.evidence, worker_id = excluded.worker_id,

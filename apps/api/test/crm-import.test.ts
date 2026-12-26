@@ -274,3 +274,23 @@ describe('export', () => {
     expect(JSON.stringify(all)).not.toContain('token');
   });
 });
+
+it('holds a row with conflicting person identifiers until an explicit choice', async () => {
+  const first = uid('person'), second = uid('person');
+  const x = `alex${tag}`, git = `other${tag}`;
+  await t.write('public/test', [
+    nameClaim(first, 'Alex First'), nameClaim(second, 'Alex Second'),
+    { subject: ref(first), predicate: 'x_handle', value: x, source_ref: 'x' },
+    { subject: ref(second), predicate: 'github', value: git, source_ref: 'git' },
+  ]);
+  const spec = { kind: 'person', mapping: [{ to: 'name' }, { to: 'fact', predicate: 'x_handle' }, { to: 'fact', predicate: 'github' }] };
+  const rows = [['Alex', x, git]];
+  const p = await ok(t.post(`${T}/imports/preview`, { ...spec, rows }, lead));
+  expect(p.rows[0]).toMatchObject({ action: 'skip', conflict: true, match: null });
+  expect(p.rows[0].others).toHaveLength(2);
+  const held = await send((await start(spec)).id, rows);
+  expect(held).toMatchObject({ created: 0, updated: 0, skipped: 1 });
+  expect(held.problems[0].message).toContain('Identifiers disagree');
+  const done = await send((await start(spec)).id, rows, { decisions: { '0': second } });
+  expect(done).toMatchObject({ created: 0, updated: 1, skipped: 0 });
+});

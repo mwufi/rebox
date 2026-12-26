@@ -17,7 +17,8 @@ import { namesakes, removedIdentities } from '../removal.js';
 import type { PredicateMeta, Vocab } from '../vocab.js';
 import type { Writer } from '../writer.js';
 import type { Space } from './access.js';
-import { addRecords, findByKeys, findByName, makeEntries, normalizeKey, placeOf, removeEntries, type Fact, type Key, type MadeEntry, type Place } from './entries.js';
+import { inspectKeys } from '../matching.js';
+import { addRecords, findByName, makeEntries, normalizeKey, placeOf, removeEntries, type Fact, type Key, type MadeEntry, type Place } from './entries.js';
 import { createField, getPipeline, loadFields, loadSettings, peopleIndex, spacePeople, type Pipeline } from './settings.js';
 import { ensureSpace, entityIdParam, idParam, label, logEvents, newId, oneLine, parse } from './util.js';
 import { entryKey, FIELD_TYPES, holdsEntries, inOtherCurrency, parseDate, parseFormat, parseNumber, parseValue, saveValues, type Field, type ValueChange } from './values.js';
@@ -298,17 +299,19 @@ async function withoutNamesakes(tx: Tx, sp: Spec, rows: readonly ParsedRow[]): P
 }
 
 interface Resolved {
+  conflict?: boolean;
   match: Match;
   /** Entries that could be meant instead: the same name, or found by another of the row's keys. */
   others: string[];
 }
 
 async function resolveRows(tx: Tx, sp: Spec, rows: readonly ParsedRow[]): Promise<Resolved[]> {
-  const byKey = await findByKeys(tx, rows.map((r) => ({ kind: sp.kind, name: r.name, keys: r.keys })));
+  const byKey = await inspectKeys(tx, rows.map((r) => ({ kind: sp.kind, name: r.name, keys: r.keys })));
   const byName = await findByName(tx, rows.map((r) => ({ kind: sp.kind, name: r.name ?? '' })));
   return rows.map((r, i) => {
-    const [first, ...rest] = byKey[i]!;
-    if (first) return { match: { by: 'key', entity: first }, others: rest };
+    const check = byKey[i]!;
+    if (check.review) return { match: null, conflict: true, others: check.candidates.map((c) => c.id) };
+    if (check.id) return { match: { by: 'key', entity: check.id }, others: [] };
     const named = r.name ? byName[i]! : [];
     // A name alone is only trusted when asked to, when it is the only one, and when no key says otherwise.
     if (sp.options.match_names && named.length === 1 && r.keys.length === 0) return { match: { by: 'name', entity: named[0]! }, others: [] };
@@ -338,6 +341,7 @@ export interface PreviewRow {
   action: 'create' | 'update' | 'skip';
   match: { by: 'key' | 'name'; entity: EntityRef } | null;
   others: EntityRef[];
+  conflict?: boolean;
   /** What the row links to that is not there yet, and comes with it. */
   adds: { kind: string; name: string }[];
   /** New entries in the row with the name of one that was taken down; left out unless `options.taken_down`. */
@@ -387,12 +391,13 @@ export async function previewRows(tx: Tx, place: Place, sp: Spec, parsed: readon
     if (!linked[i]) adds[l.row]!.push({ kind: l.kind, name: l.name ?? l.keys[0]!.value });
   });
   return parsed.map((r, i) => {
-    const { match, others } = resolved[i]!;
+    const { match, others, conflict } = resolved[i]!;
     if (!usable(r)) return { key: `row-${i}`, name: null, action: 'skip', match: null, others: [], adds: [], taken_down: r.taken_down, problems: r.problems.length || r.taken_down.length ? r.problems : ['Nothing here says which entry this is'] };
     return {
       key: match?.entity ?? keys[i]!,
       name: r.name,
-      action: match ? 'update' : 'create',
+      action: conflict ? 'skip' : match ? 'update' : 'create',
+      ...(conflict && { conflict }),
       match: match && { by: match.by, entity: refs.get(match.entity)! },
       others: others.flatMap((id) => refs.get(id) ?? []),
       adds: adds[i]!,
@@ -524,6 +529,10 @@ export async function planRows(
     const decision = batch.decisions[String(row)];
     r.problems.forEach((message) => problems.push({ row, message }));
     if (decision === 'skip' || !usable(r)) return [];
+    if (resolved[i]!.conflict && (!decision || decision === 'new')) {
+      problems.push({ row, message: 'Identifiers disagree. Choose an existing entry or correct the row.' });
+      return [];
+    }
     if (decision && decision !== 'new' && !visible.has(decision)) throw badRequest(`decisions.${row}: no such entry`);
     const entity = decision === 'new' ? null : (decision ?? resolved[i]!.match?.entity ?? null);
     return [{ row, r, entity, seed: decision === 'new' ? `import|${batch.id}|${row}` : rowSeed(sp, r, batch.id, row) }];
@@ -561,9 +570,9 @@ export async function writeRows(
 
 /** The entry each link points at. A company in a person's row has no key as often as not, so an exact and only name will do. */
 async function findLinked(tx: Tx, links: readonly LinkCell[]): Promise<(string | null)[]> {
-  const byKey = await findByKeys(tx, links);
+  const byKey = await inspectKeys(tx, links);
   const byName = await findByName(tx, links.map((l) => ({ kind: l.kind, name: l.keys.length ? '' : l.name! })));
-  return links.map((_, i) => byKey[i]![0] ?? (byName[i]!.length === 1 ? byName[i]![0]! : null));
+  return links.map((_, i) => byKey[i]!.id ?? (byName[i]!.length === 1 ? byName[i]![0]! : null));
 }
 
 /** Notes what an import changed on something that was there before it. Sending a batch twice keeps the first `before`. */

@@ -1,11 +1,21 @@
 import type { SampleEntry } from './sample.js';
 
+const themes: Record<string, string[]> = {
+  Frankenstein: ['Isolation', 'Ambition'],
+  'The Last Man': ['Loss', 'Isolation'],
+  'Wuthering Heights': ['Loss'],
+  'Jane Eyre': ['Isolation', 'Independence'],
+  'Pride and Prejudice': ['Independence'],
+  'The Narrative of Arthur Gordon Pym of Nantucket': ['Isolation'],
+};
+
 const book = (name: string, published: number, genres: string[], description: string, series?: [string, number]): SampleEntry => ({
   kind: 'book',
   name,
   facts: { published, language: 'English', description },
   links: {
     in_genre: ['genre', ...genres],
+    ...(themes[name] ? { explores: ['concept', ...themes[name]] as const } : {}),
     ...(series ? { part_of: ['series', { to: series[0], props: { number: series[1] } }] as const } : {}),
   },
 });
@@ -13,11 +23,17 @@ const author = (name: string, born: string, died: string, description: string, w
   kind: 'author',
   name,
   facts: { born, died, description },
-  links: { wrote: ['book', ...wrote], ...(influenced.length ? { influenced: ['author', ...influenced] as const } : {}) },
+  links: { wrote: ['book', ...wrote], ...(name === 'Edgar Allan Poe' ? { composed: ['poem', 'The Raven', 'Annabel Lee'] as const } : {}), ...(influenced.length ? { influenced: ['author', ...influenced] as const } : {}) },
 });
 
 /** Real authors and books, all long out of copyright. */
 export const books: SampleEntry[] = [
+  { kind: 'concept', name: 'Isolation', links: { related_idea: ['concept', 'Loss'] } },
+  { kind: 'concept', name: 'Loss' },
+  { kind: 'concept', name: 'Ambition' },
+  { kind: 'concept', name: 'Independence' },
+  { kind: 'poem', name: 'The Raven', facts: { language: 'English' }, links: { explores: ['concept', 'Loss', 'Isolation'] } },
+  { kind: 'poem', name: 'Annabel Lee', facts: { language: 'English' }, links: { explores: ['concept', 'Loss'] } },
   { kind: 'genre', name: 'Gothic fiction' },
   { kind: 'genre', name: 'Science fiction' },
   { kind: 'genre', name: 'Detective fiction' },

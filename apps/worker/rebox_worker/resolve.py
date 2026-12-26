@@ -4,10 +4,11 @@ For every entity described by an ``EntityRef`` the resolver decides, in order (C
 
   1. **Hard keys.** A normalized identity value (``domain``, ``github``, ``wikidata``, ...)
      equals an existing identity claim -> that entity (following ``merged_into``).
-     Several distinct entities -> open an ``ambiguous_match`` review item, use the oldest.
+     Several distinct entities -> queue review. Hold claims for ambiguous people and authors.
+     Other kinds retain the oldest match pending review.
      Values that identify nobody are left out (``keys.why_shared``, or carried by more than
      ``keys.MAX_HOLDERS`` entities), and so is a match that a stronger key contradicts: another
-     Wikidata item, or the same X handle on another X account (handles get passed on).
+     Wikidata or Open Library item, or the same X handle on another X account (handles get passed on).
   2. **Scoped fuzzy.** The ref's ``context`` entities resolved, and a same-kind entity with
      an equal normalized name has an edge to one of them -> match (confidence 0.8).
   3. **Company name** (``company`` refs with no identity key only; persons never). Un-merged
@@ -26,9 +27,8 @@ For every entity described by an ``EntityRef`` the resolver decides, in order (C
      the id already exists (an earlier run minted it), it is a match, not a new entity.
 
 Every decision becomes a ``resolution_log`` row. A batch-local cache makes one batch resolve
-consistently: the same identity value, the same identity-less (kind, name, context), or the
-same folded company name (pass 3/4), always gets the same id, even before the writer has
-stored it.
+consistently. Only reuse unambiguous keys. An identity-less (kind, name, context)
+is local to its source record. Convergent company names have their own cache (pass 3/4).
 
 Claims are pre-checked against the vocabulary with the writer's rules (CONTRACTS §5) so one
 bad claim is reported and dropped instead of failing the whole write batch with a 400.
@@ -97,7 +97,7 @@ select k.p as predicate, k.v as value, c.subject, max(c.updated_at) as seen
 
 # The stronger keys that can contradict a match, for entities found by pass 1 (and what was merged
 # into them).
-STRONG_FACTS = ("wikidata", "x_id")
+STRONG_FACTS = ("wikidata", "open_library", "x_id")
 STRONG_FACTS_SQL = """
 select f.root, c.predicate, c.value_text as value
   from (select id as root, id as member from unnest(%(ids)s::text[]) as id
@@ -140,6 +140,7 @@ MAX_MERGE_DEPTH = 20
 
 # Identity pairs: (predicate, normalized value).
 Pair = tuple[str, str]
+NameKey = tuple[str, str, str, tuple[str, ...]]
 
 
 class RejectedClaim(ValueError):
@@ -176,7 +177,7 @@ class LogRow:
     kind: str
     identity: dict[str, Any]
     decision: Decision
-    entity_id: str
+    entity_id: str | None
     confidence: float
     evidence: list[dict[str, Any]]
 
@@ -191,10 +192,18 @@ class ReviewRow:
 
 @dataclass
 class Resolution:
-    claims: list[ClaimWrite] = field(default_factory=list)
+    # Keep the originating input even for generated names and repeated source refs.
+    writes: list[tuple[str, ClaimWrite]] = field(default_factory=list)
     logs: list[LogRow] = field(default_factory=list)
     reviews: list[ReviewRow] = field(default_factory=list)
     rejected: list[tuple[str, str]] = field(default_factory=list)  # (source_ref, reason)
+
+    @property
+    def claims(self) -> list[ClaimWrite]:
+        return [claim for _, claim in self.writes]
+
+    def add(self, record: str, claim: ClaimWrite) -> None:
+        self.writes.append((record, claim))
 
     def count(self, decision: Decision) -> int:
         return sum(1 for r in self.logs if r.decision == decision)
@@ -202,7 +211,7 @@ class Resolution:
     @property
     def stats(self) -> dict[str, int]:
         return {
-            "claims": len(self.claims),
+            "claims": len(self.writes),
             "matched": self.count("matched"),
             "minted": self.count("minted"),
             "review": self.count("review"),
@@ -245,8 +254,8 @@ class _Batch:
     # (id, predicate) -> values of its strong keys, in the DB and in this batch.
     strong: dict[tuple[str, str], set[str]] = field(default_factory=dict)
     # Batch-local cache: decisions already made in this batch.
-    by_pair: dict[tuple[str, str, str], Resolved] = field(default_factory=dict)  # (kind, pred, value)
-    by_name: dict[tuple[str, str, tuple[str, ...]], Resolved] = field(default_factory=dict)
+    by_pair: dict[tuple[str, str, str], set[Resolved]] = field(default_factory=dict)  # (kind, pred, value)
+    by_name: dict[NameKey, Resolved] = field(default_factory=dict)
     # id -> (record that minted it, its ref, evidence of the claim that minted it), for the
     # generated name claim.
     minted: dict[str, tuple[str, EntityRef, list[Evidence] | None]] = field(default_factory=dict)
@@ -287,6 +296,15 @@ class _Ref:
         )
 
     @property
+    def conflicting_key(self) -> str | None:
+        for key in STRONG_FACTS:
+            if key == "x_id" and self.kind != "person":
+                continue
+            if sum(p == key for p, _ in self.pairs) > 1:
+                return key
+        return None
+
+    @property
     def mints_by_name(self) -> bool:
         """Pass 3/4 may converge this ref without a safe keyed target: match a name-only
         company, or mint from the folded name. Short one-word names ("base") may not."""
@@ -320,7 +338,7 @@ class Resolver:
             self._prefetch(batch, (c for _, c in pairs))
             for record, claim in pairs:
                 try:
-                    batch.res.claims.append(self._resolve_claim(batch, record, claim))
+                    batch.res.add(record, self._resolve_claim(batch, record, claim))
                 except RejectedClaim as e:
                     batch.res.rejected.append((claim.source_ref, str(e)))
                     log.warning("rejected claim %s: %s", claim.source_ref, e)
@@ -439,7 +457,8 @@ class Resolver:
         """
         for entity_id, (record, ref, evidence) in batch.minted.items():
             if ref.name and (record, entity_id) not in batch.named:
-                batch.res.claims.append(
+                batch.res.add(
+                    record,
                     ClaimWrite(
                         subject=Resolved(entity_id, minted=True).ref,
                         predicate="name",
@@ -448,7 +467,7 @@ class Resolver:
                         # The name comes from the claim that minted the entity, so it cites the
                         # same evidence (parser/enricher workers must cite evidence on every claim).
                         evidence=evidence,
-                    )
+                    ),
                 )
 
     # ── entities: the three passes ──
@@ -464,9 +483,11 @@ class Resolver:
         if ref.id is not None:
             return Resolved(ref.id, minted=False)
         r = self._normalize(ref)
-        context_ids = self._context_ids(batch, r)
+        if r.conflicting_key:
+            raise RejectedClaim(f"multiple {r.conflicting_key} values for one {r.kind}")
+        context_ids = self._context_ids(batch, r, record)
 
-        cached = self._cached(batch, r, context_ids)
+        cached = self._cached(batch, r, context_ids, record)
         if cached is not None:
             return cached  # decided (and logged) earlier in this batch
 
@@ -477,6 +498,7 @@ class Resolver:
             or self._company_name(batch, r)
             or self._mint(batch, r, record, ignored)
         )
+        hold = r.kind in {"person", "author"} and d.decision == "review"
         batch.res.logs.append(
             LogRow(
                 source_ref=source_ref,
@@ -488,13 +510,15 @@ class Resolver:
                     **({"invalid": list(r.dropped)} if r.dropped else {}),
                 },
                 decision=d.decision,
-                entity_id=d.resolved.id,
+                entity_id=None if hold else d.resolved.id,
                 confidence=d.confidence,
                 evidence=[*d.evidence, *ignored.values()],
             )
         )
         if d.review is not None:
             batch.res.reviews.append(d.review)
+        if hold:
+            raise RejectedClaim(f"ambiguous {r.kind} identity, queued for review")
         if r.name_key:
             batch.names.setdefault(d.resolved.id, set()).add(r.name_key)
         if r.kind == "company" and r.folded:
@@ -510,10 +534,10 @@ class Resolver:
         if d.resolved.minted:
             batch.minted.setdefault(d.resolved.id, (record, ref, evidence))
             batch.known.setdefault(d.resolved.id, Candidate(d.resolved.id, r.kind, None))
-        self._remember(batch, r, context_ids, d.resolved)
+        self._remember(batch, r, context_ids, record, d.resolved)
         return d.resolved
 
-    def _context_ids(self, batch: _Batch, r: _Ref) -> tuple[str, ...]:
+    def _context_ids(self, batch: _Batch, r: _Ref, record: str) -> tuple[str, ...]:
         """Ids of the ref's context entities that already exist (in the DB or this batch).
 
         Context is only a hint for pass 2: it is looked up by id or hard key, never minted,
@@ -525,10 +549,12 @@ class Resolver:
                 ids.add(c.id)
                 continue
             cr = self._normalize(c)
-            d = self._cached(batch, cr, ()) or self._hard_keys(batch, cr, {})
+            if cr.conflicting_key:
+                continue
+            d = self._cached(batch, cr, (), record) or self._hard_keys(batch, cr, {})
             if isinstance(d, Resolved):
                 ids.add(d.id)
-            elif d is not None:
+            elif d is not None and d.decision != "review":
                 ids.add(d.resolved.id)
         return tuple(sorted(ids))
 
@@ -540,9 +566,10 @@ class Resolver:
         evidence: list[dict[str, Any]] = []
         for pred, value in r.pairs:
             hits = [c for c in batch.db_hits.get((pred, value), []) if c.kind == r.kind]
-            local = batch.by_pair.get((r.kind, pred, value))
-            if local is not None and local.id not in {c.id for c in hits}:
-                hits.append(batch.known[local.id])
+            existing = {c.id for c in hits}
+            for local in sorted(batch.by_pair.get((r.kind, pred, value), ()), key=lambda x: x.id):
+                if local.id not in existing:
+                    hits.append(batch.known[local.id])
             if len(hits) > MAX_HOLDERS:
                 why = f"{len(hits)} entities have it"
                 ignored[(pred, value)] = {"pass": "ignored", "predicate": pred, "value": value, "why": why}
@@ -564,7 +591,11 @@ class Resolver:
                 evidence.append({"pass": "hard_key", "predicate": pred, "value": value, "entity": cand.id})
         if not found:
             return None
-        if len(found) > 1 and found.keys() == by_handle.keys() == {e["entity"] for e in evidence}:
+        if (
+            len(found) > 1
+            and found.keys() == by_handle.keys()
+            and all(e["predicate"] == "x_handle" for e in evidence)
+        ):
             accounts = [batch.strong.get((i, "x_id"), set()) for i in found]
             if all(accounts) and len(set().union(*accounts)) == sum(map(len, accounts)):
                 # The handle passed from one X account to another: it means whoever had it last.
@@ -576,7 +607,7 @@ class Resolver:
     def _contradicted(batch: _Batch, r: _Ref, matched_by: str, entity_id: str) -> str | None:
         """The stronger key on which the ref and an entity that shares ``matched_by`` differ."""
         for strong in STRONG_FACTS:
-            if matched_by == strong or (strong == "x_id" and matched_by != "x_handle"):
+            if matched_by == strong or (strong == "x_id" and r.kind != "person" and matched_by != "x_handle"):
                 continue  # one company may run several X accounts, but one account has one handle
             mine = {v for p, v in r.pairs if p == strong}
             theirs = batch.strong.get((entity_id, strong))
@@ -610,6 +641,9 @@ class Resolver:
         candidates = self._canonicalize(batch, same_name | (local_same - batch.known.keys()))
         candidates.update({i: batch.known[i] for i in local_same if i in batch.known})
         found = {c.id: c for c in candidates.values() if c.kind == r.kind and c.id not in ctx}
+        if found and any(p in STRONG_FACTS for p, _ in r.pairs):
+            self._load_strong(batch, sorted(found))
+            found = {i: c for i, c in found.items() if not self._contradicted(batch, r, "context", i)}
         if not found:
             return None
         evidence = [
@@ -735,16 +769,17 @@ class Resolver:
         confidence: float,
         how: str,
     ) -> _Decision:
-        """One candidate -> matched. Several -> the oldest, plus an ambiguous_match review item."""
+        """Multiple people wait for review. Organizations keep their earlier tie-break rule."""
         candidates.sort(key=lambda c: c.age_key)
         chosen = candidates[0]
         resolved = Resolved(chosen.id, minted=chosen.created_at is None)
         if len(candidates) == 1:
             return _Decision(resolved, "matched", confidence, evidence)
         ids = sorted(c.id for c in candidates)
+        outcome = "held for review" if r.kind in {"person", "author"} else f"used the oldest ({chosen.id})"
         review = ReviewRow(
             entity_ids=ids,
-            reason=f"{len(ids)} {r.kind} entities match by {how}; used the oldest ({chosen.id})",
+            reason=f"{len(ids)} {r.kind} entities match by {how}, {outcome}",
             evidence=evidence,
         )
         return _Decision(resolved, "review", AMBIGUOUS_CONFIDENCE, evidence, review)
@@ -757,24 +792,39 @@ class Resolver:
 
     # ── batch cache ──
 
-    def _cached(self, batch: _Batch, r: _Ref, context_ids: tuple[str, ...]) -> Resolved | None:
-        """An entity this batch already resolved: same identity value, or same identity-less
-        (kind, name, context). Pass 1 handles refs that hit the cache on only some keys."""
-        if r.pairs:
-            hits = {batch.by_pair.get((r.kind, p, v)) for p, v in r.pairs} - {None}
-            fully_cached = all((r.kind, p, v) in batch.by_pair for p, v in r.pairs)
-            if len(hits) == 1 and fully_cached:
-                return hits.pop()
-            return None
-        return batch.by_name.get((r.kind, r.name_key, context_ids)) if r.name_key else None
+    def _name_key(self, r: _Ref, context_ids: tuple[str, ...], record: str) -> NameKey | None:
+        return (record, r.kind, r.name_key, context_ids) if r.name_key else None
 
-    def _remember(self, batch: _Batch, r: _Ref, context_ids: tuple[str, ...], resolved: Resolved) -> None:
+    def _cached(self, batch: _Batch, r: _Ref, context_ids: tuple[str, ...], record: str) -> Resolved | None:
+        """Only a complete, unambiguous set of keys can bypass the hard-key check."""
+        if not r.pairs:
+            key = self._name_key(r, context_ids, record)
+            return batch.by_name.get(key) if key else None
+        hit: Resolved | None = None
         for p, v in r.pairs:
-            batch.by_pair.setdefault((r.kind, p, v), resolved)
+            local = batch.by_pair.get((r.kind, p, v))
+            if not local or len(local) != 1:
+                return None
+            candidate = next(iter(local))
+            if hit and hit != candidate:
+                return None
+            # A previous input could disambiguate a shared key using a second, stronger one.
+            if any(c.kind == r.kind and c.id != candidate.id for c in batch.db_hits.get((p, v), ())):
+                return None
+            hit = candidate
+        return hit
+
+    def _remember(
+        self, batch: _Batch, r: _Ref, context_ids: tuple[str, ...], record: str, resolved: Resolved
+    ) -> None:
+        for p, v in r.pairs:
+            holders = batch.by_pair.setdefault((r.kind, p, v), set())
+            if len(holders) <= MAX_HOLDERS:
+                holders.add(resolved)
             if p in STRONG_FACTS:
                 batch.strong.setdefault((resolved.id, p), set()).add(v)
-        if not r.pairs and r.name_key:
-            batch.by_name.setdefault((r.kind, r.name_key, context_ids), resolved)
+        if not r.pairs and (key := self._name_key(r, context_ids, record)):
+            batch.by_name.setdefault(key, resolved)
 
     # ── identity values ──
 
@@ -845,10 +895,13 @@ class Resolver:
             key = (row["predicate"], row["value"], cand.id)
             batch.seen[key] = max(row["seen"], batch.seen.get(key, row["seen"]))
         if rows:
-            ids = sorted({c.id for c in canon.values()})
-            facts = batch.conn.execute(STRONG_FACTS_SQL, {"ids": ids, "preds": list(STRONG_FACTS)}).fetchall()
-            for f in facts:
-                batch.strong.setdefault((f["root"], f["predicate"]), set()).add(f["value"])
+            self._load_strong(batch, sorted({c.id for c in canon.values()}))
+
+    @staticmethod
+    def _load_strong(batch: _Batch, ids: list[str]) -> None:
+        facts = batch.conn.execute(STRONG_FACTS_SQL, {"ids": ids, "preds": list(STRONG_FACTS)}).fetchall()
+        for f in facts:
+            batch.strong.setdefault((f["root"], f["predicate"]), set()).add(f["value"])
 
     def _prefetch_names(self, batch: _Batch, folded: set[str]) -> None:
         """Pass 3 lookup for the whole batch: folded company name -> ``NameCandidate``s.

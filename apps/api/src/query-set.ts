@@ -54,7 +54,7 @@ function claimsOver(tx: Tx, set: string, p: Predicate, dir: Dir, targets?: reado
  */
 export function foldedOver(tx: Tx, set: string, p: Predicate, dir: Dir, opts: { targets?: readonly string[]; single?: boolean } = {}): Frag {
   const other = tx`coalesce(oc.root, c.other)`;
-  const key = opts.single ? tx`''::text` : isEdge(p) ? other : p.cardinality === 'many' ? tx`c.value::text` : tx`''::text`;
+  const key = opts.single ? tx`''::text` : isEdge(p) ? tx`${other} || '|' || rebox_episode(c.other, c.value)` : p.cardinality === 'many' ? tx`c.value::text` : tx`''::text`;
   return tx`(
     select w.root as id, w.value, w.value_text, w.other, w.valid_from, w.valid_to
     from (
@@ -74,7 +74,7 @@ export function foldedOver(tx: Tx, set: string, p: Predicate, dir: Dir, opts: { 
 /** How many edges of `p` each entity in `set` has, as a subquery with `id` and `v`. */
 export function edgeCountsOver(tx: Tx, set: string, p: Predicate, dir: Dir): Frag {
   return tx`(
-    select m.root as id, count(distinct coalesce(oc.root, c.other))::numeric as v
+    select m.root as id, count(distinct (coalesce(oc.root, c.other), rebox_episode(c.other, c.value)))::numeric as v
     from ${claimsOver(tx, set, p, dir)}
     left join entity_merge oc on oc.member = c.other
     where not c.retract and exists (select 1 from entity oe where oe.id = coalesce(oc.root, c.other) offset 0)

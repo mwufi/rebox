@@ -116,7 +116,9 @@ async function readAccount(client: Client, { me }: Spaces, server: string, signa
 
 const newId = () => Math.random().toString(36).slice(2, 10);
 
-export const viewHref = (v: Pick<View, 'id' | 'kind' | 'params'>) => `/t/${v.kind}?${v.params}${v.params ? '&' : ''}view=${v.id}`;
+export const GRAPH_VIEW = '@graph';
+export const viewHref = (v: Pick<View, 'id' | 'kind' | 'params'>) =>
+  `${v.kind === GRAPH_VIEW ? '/explore' : `/t/${v.kind}`}?${v.params}${v.params ? '&' : ''}view=${v.id}`;
 
 /** A view by the id in an address, which may date from before the view moved into the account. */
 export const findView = (views: readonly View[], id: string | null) => (id ? views.find((v) => v.id === id || v.id.endsWith(`-${id}`)) : undefined);

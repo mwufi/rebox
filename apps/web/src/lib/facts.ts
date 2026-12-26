@@ -68,8 +68,9 @@ export function incomingLabel(predicate: string, preds?: PredicateIndex): string
 
 /** Edge facts sort current first (no end date), then by most recent start, then by name. */
 export function compareEdges(a: Fact, b: Fact, side: 'object' | 'subject'): number {
-  const openA = a.valid_to === null ? 0 : 1;
-  const openB = b.valid_to === null ? 0 : 1;
+  const open = (f: Fact) => !f.valid_to && (f.value as { status?: string } | null)?.status !== 'past' ? 0 : 1;
+  const openA = open(a);
+  const openB = open(b);
   if (openA !== openB) return openA - openB;
   const fa = a.valid_from ?? '';
   const fb = b.valid_from ?? '';
@@ -186,6 +187,8 @@ export function roleOf(predicate: string, preds?: PredicateIndex): string {
   return ROLES[predicate] ?? (sameKind ? incomingLabel(predicate, preds) : labelOf(predicate, preds));
 }
 
+export const periodOf = (f:Fact) => (f.value as { episode?: string } | null)?.episode ?? '';
+
 export interface Tie {
   entity: EntityRef;
   facts: { label: string; fact: Fact }[];
@@ -227,9 +230,11 @@ export function linkSections(g: Pick<GroupedFacts, 'incoming' | 'outgoing'>, pre
       for (const fact of group.facts) {
         const entity = fact[side]!;
         const label = side === 'object' ? group.label : roleOf(group.predicate, preds);
-        const tie = ties.get(entity.id);
+        // Independent periods keep separate dates and source controls.
+        const key = `${entity.id}|${periodOf(fact)}`;
+        const tie = ties.get(key);
         if (tie) tie.facts.push({ label, fact });
-        else ties.set(entity.id, { entity, facts: [{ label, fact }] });
+        else ties.set(key, { entity, facts: [{ label, fact }] });
       }
     }
     const label = kindLabel(kind);
@@ -245,6 +250,6 @@ export function linkSections(g: Pick<GroupedFacts, 'incoming' | 'outgoing'>, pre
 export function tieText(tie: Pick<Tie, 'facts'>): string {
   const titles = [...new Set(tie.facts.map((f) => edgeProps(f.fact.value)).filter(Boolean))];
   const said = titles.join(' ').toLowerCase();
-  const roles = [...new Set(tie.facts.filter((f) => !edgeProps(f.fact.value)).map((f) => f.label))].filter((r) => !said.includes(r.toLowerCase()));
+  const roles = [...new Set(tie.facts.filter((f) => !edgeProps(f.fact.value)).map((f) => f.label))].filter((r) => !said.includes(r.toLowerCase().replace(/ of$/, '')));
   return [...titles, ...roles].join(' · ');
 }

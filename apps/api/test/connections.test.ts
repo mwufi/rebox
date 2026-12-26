@@ -10,7 +10,8 @@ import { ADMIN, setupApp } from './helpers.js';
 
 const DAY = 86_400_000;
 const stamp = (d: Date) => d.toISOString().replace(/[-:]|\.\d+/g, '');
-const at = (days: number) => new Date(Math.floor(Date.now() / 1000) * 1000 + days * DAY);
+const referenceTime = Math.floor(Date.now() / 1000) * 1000;
+const at = (days: number) => new Date(referenceTime + days * DAY);
 
 interface Ev {
   uid: string;
@@ -206,6 +207,22 @@ describe('a connected calendar', () => {
     expect(activity).toContain('Pat P');
     expect(activity).not.toContain('Cal Own');
     expect(activity).not.toContain(cal);
+  });
+
+  it('withholds an ambiguous personal meeting and keeps a unique company match', async () => {
+    const other = (await ok(t.post('/v0/crm/team/entries', { kind: 'person', name: 'Another Bob' }, ann.auth), 201)).id;
+    await t.owner`insert into claim(layer_id,subject,predicate,value,source_ref)
+      select layer_id, ${other}, predicate, value, 'calendar-duplicate' from claim where subject=${bob} and predicate='email'`;
+    try {
+      await ok(t.post(`/v0/connections/${id}/sync`, {}, zen.auth));
+      expect((await panel(bob)).meetings).toEqual([]);
+      expect((await panel(other)).meetings).toEqual([]);
+      expect((await panel(acme)).meetings).toHaveLength(3);
+      const { people } = await ok(t.get(`/v0/connections/${id}/people`, zen.auth));
+      expect(people.some((p: { email: string }) => p.email === bobMail)).toBe(false);
+    } finally {
+      await t.owner`delete from claim where subject=${other} and source_ref='calendar-duplicate'`;
+    }
   });
 
   it('is read again when it is due: what left the calendar goes', async () => {
