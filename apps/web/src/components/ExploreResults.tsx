@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import type { EntityRef, Fact, GraphAnswer, GraphMatch, Predicate } from '../api';
 import { AddToWorkspace } from '../crm';
 import { graphLink } from '../lib/explore';
-import { dateRange, dayText, displayName, edgeProps, factWhen, kindLabel, plural, titled, valueText } from '../lib/format';
+import { dateRange, dayText, displayName, edgeProps, factWhen, kindLabel, plural, shortDate, titled, valueText } from '../lib/format';
 import { useSession } from '../lib/session';
 import { useMedia } from '../lib/useMedia';
 import { Avatar, Button, Checkbox, PrivateMark } from '../ui';
@@ -26,9 +26,11 @@ const others = (m: GraphMatch) => [
 ];
 const related = (m: GraphMatch) => [...new Set((m.context ?? []).map((f) => (f.object ? name(f.subject.id === m.entity.id ? f.object : f.subject) : valueText(f.value))))];
 const percent = (s: number) => `${Math.round(s * 100)}%`;
-const left = (m: GraphMatch) => {
+/** When both were there. `now` is when the question was answered, which ends an overlap that goes on. */
+export const overlapDates = (m: GraphMatch, now: string) => {
   if (!m.overlap) return '';
   const { from, to } = m.overlap;
+  if (to === now && m.facts.every((f) => !f.valid_to)) return `Since ${shortDate(from)}`;
   if (from.slice(0, 4) === to.slice(0, 4) && from.slice(5, 10) === '01-01' && to.slice(5, 10) === '12-31') return from.slice(0, 4);
   return dateRange(from, to);
 };
@@ -52,7 +54,7 @@ const title = (m: GraphMatch) => (m.related ? `${name(m.related)} & ${name(m.ent
 function columns(a: GraphAnswer, preset: string, names: Labels): [string, string, (m: GraphMatch) => [string, string]] {
   switch (a.op) {
     case 'overlap':
-      return ['Shared entry', 'Overlap', (m) => [name(m.facts[0]?.object), left(m)]];
+      return ['Shared entry', 'Overlap', (m) => [name(m.facts[0]?.object), overlapDates(m, a.as_of)]];
     case 'similar':
       return ['Shared connections', 'Similarity', (m) => [sharedNames(m), percent(m.score!)]];
     case 'shared':
@@ -144,7 +146,7 @@ function Trail({ match }: { match: GraphMatch }) {
   );
 }
 
-function Detail({ match: m, op, names }: { match: GraphMatch; op: GraphAnswer['op']; names: Labels }) {
+function Detail({ match: m, answer: { op, as_of }, names }: { match: GraphMatch; answer: GraphAnswer; names: Labels }) {
   const { lens } = useSession();
   const { entity } = m;
   return (
@@ -155,7 +157,7 @@ function Detail({ match: m, op, names }: { match: GraphMatch; op: GraphAnswer['o
       </h2>
       {m.overlap && (
         <p>
-          Overlapped with <Entry entity={m.related!} /> at <Entry entity={m.facts[0]!.object!} /> · {left(m)}
+          Overlapped with <Entry entity={m.related!} /> at <Entry entity={m.facts[0]!.object!} /> · {overlapDates(m, as_of)}
         </p>
       )}
       {m.score !== undefined && (
@@ -231,7 +233,7 @@ export function ExploreResults({
   const collapsible = narrow && results.length > 1;
   const active = index !== null && results[index] ? index : collapsible ? -1 : 0;
   const item = results[active] ?? results[0];
-  const detail = item && <Detail match={item} op={op} names={names} />;
+  const detail = item && <Detail match={item} answer={a} names={names} />;
   const count = a.next || a.truncated ? `${results.length}+ results` : plural(results.length, op === 'path' ? 'path' : 'result');
   return (
     <>
