@@ -13,6 +13,18 @@ Every connector sends `USER_AGENT` (default `rebox-bot/0.1`; set it to `rebox-bo
 | X following-graph spider | `public/x_spider` | on demand only (`scheduled = False`, paid API) | `X_BEARER_TOKEN`, `config/seeds.yaml` |
 | Exa discovery | `public/exa` | daily (86400) | `EXA_API_KEY` (disabled without it), `config/seeds.yaml` |
 
+## What each source can say about age
+
+| Source | Last check | Failed attempt | Due | Reads an old record again |
+| --- | --- | --- | --- | --- |
+| GitHub | yes | yes: missing, rate limit, no answer | yes | after `REBOX_REFRESH_DAYS`, and weekly while the search finds the profile |
+| Wikidata, X profiles | yes | for the run, not the record | unknown | weekly while the item is still in the set |
+| Hacker News launches | yes | for the run, not the record | unknown | only stories of the last 7 days before the cursor |
+| Exa, X spider and the parsers | when they read it | for the run, not the record | unknown | no promise; the X spider runs on demand only, so its checks are off |
+| A citation written by hand, a person's statement | never | never | no | no |
+
+`rebox-worker freshness [<source>] [--json]` prints this for the records of your graph: how many are due, how many have failed since their last check, the oldest and latest check, and what the last run attempted, checked and deferred. What it cannot know it calls unknown.
+
 ---
 
 ## Wikidata — `wikidata`
@@ -68,7 +80,7 @@ One raw record per organization (`external_id = <QID>`), holding all of its bind
 
 **Fetched.** `GET /search/users?q=location:"San Francisco" followers:<range> type:user` over follower ranges 100–149, 150–199, 200–299, 300–499, 500–999, 1000–2999 and ≥3000. Search returns at most 1,000 results per query, and a range above that is logged as truncated. Then `GET /users/<login>` for each, and `GET /orgs/<org>` for a `company` of the form `@org` (once per run; a 404 means no edge). One raw record per user (`external_id = user:<login>`) with its org.
 
-**Rechecks.** Full syncs reserve up to 25 profiles older than `REBOX_REFRESH_DAYS` (default 30, zero disables the extra pass). Profiles outside the current search get another lookup. The oldest checks run first. A reservation prevents duplicate attempts for a day. A missing profile leaves its history intact. An unchanged response updates only the check time. Limited runs skip the extra pass.
+**Rechecks.** Full syncs reserve up to 25 profiles outside the current search whose last check is older than `REBOX_REFRESH_DAYS` (default 30, zero disables the extra pass). Those not tried for longest go first, so profiles that are gone do not hold up the rest. A tried profile waits a day, and no two workers take the same one. An unchanged response updates only the check time. A missing profile leaves its history intact and is recorded as a failed attempt, not as a check. A rate limit or an outage ends the run: the profile it hit is recorded as failed, and those not reached are given back for the next run. Limited runs skip the extra pass.
 
 **Cursor.** `{"last_login"}`, the last login written, so an interrupted or `--limit` run resumes. It resets after a complete pass.
 

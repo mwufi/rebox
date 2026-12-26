@@ -105,6 +105,31 @@ describe('following', () => {
     expect(said(await page(c('acme'), at.editor), 'description')).toEqual(['Raising soon']);
   });
 
+  it('lets a bot here take back only its own word, and a person hide what the copy says', async () => {
+    const size = (value: number, more = {}) => fact(c('beta'), 'headcount', value, more);
+    const here = await firm.worker('public/yc', { name: 'yc' });
+    const second = await pub.worker('public/other', { name: 'other' });
+    const seen = async (who?: Head) => said(await page(c('beta'), who), 'headcount');
+    await pub.write('public/test', [size(10)]);
+    await pub.write('public/other', [size(12)], { worker: second });
+    await until(() => seen(), (v) => v[0] === 12);
+    // A bot of the firm, trusted more than the copy, says otherwise and takes it back.
+    await firm.owner`update worker set trust = 0.99 where id = ${here}`;
+    await firm.write('public/yc', [size(99)], { worker: here });
+    expect(await seen()).toEqual([99]);
+    await firm.write('public/yc', [size(99, { retract: true })], { worker: here });
+    expect(await seen()).toEqual([12]);
+    // One of the two sources there takes its word back, and the copy says what the other says.
+    await pub.write('public/other', [size(12, { retract: true })], { worker: second });
+    expect(await until(() => seen(), (v) => v[0] === 10)).toEqual([10]);
+    // Somebody at the firm says that it is wrong: hidden for those who can see that, and only for them.
+    await firm.post('/v0/me/claims', { layer: 'firm/crm', claims: [size(10, { retract: true })] }, at.editor);
+    expect([await seen(at.editor), await seen(at.member)]).toEqual([[], [10]]);
+    // A person there removes it: gone from the copy too.
+    expect((await pub.post('/v0/edits', { changes: [{ op: 'remove', subject: { id: c('beta') }, predicate: 'headcount' }] }, there.owner)).body).toMatchObject({ published: true });
+    expect(await until(() => seen(at.member), (v) => !v.length)).toEqual([]);
+  });
+
   it('follows a merge and a split, and leaves the ones made here alone', async () => {
     await pub.post('/v0/admin/merge', { from: c('beta-labs'), into: c('beta') }, admin);
     await until(() => page(c('beta')), (v) => v.merged_from?.length);

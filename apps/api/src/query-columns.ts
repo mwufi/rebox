@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import type { Frag, Tx } from './db.js';
 import { entityRefs, type EntityRef } from './entities.js';
-import { foldEdgeGroups, foldFacts, UNATTRIBUTED_TRUST, type Dir, type FoldedRow } from './fold.js';
+import { foldEdgeGroups, foldFacts, standing, UNATTRIBUTED_TRUST, type Dir, type FoldedRow } from './fold.js';
 import { edgeCountsOver, foldedOver, isNumeric, sortValue } from './query-set.js';
 import { isEdge, type Predicate, type Vocab } from './vocab.js';
 
@@ -92,7 +92,7 @@ export function sortCte(tx: Tx, s: Sort): Frag {
         from claim c join layer l on l.id = c.layer_id
         left join worker wk on wk.id = c.worker_id
         left join entity_merge a on a.member = c.subject
-        where c.predicate = ${s.p.id} and c.object_id is null
+        where c.predicate = ${s.p.id} and c.object_id is null and ${standing(tx)}
       ) x
       order by id, scope desc, trust desc, updated_at desc, direct desc, claim_id desc
     ) w where not retract)`;

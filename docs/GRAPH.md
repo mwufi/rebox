@@ -22,6 +22,7 @@ A question can be written once with places left open, such as "Which backers do 
 
 - **Add them.** A steward opens **Settings → Questions → Add questions** and chooses or pastes a file. The next screen lists what it would add or change, or what is wrong with it. Nothing changes until **Add to this graph**.
 - **Ask them.** **Explore → Questions** lists what is installed. Fill in a question and the answer follows, with **Query**, the facts behind each row and **Save view**, as for any other search.
+- **Ask in your own words.** Type a sentence above the list, such as "Founders who used to work at Halyard Data", and choose **Draft question**. Rebox shows the question it understood, how it read each name, and the query. Correct it, then choose **Ask this** or **Cancel**. Nothing is asked before that. It knows a few kinds of question so far, and says so when it does not understand one ([TEMPLATES.md](TEMPLATES.md), "In ordinary words").
 - **On a page.** A question with a `profile` is also asked on the page of each entry it is about. It replaces the built-in section that asks the same. The section names each default it uses, such as "From: 2015"; **See all** opens the question to change them. When the file itself sets conditions or dates, the section also shows the question's full `title`, so say them there.
 
 A saved view holds the whole question, so later changes to the file never alter it. It opens under Custom query, without the inputs. A copied address names the question and its revision instead: when the question has changed since, Explore says so before asking it.
@@ -126,12 +127,24 @@ Use **View sources** on an entry, or open the source beside a result. `POST /v0/
 | --- | --- |
 | `selected` | The account shown for this viewer, by visibility, worker trust and recency |
 | `supports` | Same value and validity dates |
-| `differs` | Different details or dates for this fact |
-| `withdrawn` | A visible source withdrew this account |
+| `differs` | Different details or dates for this fact; `difference` says which |
+| `withdrawn` | A visible source took its account back, or a person removed the fact |
 
-A difference can be incomplete information. Check the quote and dates before treating it as a contradiction. The profile shows the winning fact. If a withdrawal wins, the fact disappears. Use History for changes to a source over time.
+`difference` tells two cases apart, compared with the account shown. `conflicts` names the parts where both say something else, and the page says **Disagrees**. `gaps` names the parts only one of them states, such as an end date, and with gaps alone the page says **Missing detail**. A missing end date can mean that the period goes on or that nobody noted its end, so it is never called a disagreement. Neither says who is right. The profile shows the winning fact. When a bot withdraws, it takes back only its own statement: the fact stays as long as another source states it. When a person removes a fact, it is hidden for everyone who can see that removal, whatever the bots say, until a person sets it again. Use History for changes to a source over time.
 
-`valid_from` and `valid_to` describe the world. `observed_at` describes the source observation when known. `recorded_at` is the first write of the claim, and `updated_at` is its latest change. An unchanged sync can advance `checked_at` without changing any fact. A changed input that no longer confirms the claim is marked `superseded`. Unavailable timestamps stay empty.
+`valid_from` and `valid_to` describe the world. `observed_at` describes the source observation when known. `recorded_at` is the first write of the claim, and `updated_at` is its latest change. An unchanged sync can advance `checked_at` without changing any fact. A changed input that no longer confirms the claim is marked `superseded`. Unavailable timestamps stay empty, and the page says **Not known**.
+
+`refresh` says whether a later check can settle anything. It is null for an account that was withdrawn or replaced by a newer version of its source.
+
+| `refresh.state` | Meaning |
+| --- | --- |
+| `scheduled` | The source reads this record again once its check is `REBOX_REFRESH_DAYS` old, on `due_at` |
+| `due` | That day has passed. `next_run_at` is the source's next run, when it is still to come. A run takes a few old records at a time |
+| `off` | The source can do it, and it is turned off, or the source no longer runs here |
+| `none` | Nothing reads it again: a citation written by hand, or a person's statement |
+| `unknown` | The source runs on its own schedule and promises nothing for each record |
+
+`failed_at` and `failure` are there when the latest attempt failed and nothing has been checked since: `missing` (the page was not there), `limited` (the source refused more requests) or `unavailable` (no usable answer). A failed attempt never moves `checked_at`, and a missing page never ends a fact.
 
 ## Writing and resolving
 

@@ -18,10 +18,13 @@ interface Props {
   update: () => void;
   /** Above the questions, for another way to arrive at one. */
   children?: ReactNode;
+  /** Only shows `children`, while something else is being put together there. */
+  aside?: boolean;
 }
 
-export function ExploreQuestion({ questions, question: q, given, filled, pick, change, update, children }: Props) {
+export function ExploreQuestion({ questions, question: q, given, filled, pick, change, update, children, aside }: Props) {
   const several = new Set(questions.map((x) => x.template)).size > 1;
+  if (aside) return <div className="explore-ask">{children}</div>;
   return (
     <div className="explore-ask">
       {children}

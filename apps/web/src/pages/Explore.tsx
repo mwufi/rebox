@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { GraphAnswer, GraphQuestion } from '../api';
 import { SkelRows } from '../components/bits';
+import { DraftQuestion } from '../components/DraftQuestion';
 import { KeepQuestion, QueryEditor } from '../components/ExploreActions';
 import { FollowMonitor } from '../components/FollowMonitor';
 import { ExploreFilters } from '../components/ExploreFilters';
@@ -196,9 +197,11 @@ export default function ExplorePage() {
   const { turn, refresh } = useRefresh(monitor);
   const ready = !loading && !!card && !(asking && !installed.questions && !installed.error);
   const raw = question && JSON.stringify(question);
+  // While a draft is open, the question under it is neither shown nor asked.
+  const [drafting, setDrafting] = useState(false);
   const input = useDebounced(raw, 180);
   const waiting = input !== raw;
-  const asked = useAsync(ready && input && !waiting ? `graph:${turn}:${input}` : null, (signal) => client.graph(question!, { signal }), {
+  const asked = useAsync(ready && input && !waiting && !drafting ? `graph:${turn}:${input}` : null, (signal) => client.graph(question!, { signal }), {
     cache: false,
   });
   const request = { ...asked, data: useSteady((!waiting && input) || null, asked.data, monitor) };
@@ -265,12 +268,22 @@ export default function ExplorePage() {
               change({ q: nameOf(chosen!), v: chosen!.revision, ...Object.fromEntries(Object.entries(values).map(([id, value]) => [inputKey(id), value])) })
             }
             update={() => change({ v: chosen!.revision })}
-          />
+            aside={drafting}
+          >
+            {!!installed.questions?.length && (
+              <DraftQuestion
+                key={JSON.stringify([server.key, lens, card?.you.id])}
+                questions={installed.questions}
+                opened={setDrafting}
+                ask={(q, values) => change({ op: ASK, q: nameOf(q), v: q.revision, ...Object.fromEntries(Object.entries(values).map(([id, value]) => [inputKey(id), value])) }, true)}
+              />
+            )}
+          </ExploreQuestion>
         )
       ) : (
         <ExploreFilters p={p} v={v} change={change} />
       )}
-      {monitor && since && (
+      {!drafting && monitor && since && (
         <div className="explore-custom">
           <span>Changes first reported after {dayText(since)}</span>
           <Button
@@ -282,8 +295,8 @@ export default function ExplorePage() {
           </Button>
         </div>
       )}
-      {monitor && question && <FollowMonitor key={JSON.stringify([server.key, question])} question={question} />}
-      {failed ? (
+      {!drafting && monitor && question && <FollowMonitor key={JSON.stringify([server.key, question])} question={question} />}
+      {drafting ? null : failed ? (
         <p className="explore-warning" role="alert">
           {failed}
         </p>
@@ -308,23 +321,25 @@ export default function ExplorePage() {
       <PageHeader
         title={saved?.name ?? 'Explore'}
         actions={
-          <>
-            <QueryEditor question={question} raw={p.code} apply={(code, op) => change({ code, op }, true)} />
-            {lens === 'me' && (
-              <KeepQuestion
-                saved={saved}
-                store={store}
-                params={next.toString()}
-                monitor={monitor}
-                initial={name}
-                disabled={!request.data || waiting}
-                show={(view) => {
-                  if (view) navigate(viewHref(view), { replace: true });
-                  else setParams(next, { replace: true });
-                }}
-              />
-            )}
-          </>
+          !drafting && (
+            <>
+              <QueryEditor question={question} raw={p.code} apply={(code, op) => change({ code, op }, true)} />
+              {lens === 'me' && (
+                <KeepQuestion
+                  saved={saved}
+                  store={store}
+                  params={next.toString()}
+                  monitor={monitor}
+                  initial={name}
+                  disabled={!request.data || waiting}
+                  show={(view) => {
+                    if (view) navigate(viewHref(view), { replace: true });
+                    else setParams(next, { replace: true });
+                  }}
+                />
+              )}
+            </>
+          )
         }
       />
       <div className="explore-body">

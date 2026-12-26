@@ -440,6 +440,12 @@ export interface QuestionTemplate {
     issues?: Issue[];
   }[];
 }
+/** What a sentence was read as (docs/TEMPLATES.md, "In ordinary words"). Nothing has been asked of the graph yet. */
+export type QuestionDraft = { template?: string; question?: string; revision?: string; values?: Record<string, string | number>; assumptions?: string[] } & (
+  | { state: 'proposed'; request: GraphQuestion }
+  | { state: 'clarify'; message: string; needs: { input: string; message: string; options?: { id: string; kind: string; name: string | null }[] }[]; try: string[] }
+  | { state: 'unsupported'; reason: string; message: string; try: string[] }
+);
 /** What adding a template file would do. */
 export interface TemplatePreview {
   id: string;
@@ -460,8 +466,19 @@ export interface SourceRecord {
   fact: Fact;
   verdict: 'selected' | 'supports' | 'differs' | 'withdrawn';
   trust: number;
+  /** For `differs`: parts where both accounts say something else, and parts only one of them states. */
+  difference?: { conflicts: string[]; gaps: string[] } | null;
   checked_at?: string | null;
   superseded?: boolean;
+  refresh?: SourceRefresh | null;
+}
+/** Whether a source is read again, and how the last attempt went. */
+export interface SourceRefresh {
+  state: 'scheduled' | 'due' | 'off' | 'none' | 'unknown';
+  due_at: string | null;
+  next_run_at: string | null;
+  failed_at: string | null;
+  failure: 'missing' | 'limited' | 'unavailable' | null;
 }
 export interface SharedList {
   title: string;
@@ -1044,6 +1061,7 @@ export function createClient(opts: ClientOptions = {}) {
     questions: (o: Sig = {}) => call<{ templates: QuestionTemplate[] }>('GET', '/v0/questions', o),
     fillQuestion: (body: { template: string; question: string; revision: string; values: Record<string, string | number> }, o: Sig = {}) =>
       call<{ request: GraphQuestion; block: PageBlock }>('POST', '/v0/questions/fill', { body, ...o }),
+    draftQuestion: (text: string, o: Sig = {}) => call<QuestionDraft>('POST', '/v0/questions/draft', { body: { text }, ...o }),
     questionTemplate: (id: string) => call<Record<string, unknown>>('GET', `/v0/question-templates/${enc(id)}`),
     previewQuestions: (template: unknown) => call<TemplatePreview>('POST', '/v0/admin/question-templates/preview', { body: { template } }),
     installQuestions: (template: unknown, basis: string) => call<{ state: TemplatePreview['state'] }>('POST', '/v0/admin/question-templates', { body: { template, basis } }),
