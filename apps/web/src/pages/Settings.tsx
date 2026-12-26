@@ -5,6 +5,7 @@ import { useTitle } from '../lib/hooks';
 import { useSession } from '../lib/session';
 import { EmptyState, PageHeader, Tabs, type Tab } from '../ui';
 import { AccountSettings } from './settings/Account';
+import { AssistantSettings } from './settings/Assistants';
 import { FieldSettings } from './settings/Fields';
 import { GraphSettingsForm } from './settings/Graph';
 import { PeopleSettings } from './settings/People';
@@ -19,7 +20,12 @@ export function SettingsPage() {
   if (loading) return <PageHeader title="Settings" />;
   const you = card?.you;
   const tabs: Tab[] = [
-    ...(you?.role === 'user' ? [{ id: 'you', label: 'You', content: <AccountSettings /> }] : []),
+    ...(you?.role === 'user'
+      ? [
+          { id: 'you', label: 'You', content: <AccountSettings /> },
+          { id: 'assistants', label: 'Assistants', content: <AssistantSettings /> },
+        ]
+      : []),
     ...(you?.can?.manage
       ? [
           { id: 'graph', label: 'Graph', content: <><GraphSettingsForm /><SampleEntries /></> },

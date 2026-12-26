@@ -25,6 +25,19 @@ export interface Principal {
   seenBy?: string;
   /** The account asked to be answered as the rest of its team is (X-Rebox-See: team): its own layers stay out of sight. */
   asTeam?: true;
+  /** An assistant asks for the account, over MCP only (CONTRACTS §23). */
+  assistant?: Assistant;
+}
+
+/** How much an assistant sees: what everyone sees, the Team space as well, or the account's own space too. */
+export const REACHES = ['everyone', 'team', 'me'] as const;
+export type Reach = (typeof REACHES)[number];
+
+export interface Assistant {
+  id: string;
+  name: string;
+  sees: Reach;
+  writes: boolean;
 }
 
 /** Whether a caller gets past the door of a graph for members only (CONTRACTS §15). */
@@ -51,6 +64,15 @@ const USER_TOKEN_RE = /^rbxu_([a-z0-9][a-z0-9_.-]{0,63})_([0-9a-f]{32})$/;
 export function newUserToken(userId: string): { token: string; hash: string } {
   const token = `rbxu_${userId}_${randomBytes(16).toString('hex')}`;
   return { token, hash: sha256Hex(token) };
+}
+
+/** Assistant keys: `rbxa_<assistant id>_<32 hex>` (CONTRACTS §23). */
+const ASSISTANT_KEY_RE = /^rbxa_[0-9a-f]{12}_[0-9a-f]{32}$/;
+
+export function newAssistantKey(): { id: string; key: string; hash: string } {
+  const id = randomBytes(6).toString('hex');
+  const key = `rbxa_${id}_${randomBytes(16).toString('hex')}`;
+  return { id, key, hash: sha256Hex(key) };
 }
 
 /** The prefix every id an account mints must carry, so two accounts can never claim the same id. */
@@ -130,6 +152,24 @@ async function verifyUserToken(db: Db, token: string, { sessionDays, idleMinutes
   });
 }
 
+/** An assistant is answered as less than the account it works for, and as nobody once the account is closed. */
+async function verifyAssistantKey(db: Db, key: string): Promise<Principal | null> {
+  if (!ASSISTANT_KEY_RE.test(key)) return null;
+  const row = await db.withView(NO_VIEW, async (tx) => {
+    const [found] = await tx<(Assistant & { account: string; role: GraphRole; stale: boolean })[]>`
+      select s.id, s.name, s.sees, s.writes, a.id as account, a.role, coalesce(s.last_used_at, '-infinity') < now() - interval '1 minute' as stale
+      from assistant s join account a on a.id = s.account_id
+      where s.token_hash = ${sha256Hex(key)} and a.status = 'active'`;
+    if (found?.stale) await tx`update assistant set last_used_at = now() where id = ${found.id}`;
+    return found;
+  });
+  if (!row) return null;
+  const { id, name, sees, writes } = row;
+  const assistant = { id, name, sees, writes };
+  if (sees === 'everyone') return { role: 'anonymous', viewer: null, seenBy: row.account, assistant };
+  return { role: 'user', viewer: row.account, graphRole: row.role, assistant, ...(sees === 'team' ? { asTeam: true } : {}) };
+}
+
 /**
  * Resolves the caller from headers. A Bearer token that matches no configured token (nor a live
  * external worker token) is a 401, never a silent downgrade to anonymous.
@@ -161,6 +201,10 @@ export async function authenticate(
       role = 'user';
       viewer = account.id;
       graphRole = account.graphRole;
+    } else if (db && token.startsWith('rbxa_')) {
+      const assistant = await verifyAssistantKey(db, token);
+      if (!assistant) throw unauthorized();
+      return assistant;
     } else throw unauthorized();
   }
 

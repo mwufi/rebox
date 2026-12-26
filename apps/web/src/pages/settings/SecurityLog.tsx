@@ -12,7 +12,7 @@ const GROUPS = [
   { value: '', label: 'Everything' },
   { value: 'sign_in,sign_in.connected,sign_out', label: 'Sign-ins' },
   { value: 'sign_in.refused,token.refused,access.refused', label: 'Refused' },
-  { value: 'account.made,account.changed,account.token_made,account.token_ended,account.link_made,invite.made,invite.cancelled', label: 'People' },
+  { value: 'account.made,account.changed,account.token_made,account.token_ended,account.link_made,invite.made,invite.cancelled,assistant.connected,assistant.ended', label: 'People' },
   { value: 'settings.changed,template.added,sample.removed,vocabulary.changed,alert.tested,bot.made,bot.changed,bot.token_made', label: 'Settings and bots' },
   { value: 'team.exported,team.deleted,log.exported,people.exported,entry.removed,removal.dismissed,removal.lifted,removal.kept_out', label: 'Data taken out or deleted' },
 ];
@@ -36,6 +36,7 @@ const FIELDS: Record<string, string> = {
   contact: 'the contact',
   name: 'the name',
 };
+const REACH: Record<string, string> = { everyone: 'what everyone sees', team: 'the Team space', me: 'all that they see' };
 const role = (r: unknown) => ROLE_NAMES[r as GraphRole] ?? String(r);
 const list = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 
@@ -86,6 +87,10 @@ export function whatHappened({ action, actor, target, detail: d }: SecurityEvent
       return d.kind ? `changed the kind ${d.kind}` : `changed ${plural(Array.isArray(d.fields) ? d.fields.length : 1, 'field')}`;
     case 'alert.tested':
       return 'sent a test alert';
+    case 'assistant.connected':
+      return `connected the assistant ${d.name}, which sees ${REACH[String(d.sees)] ?? d.sees}${d.writes ? ' and can add notes' : ''}`;
+    case 'assistant.ended':
+      return `ended the assistant ${d.name}`;
     case 'bot.made':
       return `added the bot ${target?.id}`;
     case 'bot.changed':

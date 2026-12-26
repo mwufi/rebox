@@ -90,6 +90,13 @@ const ROUTES: Walk[] = [
   { route: 'GET /v0/me', allowed: signedIn },
   { route: 'PATCH /v0/me', allowed: signedIn },
   { route: 'POST /v0/me/sign-in-link', allowed: signedIn },
+  { route: 'GET /v0/me/assistants', allowed: signedIn },
+  { route: 'POST /v0/me/assistants', allowed: signedIn },
+  { route: 'DELETE /v0/me/assistants/:id', allowed: signedIn },
+  // An assistant has a key of its own; nobody else's token opens this.
+  { route: 'GET /mcp', allowed: everyone },
+  { route: 'DELETE /mcp', allowed: everyone },
+  { route: 'POST /mcp', allowed: ['visitor', 'seeing'] },
   { route: 'POST /v0/auth/start', allowed: everyone },
   { route: 'POST /v0/auth/token', allowed: everyone },
   { route: 'POST /v0/auth/invite', allowed: everyone },

@@ -426,6 +426,22 @@ export interface Account {
   /** Has an API token, which lasts until somebody ends it. */
   has_token?: boolean;
   token_used_at?: string | null;
+  /** The names of the assistants that see more than everyone does. */
+  assistants?: string[];
+}
+
+/** How much an assistant sees: what everyone sees, the Team space as well, or all that its account sees. */
+export type Reach = 'everyone' | 'team' | 'me';
+
+/** An assistant connected over MCP. */
+export interface Assistant {
+  id: string;
+  name: string;
+  sees: Reach;
+  /** May add notes to the private spaces it sees. */
+  writes: boolean;
+  created_at: string;
+  last_used_at: string | null;
 }
 
 export interface Me extends Account {
@@ -685,6 +701,9 @@ export function createClient(opts: ClientOptions = {}) {
     ownSignInLink: () => call<{ link: string; expires_at: string }>('POST', '/v0/me/sign-in-link', { body: {} }),
     me: (o: Sig = {}) => call<Me>('GET', '/v0/me', o),
     renameMe: (name: string) => call<Me>('PATCH', '/v0/me', { body: { name } }),
+    assistants: (o: Sig = {}) => call<Assistant[]>('GET', '/v0/me/assistants', o),
+    connectAssistant: (body: Pick<Assistant, 'name' | 'sees' | 'writes'>) => call<Assistant & { key: string }>('POST', '/v0/me/assistants', { body }),
+    endAssistant: (id: string) => call<{ id: string }>('DELETE', `/v0/me/assistants/${enc(id)}`),
     settings: (o: Sig = {}) => call<GraphSettings>('GET', '/v0/settings', o),
     saveSettings: (body: Partial<Omit<GraphSettings, 'access_locked'>>) => call<GraphSettings>('PATCH', '/v0/settings', { body }),
     savePredicates: (predicates: Predicate[]) => call<unknown>('POST', '/v0/admin/predicates', { body: { predicates } }),

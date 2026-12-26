@@ -21,6 +21,8 @@ export interface Note {
   body: string;
   happened_at: string;
   author: string;
+  /** The assistant that wrote it for them. */
+  via: string | null;
   entries: EntityRef[];
   created_at: string;
   updated_at: string;
@@ -32,6 +34,7 @@ interface NoteRow {
   body: string;
   happened_at: Date;
   author: string;
+  via: string | null;
   created_at: Date;
   updated_at: Date;
   entity_ids: string[];
@@ -39,7 +42,7 @@ interface NoteRow {
 
 export async function loadNotes(tx: Tx, s: Space, f: { entity?: string; id?: string; before?: { at: string; id: string } | null; limit: number }): Promise<Note[]> {
   const rows = await tx<NoteRow[]>`
-    select n.id, n.type, n.body, n.happened_at, n.author, n.created_at, n.updated_at,
+    select n.id, n.type, n.body, n.happened_at, n.author, n.via, n.created_at, n.updated_at,
            array(select x.entity_id from crm_note_entry x where x.note_id = n.id order by x.entity_id) as entity_ids
     from crm_note n
     where n.layer_id = ${s.layer}
@@ -80,8 +83,8 @@ export async function addNote(tx: Tx, s: Space, body: unknown): Promise<Note> {
   const about = await track(tx, s, input.entries);
   const id = newId();
   await tx`
-    insert into crm_note (id, layer_id, type, body, happened_at, author)
-    values (${id}, ${s.layer}, ${input.type}, ${input.body}, date_trunc('milliseconds', ${input.happened_at ?? tx`now()`}::timestamptz), ${s.account})`;
+    insert into crm_note (id, layer_id, type, body, happened_at, author, via)
+    values (${id}, ${s.layer}, ${input.type}, ${input.body}, date_trunc('milliseconds', ${input.happened_at ?? tx`now()`}::timestamptz), ${s.account}, ${s.via ?? null})`;
   await tx`insert into crm_note_entry (layer_id, note_id, entity_id) select ${s.layer}, ${id}, unnest(${about}::text[])`;
   await touch(tx, s, about);
   await logEvents(tx, s, about.map((entity) => ({ entity, verb: 'note', data: { note: id, type: input.type } })));

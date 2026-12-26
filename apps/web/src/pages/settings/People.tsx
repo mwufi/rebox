@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import type { Account, GraphRole, GraphSettings, Invite } from '../../api';
 import { ROLE_NAMES } from '../../components/AccountMenu';
 import { saveFile } from '../../lib/csv';
-import { hostOf, initials, relativeTime } from '../../lib/format';
+import { hostOf, initials, plural, relativeTime } from '../../lib/format';
 import { useApi } from '../../lib/hooks';
 import { useSession } from '../../lib/session';
 import { sentence } from '../../lib/signin';
@@ -168,6 +168,7 @@ function Person({ account, onChange, onLink }: { account: Account; onChange: (ne
         <span className="muted small">
           {email ?? account.id}
           {account.has_token && <span> · API token{account.token_used_at ? `, used ${relativeTime(account.token_used_at)}` : ', never used'}</span>}
+          {!!account.assistants?.length && <span> · {plural(account.assistants.length, 'assistant')}</span>}
           <span className="person-seen"> · {account.last_seen_at ? `seen ${relativeTime(account.last_seen_at)}` : 'not signed in yet'}</span>
         </span>
       </span>

@@ -12,6 +12,8 @@ export interface Space {
   layer: string;
   /** The signed-in account doing the work. */
   account: string;
+  /** The assistant doing it for them. */
+  via?: string;
   /** May change fields and pipelines, and other people's notes and imports. */
   canManage: boolean;
   view: View;
@@ -48,6 +50,7 @@ export async function openSpace(db: Db, identity: () => Promise<Identity>, p: Pr
     id,
     layer,
     account,
+    ...(p.assistant ? { via: p.assistant.name } : {}),
     canManage: !team || can(p, 'closed').review,
     view: { visible, writable: [layer] },
     idPrefix: team ? TEAM_ID_PREFIX : localIdPrefix(account),

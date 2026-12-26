@@ -98,8 +98,10 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
 export function accountRoutes(deps: RouteDeps) {
   const { audit, config, db, writer } = deps;
   const SESSIONS = (tx: Tx) => tx`(select count(*)::int from account_session s where s.account_id = account.id and ${liveSession(tx, config.idleMinutes)}) as sessions`;
-  const accounts = (tx: Tx) => tx<(AccountRow & { sign_ins: SignIn[]; sessions: number; has_token: boolean; token_used_at: Date | null })[]>`
-    select ${COLS(tx)}, ${SIGN_INS(tx)}, ${SESSIONS(tx)}, token_hash is not null as has_token, token_used_at from account order by id`;
+  const accounts = (tx: Tx) => tx<(AccountRow & { sign_ins: SignIn[]; sessions: number; assistants: string[]; has_token: boolean; token_used_at: Date | null })[]>`
+    select ${COLS(tx)}, ${SIGN_INS(tx)}, ${SESSIONS(tx)}, token_hash is not null as has_token, token_used_at,
+           array(select s.name from assistant s where s.account_id = account.id and s.sees <> 'everyone' order by s.created_at) as assistants
+    from account order by id`;
   const app = new Hono<AppEnv>();
   const json = (c: { req: { json(): Promise<unknown> } }) =>
     c.req.json().catch(() => {
@@ -128,19 +130,19 @@ export function accountRoutes(deps: RouteDeps) {
   app.get('/v0/admin/users', async (c) => {
     requireCan(c.get('principal'), 'manage');
     const rows = await db.withView(NO_VIEW, accounts);
-    return c.json(rows.map((r) => ({ ...present(r), sign_ins: r.sign_ins, sessions: r.sessions, has_token: r.has_token, token_used_at: r.token_used_at?.toISOString() ?? null })));
+    return c.json(rows.map((r) => ({ ...present(r), sign_ins: r.sign_ins, sessions: r.sessions, has_token: r.has_token, token_used_at: r.token_used_at?.toISOString() ?? null, assistants: r.assistants })));
   });
 
   app.get('/v0/admin/users.csv', async (c) => {
     requireCan(c.get('principal'), 'manage');
-    const lines: unknown[][] = [['Account', 'Name', 'Role', 'Access', 'Signs in with', 'Email', 'Browsers signed in', 'API token', 'Token last used', 'Last seen', 'Added']];
+    const lines: unknown[][] = [['Account', 'Name', 'Role', 'Access', 'Signs in with', 'Email', 'Browsers signed in', 'API token', 'Token last used', 'Assistants', 'Last seen', 'Added']];
     await db.withView(NO_VIEW, async (tx) => {
       await audit.record(tx, c, { action: 'people.exported' });
       for (const r of await accounts(tx)) {
         const each = (f: keyof SignIn) => r.sign_ins.map((s) => s[f]).filter(Boolean).join(', ');
         lines.push([
           r.id, r.name, r.role, r.status, each('provider') || 'link', each('email'), r.sessions, r.has_token ? 'yes' : 'no',
-          r.token_used_at?.toISOString(), r.last_seen_at?.toISOString(), r.created_at.toISOString(),
+          r.token_used_at?.toISOString(), r.assistants.join(', '), r.last_seen_at?.toISOString(), r.created_at.toISOString(),
         ]);
       }
     });
