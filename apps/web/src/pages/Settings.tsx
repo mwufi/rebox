@@ -13,6 +13,7 @@ import { FieldSettings } from './settings/Fields';
 import { GraphSettingsForm } from './settings/Graph';
 import { PeopleSettings } from './settings/People';
 import { PublicGraphSettings } from './settings/PublicGraphs';
+import { QuestionSettings } from './settings/Questions';
 import { SampleEntries } from './settings/Sample';
 import { SecurityLog } from './settings/SecurityLog';
 
@@ -42,7 +43,7 @@ export function SettingsPage() {
       ? [{ id: 'public', label: 'Public graphs', content: <PublicGraphSettings upstreams={followed.data.upstreams} reload={followed.reload} /> }]
       : []),
     ...(you?.can?.manage ? [{ id: 'security', label: 'Security log', content: <SecurityLog /> }] : []),
-    ...(you?.can?.vocabulary ? [{ id: 'fields', label: 'Kinds and fields', content: <FieldSettings /> }] : []),
+    ...(you?.can?.vocabulary ? [{ id: 'fields', label: 'Kinds and fields', content: <FieldSettings /> }, { id: 'questions', label: 'Questions', content: <QuestionSettings /> }] : []),
   ];
   if (!tabs.length)
     return (

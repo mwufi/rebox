@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AppRoutes } from '../src/App';
-import { createClient, type EntityView, type GraphQuestion, type QuestionTemplate } from '../src/api';
+import { createClient, type EntityView, type GraphQuestion, type QuestionTemplate, type TemplatePreview } from '../src/api';
 import { clearCache } from '../src/lib/hooks';
 import { HOME } from '../src/lib/servers';
 import { ServerProvider } from '../src/lib/session';
@@ -252,5 +252,71 @@ describe('on the page of an entry', () => {
     open('/e/rbx:poem:raven', [installed(file('works.json'))], { view: poem, empty: true });
     await screen.findByText('Find similar');
     await waitFor(() => expect(screen.queryByText('Works with the same themes')).toBeNull());
+  });
+});
+
+describe('adding a question file', () => {
+  const PREVIEW: TemplatePreview = {
+    id: 'ventures',
+    name: 'Startups and backers',
+    state: 'new',
+    kinds: { adds: [{ id: 'startup', one: 'Startup', many: 'Startups' }, { id: 'backer', one: 'Backer', many: 'Backers' }], has: [] },
+    fields: { adds: [{ id: 'backed_by', label: 'Backed by', subject_kinds: ['startup'], object_kind: 'backer' }], widens: [], has: [] },
+    questions: [{ id: 'shared_backers', title: 'Which backers do two startups share?', state: 'new', pages: ['startup'] }],
+    removes: [],
+    basis: 'b1',
+  };
+  const paste = async (text: string) => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Add questions' }));
+    fireEvent.change(await screen.findByLabelText('Or paste it here'), { target: { value: text } });
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+  };
+
+  it('shows what would be added, and adds only that', async () => {
+    let stale = true;
+    const { sent } = open('/settings/questions', [], {
+      owner: true,
+      routes: {
+        'POST /v0/admin/question-templates/preview': () => PREVIEW,
+        'POST /v0/admin/question-templates': () => {
+          if (!stale) return { state: 'new' };
+          stale = false;
+          return refuse(409, { error: 'stale_preview', message: 'x', preview: { ...PREVIEW, basis: 'b2' } });
+        },
+      },
+    });
+    await paste(read('ventures.json'));
+    expect(await screen.findByText('Links Startups to Backers')).toBeTruthy();
+    expect(screen.getByText('New · shown on the pages of Startups')).toBeTruthy();
+    expect(sent('/v0/admin/question-templates')).toEqual([]);
+    await userEvent.click(screen.getByRole('button', { name: 'Add to this graph' }));
+    expect(await screen.findByText(/graph changed after you looked/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Add to this graph' }));
+    expect(await screen.findByText('Startups and backers added')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('Links Startups to Backers')).toBeNull());
+    expect(sent('/v0/admin/question-templates')).toEqual(['b1', 'b2'].map((basis) => ({ template: file('ventures.json'), basis })));
+  });
+
+  it('lists conflicts by their place, and changes nothing', async () => {
+    const { sent } = open('/settings/questions', [], {
+      owner: true,
+      routes: {
+        'POST /v0/admin/question-templates/preview': () =>
+          refuse(400, { error: 'invalid_template', message: 'no', issues: [{ path: 'vocabulary.predicates.0', message: 'backed_by holds text here' }] }),
+      },
+    });
+    await paste('{');
+    expect(await screen.findByText('This is not a complete JSON file.')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Or paste it here'), { target: { value: read('ventures.json') } });
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(await screen.findByText('vocabulary.predicates.0')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add to this graph' })).toBeNull();
+    expect(sent('/v0/admin/question-templates')).toEqual([]);
+  });
+
+  it('is not offered to a reader', async () => {
+    open('/settings/questions', [installed(file('ventures.json'))]);
+    expect(await screen.findByText('Sign in to change your settings')).toBeTruthy();
+    expect(screen.queryByText('Add questions')).toBeNull();
   });
 });
