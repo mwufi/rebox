@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createClient, type GraphQuestion, type Predicate } from '../src/api';
+import { createClient, type GraphAnswer, type GraphQuestion, type Predicate } from '../src/api';
+import { ExploreResults } from '../src/components/ExploreResults';
 import { choices, makeQuestion, readQuestion } from '../src/lib/explore';
 import { clearCache } from '../src/lib/hooks';
 import { HOME } from '../src/lib/servers';
@@ -181,5 +182,33 @@ it('uses the vocabulary for filters and professional, literary and custom relati
   expect(makeQuestion({ kind: 'person', edge: 'visits', via: 'rbx:place:park' }, custom).question).toMatchObject({
     find: 'person',
     where: [{ edge: { predicate: 'visits', to: 'rbx:place:park' } }],
+  });
+});
+
+describe('a row', () => {
+  const row = async (op: GraphAnswer['op'], match: Partial<GraphAnswer['results'][number]>) => {
+    const m = mockFetch({ 'GET /v0/server': () => ({ rebox: 'v0', name: 'Web', kinds: ['person', 'company'], access: 'public', you: { role: 'anonymous', can_read: true, can: {} } }) });
+    const other = { entity: peer, facts: [work], context: [fact({ predicate: 'knows', subject: peer, object: person })] };
+    const answer: GraphAnswer = { op, as_of: clock, truncated: false, results: [{ entity: person, facts: [work], ...match }, ...(op === 'discover' ? [other] : [])] };
+    render(
+      <ServerProvider serverKey={HOME} client={createClient({ fetch: m.fetch })}>
+        <MemoryRouter>
+          <ExploreResults answer={answer} preset="custom" names={new Map()} />
+        </MemoryRouter>
+      </ServerProvider>,
+    );
+    return (await screen.findAllByRole('button', { name: /Joy/ }))[0]!;
+  };
+
+  it('says what matched when it has nothing related, though others do', async () => {
+    expect((await row('discover', {})).textContent).toContain('Bay');
+    expect(screen.getByRole('button', { name: /Finn/ }).textContent).toContain('Joy');
+  });
+
+  it('gives no end to an overlap that goes on', async () => {
+    const now = { ...work, valid_to: null };
+    const button = await row('overlap', { related: peer, overlap: { from: '2022-02-01T00:00:00.000Z', to: clock }, facts: [now, now] });
+    expect(button.textContent).toContain('Since Feb 2022');
+    expect(screen.queryByText(/Dec 2026/)).toBeNull();
   });
 });

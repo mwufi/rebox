@@ -171,8 +171,7 @@
         "kinds": ["person", "company"],
         "limit": 100
       },
-      "inputs": [{ "id": "company", "type": "entry", "label": "Company", "kinds": ["company"] }],
-      "profile": { "input": "company", "title": "Direct investors" }
+      "inputs": [{ "id": "company", "type": "entry", "label": "Company", "kinds": ["company"] }]
     }
   ]
 }
