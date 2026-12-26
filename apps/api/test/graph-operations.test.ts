@@ -126,6 +126,12 @@ describe('native graph operations', () => {
     expect(who(updated)).toEqual([kofi]);
     await t.write('public/ops', [{ ...late, value: { title: 'Changed title' } }]);
     expect((await graph({ ...q, since: updated.as_of }, alex)).results).toEqual([]);
+    // Another source that says the same is shown from now on, and is no new departure either.
+    await t.write('public/ops', [{ ...late, source_ref: 'confirmed' }]);
+    const confirmed = await graph(q, alex);
+    expect(confirmed.results[0].facts[0].source_ref).toBe('confirmed');
+    expect(confirmed.results[0].noticed_at).toBe(updated.results[0].noticed_at);
+    expect((await graph({ ...q, since: updated.as_of }, alex)).results).toEqual([]);
   });
 
   it('applies the same operations to literature, with no people edges required', async () => {
