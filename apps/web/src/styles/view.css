@@ -4,6 +4,11 @@
   padding-bottom: 96px;
 }
 
+.view-page h1 {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 .view-about {
   max-width: 72ch;
   margin-top: 4px;
@@ -101,6 +106,21 @@
   margin-bottom: 0;
 }
 
+/* The page says once who can see it; only what fewer can see than that is marked. */
+
+.view-page[data-for='me'] .block {
+  --me-line: transparent;
+}
+
+.view-page[data-for='me'] .block .private-mark[data-space='me'],
+.view-page[data-for='team'] .block .private-mark[data-space='team'] {
+  display: none;
+}
+
+.view-page[data-for='team'] .block {
+  --team-line: transparent;
+}
+
 /* Number */
 
 .block-number {
@@ -121,6 +141,7 @@
 
 .block-table {
   display: flex;
+  --gutter: 0px;
   height: calc(36px * (var(--rows) + 1) + 2px);
   margin-top: 4px;
 }
@@ -231,6 +252,13 @@
 
 .block .columns figcaption b {
   color: var(--ink);
+  font-family: inherit;
+  font-variant-numeric: proportional-nums;
+}
+
+.block .columns-ticks span {
+  margin-left: calc(50% / var(--n));
+  transform: translateX(-50%);
 }
 
 .block .columns-plot {

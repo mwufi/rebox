@@ -117,7 +117,7 @@ async function readAccount(client: Client, { me }: Spaces, server: string, signa
 const newId = () => Math.random().toString(36).slice(2, 10);
 
 export const GRAPH_VIEW = '@graph';
-/** A page of blocks (CONTRACTS §26), which has an address of its own. */
+/** A page of blocks (CONTRACTS §27), which has an address of its own. */
 export const PAGE_VIEW = '@page';
 export const viewHref = (v: Pick<View, 'id' | 'kind' | 'params'>) =>
   v.kind === PAGE_VIEW ? `/v/${v.id}` : `${v.kind === GRAPH_VIEW ? '/explore' : `/t/${v.kind}`}?${v.params}${v.params ? '&' : ''}view=${v.id}`;

@@ -10,6 +10,12 @@ Open **Explore**. Pick a search, select a result, and follow the facts behind it
 
 **Exploring literature.** In Discover → Works by theme, choose Isolation. Compare the authors, then open a work and choose **Find similar**. In the sample, *The Raven* and *Frankenstein* connect through Isolation. Use Works by author to start on the other side. The Authors and books template includes `composed`, `collected_in`, `explores` and `related_idea`. Themes are interpretive claims and can carry their own sources.
 
+## Views from questions
+
+Next to **Views** in the sidebar, choose **+** and write down what you want to know. Copy it to an assistant that is connected under **Settings → Assistants** and allowed to make views, or just ask it: "show me views for these questions". It makes one page with a block for each question: a number, table, board, timeline, chart or graph. The page stays up to date as the graph changes.
+
+Ask for changes the same way, or change a block by hand from its menu. The last change can be undone. A view is only yours until you share it with the team, and everyone who opens it is answered with what they may see. Programs use the same calls ([CONTRACTS.md §27](CONTRACTS.md)).
+
 ## Six questions
 
 The examples use sample IDs from the People and Authors and books templates. For another graph, get its vocabulary from `GET /v0/predicates` and look up IDs with `GET /v0/search?q=…`. Send any of these JSON blocks to `POST /v0/graph` with `Content-Type: application/json`. Use the same authorization and lens as for a profile. An MCP client can pass the same body to `explore_graph` in its `question` argument.

@@ -1,4 +1,4 @@
-/** The blocks of a view (CONTRACTS §26): each asks its question and draws the answer. */
+/** The blocks of a view (CONTRACTS §27): each asks its question and draws the answer. */
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { BlockAnswer, GraphAnswer, PageBlock, QueryRow } from '../api';
@@ -219,7 +219,7 @@ function GraphBlock({ block, answer }: { block: Of<'graph'>; answer: GraphAnswer
   if (drawn.graph.nodes.length === 0) return <Nothing />;
   return (
     <>
-      <GraphCanvas inPage graph={drawn.graph} label={block.title ?? 'Graph'} opened={drawn.found} selected={null} busy={NONE} covered={UNCOVERED} preds={byId} onPick={(n) => navigate(entityPath(n.id))} />
+      <GraphCanvas inPage graph={drawn.graph} label={block.title ?? 'Graph'} opened={drawn.hubs} selected={null} busy={NONE} covered={UNCOVERED} preds={byId} onPick={(n) => navigate(entityPath(n.id))} />
       {(drawn.left > 0 || answer.next) && <Rest>{drawn.left > 0 ? `${count(drawn.left)} more not drawn` : `The first ${plural(answer.results.length, 'match', 'matches')}`}</Rest>}
     </>
   );

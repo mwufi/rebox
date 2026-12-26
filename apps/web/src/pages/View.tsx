@@ -1,4 +1,4 @@
-/** /v/:id: a view made of blocks (CONTRACTS §26), which people read and assistants write. */
+/** /v/:id: a view made of blocks (CONTRACTS §27), which people read and assistants write. */
 import { ArrowDown, ArrowUp, Columns2, Ellipsis, LayoutDashboard, Pencil, RectangleHorizontal, Sparkles, Text, Trash2, User, Users } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -211,7 +211,7 @@ function Page({ page }: { page: PageView }) {
   const by = page.changed_by && (page.changed_by.id === card?.you.id ? 'you' : (page.changed_by.name ?? page.changed_by.id));
 
   return (
-    <div className="view-page">
+    <div className="view-page" data-for={page.space}>
       <PageHeader
         title={page.name}
         actions={

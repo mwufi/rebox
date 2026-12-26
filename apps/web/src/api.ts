@@ -352,7 +352,7 @@ export interface Group {
 export type Period = 'day' | 'week' | 'month' | 'year';
 type Rows = Pick<Query, 'find' | 'where'>;
 type AsRows = Rows & Pick<Query, 'columns' | 'sort' | 'limit'>;
-/** One question on a page, and how to show its answer (CONTRACTS §26). Dates in it may be words such as `today-7d`. */
+/** One question on a page, and how to show its answer (CONTRACTS §27). Dates in it may be words such as `today-7d`. */
 export type PageBlock = { title?: string; note?: string; width?: 'full' | 'half' } & (
   | { show: 'text'; text: string }
   | { show: 'number'; query: Rows }
@@ -840,7 +840,7 @@ export function createClient(opts: ClientOptions = {}) {
         p,
       ),
 
-    // ── Views made of blocks (§26) ──
+    // ── Views made of blocks (§27) ──
     page: (id: string, o: Sig = {}) => call<PageView>('GET', `/v0/views/${enc(id)}`, o),
     makePage: (space: PageView['space'], body: PageBody) => call<PageView>('POST', '/v0/views', { body: { space, ...body } }),
     savePage: (id: string, body: PageBody) => call<PageView>('PUT', `/v0/views/${enc(id)}`, { body }),

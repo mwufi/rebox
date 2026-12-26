@@ -1,5 +1,5 @@
 /**
- * Pages of blocks (CONTRACTS §26), kept as saved views of kind `@page`.
+ * Pages of blocks (CONTRACTS §27), kept as saved views of kind `@page`.
  *
  *   GET    /v0/views            the pages the caller may read
  *   GET    /v0/views/:id        one of them, with its blocks

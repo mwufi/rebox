@@ -1,5 +1,5 @@
 /** The small charts on the bots pages: one series each, in the graph's colour. */
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 
 /** A 48-point (or any) sparkline: 2px line over a 10% wash. Values only, no axes. */
@@ -37,7 +37,7 @@ export function Columns({ data, unit, over, ticks }: { data: ColumnDatum[]; unit
   const total = data.reduce((a, d) => a + d.value, 0);
   const on = hover !== null ? data[hover] : null;
   return (
-    <figure className="columns" onMouseLeave={() => setHover(null)}>
+    <figure className="columns" style={{ '--n': data.length } as CSSProperties} onMouseLeave={() => setHover(null)}>
       <figcaption>
         <b className="num">{(on?.value ?? total).toLocaleString('en-US')}</b> {unit(on?.value ?? total)}, {on ? on.label : over}
       </figcaption>

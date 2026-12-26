@@ -1,4 +1,4 @@
--- Pages (CONTRACTS §26): what a saved view of kind `@page` shows. Its name, and a mark that moves with
+-- Pages (CONTRACTS §27): what a saved view of kind `@page` shows. Its name, and a mark that moves with
 -- every change, are claims like those of any saved view, so it is listed, shared and followed live as one.
 -- The page itself is here, because a claim's value has to fit in an index entry.
 create table view_page (

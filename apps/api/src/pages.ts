@@ -1,5 +1,5 @@
 /**
- * Pages: saved views made of blocks (CONTRACTS §26). A block is a question in the terms of the read API and
+ * Pages: saved views made of blocks (CONTRACTS §27). A block is a question in the terms of the read API and
  * a way to show its answer, so a program can make one without touching the explorer, and whoever opens it
  * is answered with what they themselves may see.
  */

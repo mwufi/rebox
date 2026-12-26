@@ -1,4 +1,4 @@
-/** Views made of blocks (CONTRACTS §26), and the counts by group they rest on (§6). */
+/** Views made of blocks (CONTRACTS §27), and the counts by group they rest on (§6). */
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Reach } from '../src/auth.js';

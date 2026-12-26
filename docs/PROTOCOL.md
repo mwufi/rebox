@@ -33,7 +33,7 @@ An app key (`rbxc_<id>_<32 hex>`, a Bearer token) lets one program act for one a
 - `source` is the only place the key can write: `user/<account>/<source>`, and `firm/<source>` when `team` is true. Without a `source` the key only reads. `crm`, `lists`, `graphs` and `people` are taken.
 - `team` (default false) needs an editor, now and at every write.
 - `reads`: `own` (the default: what everyone sees, plus what this source wrote), `team` (the Team space too) or `me` (all the account sees).
-- A key opens only: `GET /v0/server`, `/v0/stats`, `/v0/predicates`, `/v0/search`, `/v0/entities…`, `/v0/changes`, `/v0/live`; `POST /v0/query`, `/v0/match`, `/v0/graph`, `/v0/resolve`, `/v0/evidence`; and `POST /v0/vocabulary`, `/v0/sync`, `/v0/me/claims`, `/v0/me/forget`. Anything else is a 403, whatever the account's role. It cannot make another key.
+- A key opens only: `GET /v0/server`, `/v0/stats`, `/v0/predicates`, `/v0/search`, `/v0/entities…`, `/v0/changes`, `/v0/live`, `/v0/views…`; `POST /v0/query`, `/v0/match`, `/v0/graph`, `/v0/resolve`, `/v0/evidence`, `/v0/views/run`; and `POST /v0/vocabulary`, `/v0/sync`, `/v0/me/claims`, `/v0/me/forget`. Anything else is a 403, whatever the account's role. It cannot make another key.
 - The account's role is read on every request. Whatever ends the rest of an account's access ends its app keys.
 - `GET /v0/server` says who it is: `you.id`, `you.graph_role`, `you.local_ids`, `you.team_ids`, and `you.app` (`{id, name, source, team, reads}`).
 - An account's own token (`rbxu_…`) and a browser session work on all of these routes too.

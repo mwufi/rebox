@@ -137,11 +137,11 @@ export const tickName = (from: string, by: Period) => formats[by].format(Date.pa
 // ── Graph ──
 
 const MOST_NODES = 160;
-/** The entries found and what their links lead to. */
-export function graphOf(answer: GraphAnswer): { graph: Graph; found: ReadonlySet<string>; left: number } {
-  const found = new Set(answer.results.map((r) => r.entity.id));
-  // None is the middle, so none is held there.
-  const nodes = new Map<string, GNode>(answer.results.map((r) => [r.entity.id, { id: r.entity.id, entity: r.entity, from: '' }]));
+const HUB = 3;
+/** The entries found and what their links lead to, with the ones that tie the rest together: those keep their names from afar. */
+export function graphOf(answer: GraphAnswer): { graph: Graph; hubs: ReadonlySet<string>; left: number } {
+  // An entry that comes from nowhere is held in the middle; here none is the middle.
+  const nodes = new Map<string, GNode>(answer.results.map((r) => [r.entity.id, { id: r.entity.id, entity: r.entity, from: 'found' }]));
   const links = new Map<string, GLink>();
   const left = new Set<string>();
   for (const r of answer.results) {
@@ -159,5 +159,8 @@ export function graphOf(answer: GraphAnswer): { graph: Graph; found: ReadonlySet
       else if (!link.facts.some((x) => x.predicate === f.predicate)) link.facts.push(f);
     }
   }
-  return { graph: { nodes: [...nodes.values()], links: [...links.values()] }, found, left: left.size };
+  const ends = new Map<string, number>();
+  for (const l of links.values()) for (const id of [l.source, l.target]) ends.set(id, (ends.get(id) ?? 0) + 1);
+  const hubs = [...ends].filter(([, n]) => n >= HUB).map(([id]) => id);
+  return { graph: { nodes: [...nodes.values()], links: [...links.values()] }, hubs: new Set(hubs.length ? hubs : ends.keys()), left: left.size };
 }
