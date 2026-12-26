@@ -8,6 +8,7 @@ import { identityOf } from '../identity.js';
 import type { VocabCache } from '../vocab.js';
 import { books } from './books.js';
 import { community } from './community.js';
+import { market } from './market.js';
 import { people } from './people.js';
 import { research } from './research.js';
 import { SAMPLE_LAYER, sampleClaims, type SampleEntry } from './sample.js';
@@ -49,6 +50,17 @@ export const TEMPLATES: Template[] = [
     writes: 'closed',
     team: 'deal-flow',
     sample: venture,
+  },
+  {
+    id: 'market',
+    name: 'Companies and products',
+    description: 'Funds and rounds, plus what a company is, what it was valued at and what it makes. For a map of a market.',
+    kinds: ['person', 'company', 'product', 'fund', 'round', 'launch', 'event', 'place'],
+    extends: 'venture',
+    access: 'private',
+    writes: 'closed',
+    team: 'deal-flow',
+    sample: market,
   },
   {
     id: 'community',
@@ -95,6 +107,12 @@ const SAMPLE_WORKER = 'sample-connector-000000';
 /** Every graph names its entries, so one without `name` has no vocabulary yet. */
 export const needsTemplate = async (vocab: VocabCache): Promise<boolean> => !(await vocab.get()).predicates.has('name');
 
+/** A template after the ones it adds to. */
+function lineage(t: Template): string[] {
+  const base = TEMPLATES.find((x) => x.id === t.extends);
+  return base ? [...lineage(base), t.id] : [t.id];
+}
+
 /**
  * Adds a template's kinds and fields. The first template of a graph also sets who can write, and who
  * can read unless the owner has said so already, and gives a members-only graph its first pipelines.
@@ -103,7 +121,7 @@ export const needsTemplate = async (vocab: VocabCache): Promise<boolean> => !(aw
 export async function applyTemplate(deps: RouteDeps, t: Template, withSample: boolean, actor: string) {
   const { db, vocab, writer, settings } = deps;
   const first = await needsTemplate(vocab);
-  const parts = t.extends ? [t.extends, t.id] : [t.id];
+  const parts = lineage(t);
   const sql = await Promise.all(parts.map((id) => readFile(new URL(`${id}.sql`, SQL_DIR), 'utf8')));
   await db.withView(NO_VIEW, async (tx) => {
     for (const part of sql) await tx.unsafe(part);

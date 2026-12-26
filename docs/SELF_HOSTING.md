@@ -15,6 +15,7 @@ The page then asks what the graph is about: people and companies, funds and roun
 ```bash
 ./rebox template people --sample   # people, companies, launches: a firm or a startup scene
 ./rebox template venture --sample  # the same, with funds and funding rounds
+./rebox template market --sample   # and with products and valuations
 ./rebox template community --sample # groups, events and who comes: clubs and organisers
 ./rebox template research --sample # papers, researchers, labs: a reading group or a field
 ./rebox template books --sample    # authors, books, series: readers and fan communities

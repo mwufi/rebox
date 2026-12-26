@@ -14,7 +14,7 @@ export interface Key {
 }
 
 /** Stable order for the id of a newly created entry. */
-const KEY_ORDER = ['wikidata', 'domain', 'open_library', 'isbn', 'x_id', 'linkedin', 'x_handle', 'github', 'email', 'website', 'url'];
+const KEY_ORDER = ['wikidata', 'domain', 'open_library', 'isbn', 'cosign_id', 'x_id', 'linkedin', 'x_handle', 'github', 'email', 'website', 'url'];
 export const rank = (p: string) => (KEY_ORDER.includes(p) ? KEY_ORDER.indexOf(p) : KEY_ORDER.length);
 
 /** Normalizes an identity value the way every other writer does; null when it is not one. */
@@ -80,7 +80,7 @@ interface Inspection {
   ignored: string[];
 }
 
-const stable = ['wikidata', 'open_library', 'x_id'];
+const stable = ['wikidata', 'open_library', 'cosign_id', 'x_id'];
 /** A person's own accounts, and the addresses that people share. Two people with one address and
  * different accounts are not joined without asking (the worker's ACCOUNT_KEYS and WEAK_KEYS). */
 const accounts = ['github', 'linkedin', 'x_handle', 'hn_user'];

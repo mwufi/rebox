@@ -105,7 +105,7 @@ select k.p as predicate, k.v as value, c.subject, max(c.updated_at) as seen
 
 # The stronger keys that can contradict a match, for entities found by pass 1 (and what was merged
 # into them).
-STRONG_FACTS = ("wikidata", "open_library", "x_id")
+STRONG_FACTS = ("wikidata", "open_library", "cosign_id", "x_id")
 # Accounts of a person's own. Two different ones are no proof of two people (somebody may have two
 # GitHub accounts), but they are enough doubt to ask, when all that speaks for a match is something
 # people share: an address in WEAK_KEYS, or a name and a company.

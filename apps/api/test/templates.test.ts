@@ -24,8 +24,8 @@ describe('starter templates', () => {
   it('lists what a graph can start as', async () => {
     const r = await t.get('/v0/templates');
     expect(r.status).toBe(200);
-    expect(r.body.map((x: any) => x.id)).toEqual(['people', 'venture', 'community', 'research', 'books', 'blank']);
-    expect(r.body[4]).toMatchObject({ name: 'Authors and books', access: 'public', writes: 'reviewed', kinds: ['author', 'book', 'series', 'genre', 'poem', 'concept'] });
+    expect(r.body.map((x: any) => x.id)).toEqual(['people', 'venture', 'market', 'community', 'research', 'books', 'blank']);
+    expect(r.body[5]).toMatchObject({ name: 'Authors and books', access: 'public', writes: 'reviewed', kinds: ['author', 'book', 'series', 'genre', 'poem', 'concept'] });
   });
 
   it.each(TEMPLATES)('$id: its vocabulary and every sample entry are accepted', async (template) => {
@@ -71,6 +71,16 @@ describe('starter templates', () => {
     expect((await t.owner`select id from template order by id`).map((r) => r.id)).toEqual(['people', 'venture']);
     const q = await t.post('/v0/query', { find: 'round', where: [{ attr: { predicate: 'amount', gte: 15e6 } }, { edge: { predicate: 'led', dir: 'in', to: 'rbx:fund:sample-saltmarsh-growth-iii' } }] }, admin);
     expect(q.body.results.map((r: any) => r.name).sort()).toEqual(['Larkspur Robotics Series A', 'Tidewater Labs Series A']);
+  });
+
+  it('adds products and valuations on top of both, and the stages that were missing, once', async () => {
+    await apply('market', true);
+    await apply('market');
+    expect((await t.owner`select id from template order by id`).map((r) => r.id)).toEqual(['market', 'people', 'venture']);
+    const [stage] = await t.owner`select meta->'options' as options from predicate where id = 'stage'`;
+    expect(stage!.options).toEqual(['Pre-seed', 'Seed', 'Series A', 'Series B', 'Series C', 'Series D or later', 'Debt', 'Secondary', 'Growth', 'Tender offer', 'IPO', 'Other']);
+    const q = await t.post('/v0/query', { find: 'product', where: [{ edge: { predicate: 'makes', dir: 'in', to: 'rbx:company:sample-copperleaf-ai' } }] }, admin);
+    expect(q.body.results.map((r: any) => r.name).sort()).toEqual(['Copperleaf Index', 'Copperleaf Review']);
   });
 
   it('builds an investor shortlist from round leads, participants and managers with the original proof', async () => {
