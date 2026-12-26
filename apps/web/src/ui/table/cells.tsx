@@ -1,7 +1,7 @@
 import { Check, Plus, Search } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { EntityRef } from '../../api';
-import { contactHref, dayText, displayName, initials, isUrlLike, money, relativeTime, valueText } from '../../lib/format';
+import { contactHref, dayText, displayName, isUrlLike, money, relativeTime, valueText } from '../../lib/format';
 import { Avatar, EntityChip, OptionTag } from '../Entity';
 import { Checkbox, Rating } from '../Field';
 import type { CellType, DataColumn, Member, Records } from './types';
@@ -40,9 +40,7 @@ export function cellText(column: DataColumn, value: unknown): string {
 export function MemberChip({ member }: { member: Member }) {
   return (
     <span className="member">
-      <span className="member-pic" aria-hidden="true">
-        {member.avatar ? <img src={member.avatar} alt="" referrerPolicy="no-referrer" /> : initials(member.name)}
-      </span>
+      <Avatar entity={{ ...member, kind: 'person' }} size={20} />
       {member.name}
     </span>
   );

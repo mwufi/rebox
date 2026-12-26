@@ -3,11 +3,11 @@ import { useState, type FormEvent } from 'react';
 import type { Account, GraphRole, GraphSettings, Invite } from '../../api';
 import { ROLE_NAMES } from '../../components/AccountMenu';
 import { saveFile } from '../../lib/csv';
-import { hostOf, initials, plural, relativeTime } from '../../lib/format';
+import { hostOf, plural, relativeTime } from '../../lib/format';
 import { useApi } from '../../lib/hooks';
 import { useSession } from '../../lib/session';
 import { sentence } from '../../lib/signin';
-import { Button, Dialog, IconButton, Input, Labeled, Menu, Select, toast, type MenuItem } from '../../ui';
+import { Avatar, Button, Dialog, IconButton, Input, Labeled, Menu, Select, toast, type MenuItem } from '../../ui';
 import { useLoad } from '../../lib/load';
 import { CopyLink } from './CopyLink';
 
@@ -157,9 +157,7 @@ function Person({ account, onChange, onLink }: { account: Account; onChange: (ne
   const email = account.sign_ins.find((s) => s.email)?.email;
   return (
     <li className={active ? undefined : 'off'}>
-      <span className="person-pic" aria-hidden="true">
-        {initials(name)}
-      </span>
+      <Avatar className="person-pic" size={32} entity={{ id: account.id, kind: 'person', name }} />
       <span className="grow person-name">
         <span>
           {name}

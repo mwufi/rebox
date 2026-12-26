@@ -2,10 +2,9 @@
 import { Bot, Code, Inbox, LogIn, LogOut, Moon, Settings, Sun } from 'lucide-react';
 import { useState } from 'react';
 import type { GraphRole, ServerCard } from '../api';
-import { initials } from '../lib/format';
 import { useTheme } from '../lib/hooks';
 import { useSession } from '../lib/session';
-import { Button, Menu, type MenuItem } from '../ui';
+import { Avatar, Button, Menu, type MenuItem } from '../ui';
 import { SignInDialog } from './SignIn';
 
 export const ROLE_NAMES: Record<GraphRole, string> = { member: 'Member', editor: 'Editor', steward: 'Steward', owner: 'Owner' };
@@ -47,9 +46,7 @@ export function AccountMenu() {
         trigger={
           signedIn ? (
             <button type="button" className="account-btn">
-              <span className="account-pic" aria-hidden="true">
-                {initials(name)}
-              </span>
+              <Avatar entity={{ id: you.id ?? name, kind: 'person', name }} />
               <span className="account-name">{name}</span>
               {role !== name && <span className="account-role">{role}</span>}
             </button>
