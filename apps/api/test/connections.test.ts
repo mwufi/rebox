@@ -10,7 +10,8 @@ import { ADMIN, setupApp } from './helpers.js';
 
 const DAY = 86_400_000;
 const stamp = (d: Date) => d.toISOString().replace(/[-:]|\.\d+/g, '');
-const at = (days: number) => new Date(Math.floor(Date.now() / 1000) * 1000 + days * DAY);
+const referenceTime = Math.floor(Date.now() / 1000) * 1000;
+const at = (days: number) => new Date(referenceTime + days * DAY);
 
 interface Ev {
   uid: string;
