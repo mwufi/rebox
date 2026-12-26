@@ -36,6 +36,7 @@ from .config import ConfigError, Settings
 from .connectors import REGISTRY, Ctx, UnknownConnector, get_connector
 from .db import Db
 from .dedupe import add_parser as add_dedupe_parser
+from .held import settle
 from .pipeline import Deps, RetractStale, SourceBusy, Stats, replay_retract_stale, run_replay, run_sync
 from .rawstore import RawStore
 
@@ -71,6 +72,8 @@ def open_deps(settings: Settings, *, limit: int | None = None, need_writer: bool
 
 
 def run_job(job: jobs.Job, deps: Deps) -> Stats:
+    if job.kind == "held":  # a reviewer decided who one held person is
+        return settle(deps, int(job.payload["held"]))
     connector = get_connector(job.source)
     if job.kind == "sync":
         return run_sync(connector, deps)

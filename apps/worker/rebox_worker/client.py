@@ -358,6 +358,11 @@ class ClaimsClient:
             body["error"] = error[:4000]
         return self._request("PATCH", f"/internal/runs/{run_id}", body)
 
+    def held_written(self, held_id: int) -> str:
+        """The facts of a decided person are on the entry of their own: join it to the one the
+        reviewer chose. Returns ``applied``, or ``open`` when the choice no longer holds."""
+        return str(self._request("POST", f"/internal/held/{held_id}/written", {})["status"])
+
     # ── transport ──
 
     def _request(

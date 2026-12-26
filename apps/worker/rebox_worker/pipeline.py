@@ -30,7 +30,7 @@ import json
 import logging
 import re
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
@@ -46,7 +46,7 @@ from .freshness import remember_origins, save_policy
 from .identity import Active, RunTracker, WorkerSpec, connector_run_stats, run_kind
 from .models import ClaimInput, ClaimWrite, CursorUpdate, IdRef, RawRecord
 from .rawstore import RawStore
-from .resolve import Resolver
+from .resolve import PersonKey, Resolver
 
 log = logging.getLogger(__name__)
 
@@ -202,6 +202,7 @@ def _write_records(
     runs: RunTracker,
     *,
     emitted: set[str] | None = None,
+    settle: Mapping[PersonKey, str] | None = None,
 ) -> None:
     # Records are grouped by the worker identity that writes them (one, unless the connector
     # defines worker_for); each group is resolved and written as that worker, in its run.
@@ -218,9 +219,10 @@ def _write_records(
         if claims:
             active = runs.for_record(rec)
             groups.setdefault(id(active), (active, []))[1].extend((rec.external_id, c) for c in claims)
+    versions = {rec.external_id: rec.content_hash for rec in records}
     for active, items in groups.values():
         batch = Stats()
-        res = resolver.resolve(items)
+        res = resolver.resolve(items, {record: versions[record] for record, _ in items}, settle)
         result = deps.client.write(
             connector.layer, res.claims, worker=active.worker_id, run_id=active.run_id, drop_rejected=True
         )

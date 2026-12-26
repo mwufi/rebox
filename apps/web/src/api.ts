@@ -498,6 +498,22 @@ export interface ReviewItem {
   created_at: string;
   resolved_at: string | null;
   candidates: EntityRef[];
+  /** People from a source's records who wait for this. Older servers do not send it. */
+  held?: HeldPerson[];
+}
+
+export interface HeldPerson {
+  id: number;
+  source: string;
+  record: string;
+  kind: string;
+  name: string | null;
+  keys: { predicate: string; value: string }[];
+  status: 'open' | 'adding' | 'failed' | 'applied' | 'superseded';
+  entity: string | null;
+  decided_by: string | null;
+  note: string | null;
+  created_at: string;
 }
 
 export interface ErrorBody {
@@ -1138,6 +1154,9 @@ export function createClient(opts: ClientOptions = {}) {
       call<{ split: { id: string; from: string }; seq: number }>('POST', '/v0/admin/split', { body: { id } }),
     dismiss: (reviewId: number) =>
       call<ReviewItem>('POST', `/v0/admin/review/${enc(String(reviewId))}/dismiss`, { body: {} }),
+    /** Who a held person is: one of the candidates, or null for somebody new. */
+    settleHeld: (heldId: number, entity: string | null) =>
+      call<HeldPerson>('POST', `/v0/admin/held/${enc(String(heldId))}`, { body: { entity } }),
   };
 }
 

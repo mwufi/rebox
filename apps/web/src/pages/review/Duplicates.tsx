@@ -1,29 +1,19 @@
-import { useEffect, useState } from 'react';
-import { isRedirect, type EntityView, type Fact, type ReviewItem } from '../../api';
+import { useState } from 'react';
+import type { ReviewItem } from '../../api';
 import { mergedToast } from '../../components/merged';
-import { KEY_ATTRS, edgeTotal, labelOf } from '../../lib/facts';
-import { displayName, relativeTime, valueText } from '../../lib/format';
+import { edgeTotal, labelOf } from '../../lib/facts';
+import { displayName, relativeTime } from '../../lib/format';
 import { clearCache, useApi, usePredicates } from '../../lib/hooks';
 import { sentence } from '../../lib/signin';
 import { Button, EmptyState, EntityChip, toast } from '../../ui';
-
-const SHOWN = [...KEY_ATTRS, 'x_handle', 'github', 'hn_user', 'wikidata', 'location'];
-const valuesOf = (view: EntityView | null | undefined, predicate: string) => (view?.facts ?? []).filter((f: Fact) => f.predicate === predicate && !f.object).map((f) => valueText(f.value));
+import { SHOWN, useViews, valuesOf } from './compare';
+import { Held } from './Held';
 
 function Pair({ item, onGone }: { item: ReviewItem; onGone: (item: ReviewItem) => void }) {
   const client = useApi();
   const { byId } = usePredicates();
-  const [views, setViews] = useState<Record<string, EntityView | null>>({});
+  const views = useViews(item.candidates);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    const ctl = new AbortController();
-    for (const c of item.candidates)
-      client
-        .entity(c.id, { signal: ctl.signal })
-        .then((r) => setViews((v) => ({ ...v, [c.id]: isRedirect(r) ? r.entity : r })))
-        .catch(() => !ctl.signal.aborted && setViews((v) => ({ ...v, [c.id]: null })));
-    return () => ctl.abort();
-  }, [client, item]);
 
   const act = async (run: () => Promise<void>) => {
     setBusy(true);
@@ -115,16 +105,25 @@ export function Duplicates({ items, error, onItems, onDecided }: { items?: Revie
   if (!items.length) return <EmptyState title="No possible duplicates" />;
   return (
     <ul className="queue">
-      {items.map((item) => (
-        <Pair
-          key={item.id}
-          item={item}
-          onGone={(gone) => {
-            onItems(items.filter((x) => x !== gone));
-            onDecided();
-          }}
-        />
-      ))}
+      {items.flatMap((item) => {
+        const gone = () => {
+          onItems(items.filter((x) => x !== item));
+          onDecided();
+        };
+        if (!item.held?.length) return [<Pair key={item.id} item={item} onGone={gone} />];
+        return item.held.map((person) => (
+          <Held
+            key={`held-${person.id}`}
+            item={item}
+            person={person}
+            onChange={(now) => {
+              onItems(items.map((x) => (x === item ? { ...x, held: x.held!.map((h) => (h.id === now.id ? now : h)) } : x)));
+              onDecided();
+            }}
+            onGone={gone}
+          />
+        ));
+      })}
     </ul>
   );
 }

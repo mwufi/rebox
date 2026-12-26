@@ -40,7 +40,7 @@ from psycopg import Connection
 from pydantic import ValidationError
 
 from .db import Db
-from .models import RawRecord
+from .models import RawRecord, content_hash
 
 log = logging.getLogger(__name__)
 
@@ -182,6 +182,19 @@ class RawStore(ABC):
             ]
         for key in keys:
             yield self.get(key)
+
+    def latest(self, source: str, external_id: str) -> RawRecord | None:
+        """The indexed version of one record; None when the store no longer holds exactly that."""
+        known = self._indexed(source, external_id)
+        if known is None:
+            return None
+        try:
+            rec = self.get(known[0])
+        except (OSError, ValueError) as e:
+            log.warning("raw record %s of %s cannot be read: %s", external_id, source, e)
+            return None
+        same = (rec.source, rec.external_id, content_hash(rec.payload)) == (source, external_id, known[1])
+        return rec if same and rec.content_hash == known[1] else None
 
     def reindex(self, source: str, *, dry_run: bool = False) -> ReindexStats:
         """Index every stored record of ``source`` that ``raw_record`` lacks or has an older

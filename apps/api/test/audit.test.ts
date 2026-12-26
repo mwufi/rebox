@@ -44,7 +44,7 @@ const ELSEWHERE = [
   /^POST \/v0\/(questions\/fill|admin\/question-templates\/preview)$/,
   /^POST \/v0\/(query|match|edits|suggestions|imports|sync|me\/claims|me\/forget)/,
   /^POST \/v0\/entities\/:id\/(wiki|duplicate|removal-request)$/,
-  /^POST \/v0\/admin\/(merge|split|review\/:id\/dismiss)$/,
+  /^POST \/v0\/admin\/(merge|split|held\/:id|review\/:id\/dismiss)$/,
   // Each row says what became of it.
   /^POST \/v0\/upstreams\/:id\/sent\/:n\/withdraw$/,
   /^PATCH \/v0\/me$/,
