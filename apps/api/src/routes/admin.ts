@@ -13,6 +13,7 @@ import { actorId, adminView, requireCan } from '../auth.js';
 import type { Tx } from '../db.js';
 import { entityRefs, type EntityRef } from '../entities.js';
 import { badRequest, notFound } from '../errors.js';
+import { mergeInto, splitFrom } from '../merge.js';
 
 const STATUSES = ['open', 'merged', 'dismissed'] as const;
 const MAX_REVIEW = 200;
@@ -93,13 +94,6 @@ async function lockReview(tx: Tx, id: string) {
   return row;
 }
 
-async function emitChange(tx: Tx, op: 'merge' | 'split', subject: string, objectId: string | null): Promise<number> {
-  const [row] = await tx<{ seq: string }[]>`
-    insert into change (op, layer_id, subject, object_id) values (${op}, null, ${subject}, ${objectId})
-    returning seq::text as seq`;
-  return Number(row!.seq);
-}
-
 export function adminRoutes(deps: Deps) {
   const { db } = deps;
   const app = new Hono<AppEnv>();
@@ -147,15 +141,13 @@ export function adminRoutes(deps: Deps) {
         if (!review.entity_ids.includes(from)) throw badRequest(`${from} is not a candidate of review item ${reviewId}`);
       }
 
-      await tx`update entity set merged_into = ${into} where id = ${from}`;
-      await tx`insert into merge_log (op, from_id, into_id, actor) values ('merge', ${from}, ${into}, ${actorId(c.get('principal'))})`;
+      const seq = await mergeInto(tx, from, into, actorId(c.get('principal')));
       if (review) {
         await tx`update review_item set status = 'merged', resolved_by = ${actorId(c.get('principal'))}, resolved_at = now() where id = ${reviewId}::bigint`;
       }
       await tx`
         update review_item set status = 'merged', resolved_by = ${actorId(c.get('principal'))}, resolved_at = now()
         where status = 'open' and kind = 'possible_duplicate' and entity_ids @> ${[from, into]}::text[] and entity_ids <@ ${[from, into]}::text[]`;
-      const seq = await emitChange(tx, 'merge', from, into);
       return { merged: { from, into }, review_id: review ? Number(review.id) : null, seq };
     });
     return c.json(result);
@@ -169,9 +161,7 @@ export function adminRoutes(deps: Deps) {
       if (!row) throw notFound(`entity ${id} not found`);
       if (!row.merged_into) throw badRequest(`${id} is not merged`);
       const was = row.merged_into;
-      await tx`update entity set merged_into = null where id = ${id}`;
-      await tx`insert into merge_log (op, from_id, into_id, actor) values ('split', ${id}, ${was}, ${actorId(c.get('principal'))})`;
-      const seq = await emitChange(tx, 'split', id, was);
+      const seq = await splitFrom(tx, id, was, actorId(c.get('principal')));
       return { split: { id, from: was }, seq };
     });
     return c.json(result);
