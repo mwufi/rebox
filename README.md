@@ -91,6 +91,7 @@ rebox-worker workers list           # who wrote what
 | `docs/SELF_HOSTING.md` | Install, back up, restore and upgrade your own server |
 | `docs/CLIENT.md` | Put your Claude Code and Codex sessions in a graph, for yourself or your team |
 | `docs/SOC2.md` | What Rebox does for a SOC 2 audit, and what the firm does itself |
+| `docs/ACCEPTANCE.md` | Whether an owner can set up a graph without code: verdict, gaps, release checklist |
 | `docs/RELEASING.md` | Publish a version that `./rebox upgrade` installs |
 | `docs/UPGRADE_REHEARSAL.md` | What an upgrade and a rollback did on a test server, and the checklist for a real one |
 | `docs/RUNBOOK.md` | Operating the stack (and AWS, when we get there) |
