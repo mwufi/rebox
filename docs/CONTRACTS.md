@@ -559,11 +559,11 @@ Editors and up. A member may not, even where public editing is open (§17): a fi
 - Sending a batch again changes nothing more. An id that someone else used, or that was undone, is refused.
 - Facts go through the same writer as every edit by hand, so removed entries (§20) stay out.
 
-## 23. Assistants over MCP (migration 0080)
+## 23. Assistants over MCP (migrations 0080, 0081)
 
 `POST /mcp` speaks the Model Context Protocol over streamable HTTP, in its 2026-07-28 form and in the ones from 2025, without sessions. One message a request; GET and DELETE are 405. `apps/api/src/mcp/` holds it.
 
-**Who is asking.** Without a key it is a visitor: a public graph can be read by any assistant, and a graph for members only answers 401. With a key (`rbxa_<assistant id>_<32 hex>`, as a Bearer token) it is the account that made the key, seeing as much as the key was made for:
+**Who is asking.** Without a key it is a visitor: a public graph can be read by any assistant, and a graph for members only answers 401. With a key (`rbxa_<assistant id>_<32 hex>`, as a Bearer token) it is the account that made the key, seeing as much as the key was made for. An assistant that signs in (below) gets such a key too, good for an hour:
 
 | `sees` | Is answered as |
 | --- | --- |
@@ -573,13 +573,31 @@ Editors and up. A member may not, even where public editing is open (§17): a fi
 
 | Method + path | Effect |
 | --- | --- |
-| `GET /v0/me/assistants` | account: `[{id, name, sees, writes, created_at, last_used_at}]` |
+| `GET /v0/me/assistants` | account: `[{id, name, sees, writes, from, created_at, last_used_at}]`. `from`: the site of one that signed in, `localhost` for one on a computer, null for one with a key |
 | `POST /v0/me/assistants {"name", "sees", "writes?"}` | account: connects one → `201 {…, key}`. The key is shown once; only its sha256 is stored. At most 50 |
 | `DELETE /v0/me/assistants/:id` | account: ends it at once |
 
-- A key works at `/mcp` and nowhere else, and no other token works there.
+- A key works at `/mcp` and `/mcp/me` and nowhere else, and no other token works there.
 - The account's role is read on every request, so a key never sees more than the person can now. Whatever ends all of an account's other access (revoking it, a sign-in link made by someone else, signing out other devices) ends its assistants.
 - Owners see in `GET /v0/admin/users` which accounts have assistants that see more than everyone does, and in the security log each one connected or ended (`assistant.connected`, `assistant.ended`).
+
+**Signing in.** Claude on the web, and others that cannot be handed a key, use OAuth 2.1 as MCP describes it. `apps/api/src/mcp/signin.ts` holds it.
+
+1. `/mcp` answers a visitor to a graph for members only with 401 and `WWW-Authenticate: Bearer resource_metadata="…"`. On a public graph `/mcp` answers visitors, so `/mcp/me` is the same door that always asks who it is.
+2. The program reads `/.well-known/oauth-protected-resource/mcp` (or `/mcp/me`) and `/.well-known/oauth-authorization-server`, open on every graph, and sends the person to `/connect` in the explorer.
+3. There the person, signed in as usual, picks a name, `sees` and `writes`, the same choice as for a key.
+4. The program trades the code it gets for a token (`rbxa_…`, one hour) and a refresh token (`rbxr_…`), and each refresh token for the next pair.
+
+| Method + path | Effect |
+| --- | --- |
+| `POST /v0/assistant-requests {"request"}` | account: checks the query of `/connect` → `{from, name, local, decline}`. `from` is the site that vouches for the program, `name` only what it calls itself, `decline` where a no goes |
+| `POST /v0/assistant-requests/approve {"request", "choice": {"name", "sees", "writes?"}}` | account: → `{go}`, the program's address with a code. Logged as `assistant.connected` |
+| `POST /v0/auth/assistant` | anyone, form-encoded, no secret: `authorization_code` with its `code_verifier`, or `refresh_token` → `{access_token, token_type, expires_in, refresh_token}`; errors as in RFC 6749 |
+
+- Programs are not registered. `client_id` is an https address that describes the program (a Client ID Metadata Document). The server reads it only for somebody signed in, only at public addresses, without following redirects, at most 16 KB. The answer goes only to an address listed there, on the same site, or on the person's own computer at any port. For that last kind `/connect` says that any program could be asking.
+- A code lasts five minutes and works once. PKCE with S256 is required.
+- A refresh token that is used again after its successor was ends the assistant (`assistant.ended`, reason `token_reused`). Within a minute it is only refused, and while the successor is unused it gives another pair, since the first answer may have been lost. One that has not been back for 90 days has to ask again.
+- Claude on the web calls from Anthropic's network, so it can only connect to a graph with an address and a certificate that work on the internet. Claude Code signs in from the person's own computer.
 
 **Tools.** `about_graph`, `search`, `get_entry`, `find_entries` for everyone; `read_pipeline` when a private space is in sight; `add_note` when `writes`.
 

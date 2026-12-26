@@ -8,6 +8,7 @@ import { Hono, type Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { html } from 'hono/html';
 import { z } from 'zod';
+import { originOf } from '../address.js';
 import type { AppEnv, RouteDeps } from '../app.js';
 import { forbidden, requireRole, sha256Hex, tokenEquals } from '../auth.js';
 import { NO_VIEW, type Tx } from '../db.js';
@@ -24,7 +25,7 @@ const code = z.string().regex(/^[0-9a-f]{32}$/, 'is not a code from this server'
 const startBody = z
   .object({
     provider: z.string().max(30),
-    return_to: z.string().max(2000),
+    return_to: z.string().max(8000),
     challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'must be the base64url sha256 of a verifier'),
     invite: code.optional(),
     /** Adds the provider to the signed-in account instead of signing in. */
@@ -124,8 +125,7 @@ export function signInRoutes(deps: RouteDeps) {
     await provider.ready().catch(() => {
       throw unavailable(provider.name);
     });
-    const host = c.req.header('host');
-    const origin = config.origins.find((o) => new URL(o).host === host) ?? config.origins[0]!;
+    const origin = originOf(c, config);
     const state = secret();
     await db.withView(NO_VIEW, async (tx) => {
       await tx`delete from sign_in where expires_at < now()`;

@@ -18,6 +18,7 @@ const WorkerPage = lazy(() => import('./pages/Workers').then((m) => ({ default: 
 const ListsPage = lazy(() => import('./pages/Lists').then((m) => ({ default: m.ListsPage })));
 const SettingsPage = lazy(() => import('./pages/Settings').then((m) => ({ default: m.SettingsPage })));
 const ApiPage = lazy(() => import('./pages/ApiDocs').then((m) => ({ default: m.ApiPage })));
+const ConnectPage = lazy(() => import('./pages/Connect').then((m) => ({ default: m.ConnectPage })));
 const StartPage = lazy(() => import('./pages/Start').then((m) => ({ default: m.StartPage })));
 const JoinPage = lazy(() => import('./pages/Arrive').then((m) => ({ default: m.JoinPage })));
 const SetupPage = lazy(() => import('./pages/Arrive').then((m) => ({ default: m.SetupPage })));
@@ -28,6 +29,7 @@ export function AppRoutes() {
       <Routes>
         <Route path="join" element={<JoinPage />} />
         <Route path="setup" element={<SetupPage />} />
+        <Route path="connect" element={<ConnectPage />} />
         <Route path="start" element={<StartPage />} />
         <Route element={<Layout />}>
           <Route index element={<HomePage />} />

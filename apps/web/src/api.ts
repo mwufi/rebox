@@ -440,8 +440,24 @@ export interface Assistant {
   sees: Reach;
   /** May add notes to the private spaces it sees. */
   writes: boolean;
+  /** The site of one that signed in, `localhost` for one on a computer; null for one that was given a key. */
+  from?: string | null;
   created_at: string;
   last_used_at: string | null;
+}
+
+/** What a person decides about an assistant. */
+export type AssistantChoice = Pick<Assistant, 'name' | 'sees' | 'writes'>;
+
+/** A program that asks to be connected. */
+export interface AssistantRequest {
+  /** The site that vouches for it; `name` is only what it calls itself. */
+  from: string;
+  name: string;
+  /** It runs on this computer, where any program can say that it is this one. */
+  local: boolean;
+  /** Where to go when the answer is no. */
+  decline: string;
 }
 
 export interface Me extends Account {
@@ -726,7 +742,10 @@ export function createClient(opts: ClientOptions = {}) {
     me: (o: Sig = {}) => call<Me>('GET', '/v0/me', o),
     renameMe: (name: string) => call<Me>('PATCH', '/v0/me', { body: { name } }),
     assistants: (o: Sig = {}) => call<Assistant[]>('GET', '/v0/me/assistants', o),
-    connectAssistant: (body: Pick<Assistant, 'name' | 'sees' | 'writes'>) => call<Assistant & { key: string }>('POST', '/v0/me/assistants', { body }),
+    connectAssistant: (body: AssistantChoice) => call<Assistant & { key: string }>('POST', '/v0/me/assistants', { body }),
+    /** `request` is what the program put in the address of /connect. */
+    assistantRequest: (request: Record<string, string>, o: Sig = {}) => call<AssistantRequest>('POST', '/v0/assistant-requests', { body: { request }, ...o }),
+    approveAssistant: (request: Record<string, string>, choice: AssistantChoice) => call<{ go: string }>('POST', '/v0/assistant-requests/approve', { body: { request, choice } }),
     endAssistant: (id: string) => call<{ id: string }>('DELETE', `/v0/me/assistants/${enc(id)}`),
     connections: (o: Sig = {}) => call<{ connections: Connection[] }>('GET', '/v0/connections', o),
     connect: (link: string, share: Share) => call<Connection>('POST', '/v0/connections', { body: { type: 'calendar', link, share } }),

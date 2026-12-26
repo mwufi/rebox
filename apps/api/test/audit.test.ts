@@ -43,7 +43,9 @@ const ELSEWHERE = [
   /^POST \/v0\/entities\/:id\/(wiki|duplicate|removal-request)$/,
   /^POST \/v0\/admin\/(merge|split|review\/:id\/dismiss)$/,
   /^PATCH \/v0\/me$/,
-  /^(POST|DELETE) \/mcp$/,
+  /^(POST|DELETE) \/mcp/,
+  // Only says who asks; the yes is logged.
+  /^POST \/v0\/assistant-requests$/,
   /^(POST|PUT|PATCH) \/v0\/crm\//,
   // Someone's own connection is nobody else's business.
   /^\w+ \/v0\/connections/,
@@ -139,8 +141,8 @@ describe('the security log', () => {
   });
 
   it('covers every route that changes something, or says where else that is kept', () => {
-    // Tested with a provider or a setup link of their own: signin.test.ts, and the start of this file.
-    const others = ['POST /v0/setup', 'POST /v0/auth/token', 'POST /v0/auth/join', 'POST /v0/admin/health/test'];
+    // Tested with a provider or a setup link of their own: signin.test.ts, mcp-signin.test.ts, and the start of this file.
+    const others = ['POST /v0/assistant-requests/approve', 'POST /v0/auth/assistant', 'POST /v0/setup', 'POST /v0/auth/token', 'POST /v0/auth/join', 'POST /v0/admin/health/test'];
     const real = t.app.routes.filter((r) => r.path !== '*' && !['ALL', 'GET'].includes(r.method)).map((r) => `${r.method} ${r.path}`);
     const known = new Set([...STEPS.map(([route]) => route), ...others]);
     expect([...new Set(real)].filter((r) => !known.has(r) && !ELSEWHERE.some((e) => e.test(r)))).toEqual([]);

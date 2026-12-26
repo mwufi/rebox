@@ -74,7 +74,7 @@ SOC 2 is an auditor's report on how a firm works, measured against the [Trust Se
 
 - There is no automatic removal from your provider (SCIM). With `REBOX_SESSION_DAYS=1` somebody who was ended there is out of Rebox within a day. API tokens go on, so end those by hand.
 - API tokens have no end date. `./rebox audit` names those nobody used for 90 days.
-- An assistant that reads the Team space sends what it reads to whoever makes it. `./rebox people` names the assistants of each person, and the security log says when each was connected and what it may see. Decide which ones the firm allows.
+- An assistant that reads the Team space sends what it reads to whoever makes it. `./rebox people` names the assistants of each person, and the security log says when each was connected and what it may see. Decide which ones the firm allows. One that signed in says which site it came from; one on a computer (`localhost`) can only be taken at its word.
 - An account can be closed but not deleted, so that the history keeps its author.
 - The security log records downloads of the Team's data and of the lists above. Somebody who reads many pages one by one is only in the request log (`./rebox logs api`), with name and address.
 - What the operator does with `./rebox` is logged as `admin`, whoever it was. Who was logged in to the machine is in the machine's own log.

@@ -220,7 +220,7 @@ describe('connecting one', () => {
     const a = await connect(made.key);
     await a.tools();
     const listed = (await t.get('/v0/me/assistants', person.member)).body;
-    expect(listed[0]).toEqual({ id: made.id, name: 'Claude', sees: 'me', writes: false, created_at: expect.any(String), last_used_at: expect.any(String) });
+    expect(listed[0]).toEqual({ id: made.id, name: 'Claude', sees: 'me', writes: false, from: null, created_at: expect.any(String), last_used_at: expect.any(String) });
     expect(JSON.stringify((await t.get('/v0/me/assistants', person.owner)).body)).not.toContain(made.id);
     expect((await t.del(`/v0/me/assistants/${made.id}`, person.owner)).status).toBe(404);
     expect((await t.del(`/v0/me/assistants/${made.id}`, person.member)).status).toBe(200);
