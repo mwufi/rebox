@@ -40,7 +40,7 @@ beforeAll(async () => {
 /** Changes that are not in this log. Each has its own history, with who made it, or changes nothing that lasts. */
 const ELSEWHERE = [
   /^POST \/v0\/(resolve|graph|evidence|shared-list)$/,
-  /^POST \/v0\/(query|match|edits|suggestions|imports|me\/claims|me\/forget)/,
+  /^POST \/v0\/(query|match|edits|suggestions|imports|sync|me\/claims|me\/forget)/,
   /^POST \/v0\/entities\/:id\/(wiki|duplicate|removal-request)$/,
   /^POST \/v0\/admin\/(merge|split|review\/:id\/dismiss)$/,
   /^PATCH \/v0\/me$/,
@@ -90,6 +90,13 @@ const STEPS: Step[] = [
     return r;
   }, () => kept.assistant!],
   ['DELETE /v0/me/assistants/:id', 'assistant.ended', () => t.del(`/v0/me/assistants/${kept.assistant}`, owner), () => kept.assistant!],
+  ['POST /v0/me/apps', 'app.connected', async () => {
+    const r = await t.post('/v0/me/apps', { name: 'Mac', source: 'sessions' }, owner);
+    kept.app = r.body.id;
+    return r;
+  }, () => kept.app!],
+  ['DELETE /v0/me/apps/:id', 'app.ended', () => t.del(`/v0/me/apps/${kept.app}`, owner), () => kept.app!],
+  ['POST /v0/vocabulary', 'vocabulary.changed', () => t.post('/v0/vocabulary', { kinds: [{ id: 'gadget', one: 'Gadget', many: 'Gadgets' }] }, owner)],
   ['POST /v0/admin/invites', 'invite.made', async () => {
     const r = await t.post('/v0/admin/invites', { role: 'member' }, owner);
     kept.invite = r.body.id;

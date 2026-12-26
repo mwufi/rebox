@@ -89,6 +89,9 @@ export interface Author {
   name: string | null;
 }
 
+/** The `source_ref` of what an account's programs keep in step (sync.ts); it says whose it is, so no edit has to. */
+export const syncRef = (account: string) => `sync:${account}`;
+
 /** Who last changed each claim. */
 export async function claimAuthors(tx: Tx, claimIds: readonly string[]): Promise<Map<string, Author>> {
   if (claimIds.length === 0) return new Map();
@@ -97,5 +100,13 @@ export async function claimAuthors(tx: Tx, claimIds: readonly string[]): Promise
     from edit e join account a on a.id = e.actor
     where e.claim_id = any(${[...claimIds]}::bigint[])
     order by e.claim_id, e.id desc`;
+  const known = new Set(rows.map((r) => r.claim_id));
+  const rest = claimIds.filter((id) => !known.has(id));
+  if (rest.length) {
+    rows.push(...await tx<{ claim_id: string; id: string; name: string | null }[]>`
+      select c.id::text as claim_id, a.id, a.name
+      from claim c join account a on a.id = split_part(c.source_ref, ':', 2)
+      where c.id = any(${rest}::bigint[]) and c.worker_id = ${PEOPLE_WORKER} and c.source_ref like 'sync:%'`);
+  }
   return new Map(rows.map((r) => [r.claim_id, { id: r.id, name: r.name }]));
 }
