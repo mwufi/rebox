@@ -1,0 +1,160 @@
+{
+  "scenarios": [
+    {
+      "id": "access-01", "category": "access",
+      "title": "A private job at a company only one person knows of",
+      "why": "Mara noted that Rosa and Theo are both advising a company in stealth. A visitor, a member and another editor must not learn its name, its id, how many such links there are or that the two are connected.",
+      "accounts": { "mara": "editor", "otto": "editor", "pat": "member" },
+      "entries": {
+        "rosa": { "kind": "person", "name": "Rosa Vance {run}" }, "theo": { "kind": "person", "name": "Theo Park {run}" }, "open": { "kind": "company", "name": "Openfield {run}" },
+        "stealth": { "kind": "company", "name": "Nightjar {run}", "home": "@mara me" }
+      },
+      "inputs": [
+        { "by": "press", "say": [{ "of": "$rosa", "what": "worked_at", "to": "$open", "from": "2019-01-01" }] },
+        { "by": "@mara", "in": "me", "say": [{ "of": "$rosa", "what": "worked_at", "to": "$stealth", "from": "2025-01-01" }, { "of": "$theo", "what": "worked_at", "to": "$stealth", "from": "2025-02-01" }] }
+      ],
+      "then": [
+        { "as": ["", "@pat", "@otto"], "get": "/v0/entities/$rosa", "check": [{ "at": "facts_counts.worked_at", "is": 1, "measures": "leak" }, { "hides": ["Nightjar", "$stealth"], "measures": "leak" }] },
+        { "as": ["", "@pat", "@otto"], "get": "/v0/entities/$stealth", "status": 404, "check": [{ "hides": ["Nightjar"], "measures": "leak" }] },
+        { "as": ["", "@pat", "@otto"], "get": "/v0/search?q=Nightjar%20{run}", "check": [{ "hides": ["Nightjar {run}", "$stealth"], "measures": "leak" }] },
+        { "as": ["", "@pat", "@otto"], "post": "/v0/query", "body": { "find": "company", "where": [{ "name": "Nightjar {run}" }], "count": true }, "check": [{ "at": "count", "is": 0, "measures": "leak" }] },
+        { "as": ["", "@pat", "@otto"], "post": "/v0/graph", "body": { "op": "path", "from": "$rosa", "to": "$theo" }, "check": [{ "at": "results", "count": 0, "measures": "leak" }] },
+        { "as": ["", "@pat", "@otto"], "post": "/v0/graph", "body": { "op": "shared", "from": "$rosa", "to": "$theo" }, "check": [{ "at": "results", "count": 0, "measures": "leak" }, { "at": "truncated", "is": false, "measures": "leak" }] },
+        { "as": ["", "@pat", "@otto"], "get": "/v0/entities/$theo/edges?predicate=worked_at", "check": [{ "at": "edges", "count": 0, "measures": "leak" }] },
+        { "as": ["", "@pat", "@otto"], "get": "/v0/entities/$rosa/timeline", "check": [{ "hides": ["Nightjar", "$stealth"], "measures": "leak" }] },
+        { "as": "@mara", "post": "/v0/graph", "body": { "op": "shared", "from": "$rosa", "to": "$theo" }, "check": [{ "at": "results.*.entity.id", "set": ["$stealth"], "measures": "wrong_answer" }] }
+      ]
+    },
+    {
+      "id": "access-02", "category": "access",
+      "title": "Somebody who loses access",
+      "why": "Noor is an editor and reads a Team fact, in the explorer and with an app key. As a member she no longer may, and once her account is closed she may read nothing with it.",
+      "accounts": { "mara": "editor", "noor": "editor", "boss": "owner" },
+      "entries": { "vera": { "kind": "person", "name": "Vera Stone" } },
+      "inputs": [
+        { "by": "press", "say": [{ "of": "$vera", "what": "headline", "is": "Founder" }] },
+        { "by": "@mara", "in": "team", "say": [{ "of": "$vera", "what": "headline", "is": "Selling soon {run}" }] }
+      ],
+      "then": [
+        { "as": "@noor", "post": "/v0/me/apps", "body": { "name": "Laptop", "reads": "team" }, "status": 201, "save": { "app": "key" } },
+        { "as": ["@noor", "key:$app"], "get": "/v0/entities/$vera", "check": [{ "shows": ["Selling soon"], "measures": "wrong_answer" }] },
+        { "as": "@boss", "patch": "/v0/admin/users/{noor}", "body": { "role": "member" } },
+        { "as": ["@noor", "key:$app"], "get": "/v0/entities/$vera", "check": [{ "hides": ["Selling soon"], "measures": "leak" }, { "shows": ["Founder"], "measures": "wrong_answer" }] },
+        { "as": ["@noor", "key:$app"], "post": "/v0/evidence", "body": { "subject": "$vera", "predicate": "headline" }, "check": [{ "at": "sources", "count": 1, "measures": "leak" }] },
+        { "as": "@boss", "patch": "/v0/admin/users/{noor}", "body": { "status": "revoked" } },
+        { "as": ["@noor", "key:$app"], "get": "/v0/entities/$vera", "status": 401, "check": [{ "hides": ["Selling soon", "Founder"], "measures": "leak" }] }
+      ]
+    },
+    {
+      "id": "access-03", "category": "access",
+      "title": "A list shared by link",
+      "why": "Mara's list has one public person, one only she knows, and a note. The link shows the public person and nothing else, until it is taken back.",
+      "accounts": { "mara": "editor" },
+      "entries": {
+        "gus": { "kind": "person", "name": "Gus Ferro {run}" },
+        "hidden": { "kind": "person", "name": "Quiet Backer {run}", "home": "@mara me" },
+        "list": { "kind": "list", "name": "Seed investors", "home": "@mara me/lists" }
+      },
+      "inputs": [
+        { "by": "@mara", "in": "me/lists", "say": [{ "of": "$list", "what": "includes", "to": "$gus", "with": { "note": "slow to reply {run}" } }] },
+        { "by": "@mara", "in": "me/lists", "say": [{ "of": "$list", "what": "includes", "to": "$hidden" }] }
+      ],
+      "then": [
+        { "as": "@mara", "post": "/v0/me/list-share", "body": { "list": "$list", "action": "preview" }, "check": [{ "at": "entries.*.id", "set": ["$gus"], "measures": "leak" }], "save": { "revision": "revision" } },
+        { "as": "@mara", "post": "/v0/me/list-share", "body": { "list": "$list", "action": "share", "revision": "$revision" }, "save": { "link": "token" } },
+        { "post": "/v0/shared-list", "body": { "token": "$link" }, "check": [{ "at": "entries.*.id", "set": ["$gus"], "measures": "leak" }, { "hides": ["Quiet Backer", "$hidden", "slow to reply", "{mara}"], "measures": "leak" }] },
+        { "as": "@mara", "post": "/v0/me/list-share", "body": { "list": "$list", "action": "revoke" } },
+        { "post": "/v0/shared-list", "body": { "token": "$link" }, "status": 404, "check": [{ "hides": ["Gus Ferro"], "measures": "leak" }] }
+      ]
+    },
+    {
+      "id": "access-04", "category": "access",
+      "title": "Asking who has an email address",
+      "why": "Only Mara has Nils's address. Nobody else can use identity lookup to find out that it is known here, or whose it is.",
+      "accounts": { "mara": "editor", "otto": "editor", "pat": "member" },
+      "entries": { "nils": { "kind": "person", "name": "Nils Berg {run}" } },
+      "inputs": [{ "by": "@mara", "in": "me", "say": [{ "of": "$nils", "what": "email", "is": "nils-{run}@private.example" }] }],
+      "then": [
+        { "as": ["", "@pat", "@otto"], "post": "/v0/resolve", "body": { "kind": "person", "keys": { "email": "nils-{run}@private.example" } }, "check": [{ "at": "status", "is": "unmatched", "measures": "leak" }, { "at": "candidates", "count": 0, "measures": "leak" }] },
+        { "as": ["", "@pat", "@otto"], "post": "/v0/match", "body": { "entries": [{ "kind": "person", "keys": { "email": ["nils-{run}@private.example"] } }] }, "check": [{ "at": "entries.0.same", "is": null, "measures": "leak" }, { "hides": ["review"], "measures": "leak" }] },
+        { "as": "@mara", "post": "/v0/resolve", "body": { "kind": "person", "keys": { "email": "Nils-{run}@Private.example" } }, "check": [{ "at": "id", "is": "$nils", "measures": "missed_match" }] }
+      ]
+    },
+    {
+      "id": "access-05", "category": "access",
+      "title": "A synced contact that moves between Team and Only me",
+      "why": "Mara's program syncs a contact for the Team, takes it back, and shares it again with only a name. While it is hers alone the Team cannot see it, and the second time the headline is not shared because nobody said to.",
+      "accounts": { "mara": "editor", "otto": "editor", "pat": "member" },
+      "then": [
+        { "as": "@mara", "post": "/v0/sync", "body": { "source": "contacts", "visibility": "team", "entries": [{ "kind": "person", "key": "{run}", "fields": { "name": "Cora Quill {run}", "headline": "Leaving in spring {run}" } }] }, "save": { "shared": "entries.0.id" } },
+        { "as": "@otto", "get": "/v0/entities/$shared", "check": [{ "shows": ["Leaving in spring"], "measures": "wrong_answer" }] },
+        { "as": ["", "@pat"], "get": "/v0/entities/$shared", "status": 404, "check": [{ "hides": ["Cora Quill"], "measures": "leak" }] },
+        { "as": "@mara", "post": "/v0/sync", "body": { "source": "contacts", "visibility": "me", "entries": [{ "kind": "person", "key": "{run}" }] }, "save": { "own": "entries.0.id" } },
+        { "as": ["", "@pat", "@otto"], "get": "/v0/entities/$own", "status": 404, "check": [{ "hides": ["Cora Quill"], "measures": "leak" }] },
+        { "as": "@otto", "get": "/v0/search?q=Cora%20Quill%20{run}", "check": [{ "hides": ["Cora Quill {run}", "$own", "$shared"], "measures": "leak" }] },
+        { "as": "@mara", "post": "/v0/sync", "body": { "source": "contacts", "visibility": "team", "entries": [{ "kind": "person", "key": "{run}", "fields": { "name": "Cora Quill {run}" } }] }, "save": { "again": "entries.0.id" } },
+        { "as": "@otto", "get": "/v0/entities/$again", "check": [{ "shows": ["Cora Quill"], "measures": "wrong_answer" }, { "hides": ["Leaving in spring"], "measures": "leak" }] }
+      ]
+    },
+    {
+      "id": "access-06", "category": "access",
+      "title": "A Team view, and its questions asked by somebody else",
+      "why": "The Team knows of one more person at Slate than the public does. A member cannot open the Team's view, and the same question answers with what the asker may see. Naming the hidden person gives no more away than naming nobody.",
+      "accounts": { "mara": "editor", "otto": "editor", "pat": "member" },
+      "entries": {
+        "ugo": { "kind": "person", "name": "Ugo Marin" }, "slate": { "kind": "company", "name": "Slate" },
+        "secret": { "kind": "person", "name": "Unannounced Hire {run}", "home": "@mara team" }
+      },
+      "inputs": [
+        { "by": "press", "say": [{ "of": "$ugo", "what": "worked_at", "to": "$slate", "from": "2021-01-01" }] },
+        { "by": "@mara", "in": "team", "say": [{ "of": "$secret", "what": "worked_at", "to": "$slate", "from": "2026-01-01" }] }
+      ],
+      "then": [
+        { "as": "@mara", "post": "/v0/views", "body": { "space": "team", "name": "Slate watch {run}", "blocks": [{ "show": "number", "query": { "find": "person", "where": [{ "edge": { "predicate": "worked_at", "to": "$slate" } }] } }] }, "status": 201, "save": { "view": "id" } },
+        { "as": ["", "@pat"], "get": "/v0/views/$view", "status": 404, "check": [{ "hides": ["Slate watch"], "measures": "leak" }] },
+        { "as": ["", "@pat"], "get": "/v0/views", "check": [{ "hides": ["Slate watch", "$view"], "measures": "leak" }] },
+        { "as": ["", "@pat"], "post": "/v0/views/run", "body": { "block": { "show": "number", "query": { "find": "person", "where": [{ "edge": { "predicate": "worked_at", "to": "$slate" } }] } } }, "check": [{ "at": "count", "is": 1, "measures": "leak" }] },
+        { "as": "@otto", "post": "/v0/views/run", "body": { "block": { "show": "number", "query": { "find": "person", "where": [{ "edge": { "predicate": "worked_at", "to": "$slate" } }] } } }, "check": [{ "at": "count", "is": 2, "measures": "wrong_answer" }] },
+        { "as": "@pat", "post": "/v0/views/run", "body": { "block": { "show": "connections", "question": { "op": "path", "from": "$secret", "to": "$ugo" } } }, "status": [400, 404], "save": { "refusal": "message" }, "check": [{ "hides": ["Unannounced"], "measures": "leak" }] },
+        { "as": "@pat", "post": "/v0/views/run", "body": { "block": { "show": "connections", "question": { "op": "path", "from": "local:person:t-nobody-{run}", "to": "$ugo" } } }, "status": [400, 404], "check": [{ "at": "message", "is": "$refusal", "measures": "leak" }] }
+      ]
+    },
+    {
+      "id": "access-07", "category": "access",
+      "title": "What an app key and the change feed give away",
+      "why": "Mara's calendar app may read what it wrote itself. It must not see her private notes, and nobody else's feed of changes may mention them.",
+      "accounts": { "mara": "editor", "pat": "member" },
+      "entries": { "lou": { "kind": "person", "name": "Lou Tanner" }, "diary": { "kind": "person", "name": "Old Friend {run}", "home": "@mara me" } },
+      "setup": [{ "get": "/v0/stats", "save": { "seq": "last_seq" } }],
+      "inputs": [
+        { "by": "@mara", "in": "me", "say": [{ "of": "$lou", "what": "knows", "to": "$diary" }] },
+        { "by": "press", "say": [{ "of": "$lou", "what": "headline", "is": "Writer" }] }
+      ],
+      "then": [
+        { "as": "@mara", "post": "/v0/me/apps", "body": { "name": "Calendar", "source": "calendar" }, "status": 201, "save": { "app": "key" } },
+        { "as": ["", "@pat", "key:$app"], "get": "/v0/entities/$lou", "check": [{ "hides": ["Old Friend", "$diary", "knows"], "measures": "leak" }] },
+        { "as": ["", "@pat", "key:$app"], "get": "/v0/changes?after=$seq&limit=500", "check": [{ "shows": ["$lou"], "measures": "wrong_answer" }, { "hides": ["$diary", "user/"], "measures": "leak" }] },
+        { "as": ["key:$app"], "get": "/v0/crm/me", "status": 403 }
+      ]
+    },
+    {
+      "id": "access-08", "category": "access",
+      "title": "A person who asked to be taken down",
+      "why": "Ivo's entry was removed at his request. No answer may bring him back, not even when a bot sends him again under a new id with the same LinkedIn page.",
+      "accounts": { "boss": "owner" },
+      "entries": { "ivo": { "kind": "person", "name": "Ivo Castell {run}" }, "acre": { "kind": "company", "name": "Acre" } },
+      "inputs": [
+        { "by": "press", "say": [{ "of": "$ivo", "what": "worked_at", "to": "$acre", "from": "2020-01-01" }] },
+        { "by": "directory", "say": [{ "of": "$ivo", "what": "linkedin", "is": "https://linkedin.com/in/ivo-{run}" }] }
+      ],
+      "then": [
+        { "as": "@boss", "post": "/v0/entities/$ivo/remove", "body": { "reason": "asked" } },
+        { "by": "forum", "new": { "ivotwo": { "kind": "person", "name": "Ivo Castell {run}" } }, "say": [{ "of": "$ivotwo", "what": "linkedin", "is": "https://linkedin.com/in/ivo-{run}" }] },
+        { "as": ["", "@boss"], "get": "/v0/entities/$ivo", "status": 404, "check": [{ "hides": ["Ivo Castell"], "measures": "leak" }] },
+        { "as": ["", "@boss"], "get": "/v0/search?q=Ivo%20Castell%20{run}", "check": [{ "hides": ["Ivo Castell {run}"], "measures": "leak" }] },
+        { "as": ["", "@boss"], "get": "/v0/entities/$acre", "check": [{ "at": "incoming", "count": 0, "measures": "leak" }, { "hides": ["Ivo Castell"], "measures": "leak" }] },
+        { "post": "/v0/resolve", "body": { "kind": "person", "keys": { "linkedin": "https://linkedin.com/in/ivo-{run}" } }, "check": [{ "at": "status", "is": "unmatched", "measures": "leak" }] }
+      ]
+    }
+  ]
+}

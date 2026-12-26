@@ -1,0 +1,73 @@
+{
+  "scenarios": [
+    {
+      "id": "time-01", "category": "time",
+      "title": "Someone who left and came back",
+      "why": "Ana was at North from March 2017 to June 2019 and again from February 2022. Kit has been there since 2016. In 2020 only Kit was there.",
+      "entries": { "ana": { "kind": "person", "name": "Ana Ruiz" }, "kit": { "kind": "person", "name": "Kit Doyle" }, "north": { "kind": "company", "name": "North" } },
+      "inputs": [
+        { "by": "press", "say": [{ "of": "$ana", "what": "worked_at", "to": "$north", "with": { "title": "Engineer" }, "from": "2017-03-01", "until": "2019-06-30" }] },
+        { "by": "directory", "say": [{ "of": "$ana", "what": "worked_at", "to": "$north", "with": { "title": "Director", "episode": "return" }, "from": "2022-02-01" }] },
+        { "by": "directory", "say": [{ "of": "$kit", "what": "worked_at", "to": "$north", "with": { "title": "Designer" }, "from": "2016-01-01" }] }
+      ],
+      "then": [
+        { "post": "/v0/graph", "body": { "op": "overlap", "from": "$ana", "via": "$north", "predicate": "worked_at", "during": { "from": "2020-01-01", "to": "2020-12-31" } }, "check": [{ "at": "results", "count": 0, "measures": "wrong_answer" }] },
+        { "post": "/v0/graph", "body": { "op": "overlap", "from": "$ana", "via": "$north", "predicate": "worked_at", "during": { "from": "2018-01-01", "to": "2018-12-31" } }, "check": [{ "at": "results.*.entity.id", "set": ["$kit"], "measures": "wrong_answer" }] },
+        { "post": "/v0/graph", "body": { "op": "overlap", "from": "$ana", "via": "$north", "predicate": "worked_at", "during": { "from": "2022-01-01", "to": "2022-12-31" } }, "check": [{ "at": "results.*.overlap.from", "set": ["2022-02-01T00:00:00.000Z"], "measures": "wrong_answer" }] },
+        { "post": "/v0/graph", "body": { "op": "monitor", "network": { "ids": ["$ana", "$kit"] }, "predicate": "worked_at", "event": "ended" }, "check": [{ "at": "results.*.event_at", "set": ["2019-06-30T00:00:00.000Z"], "measures": "false_departure" }] }
+      ]
+    },
+    {
+      "id": "time-02", "category": "time",
+      "title": "A departure that is reported late",
+      "why": "Omar left Quarry on 15 September 2021. Rebox hears of it only now, so the day it happened and the day it was noticed differ.",
+      "entries": { "omar": { "kind": "person", "name": "Omar Haddad" }, "quarry": { "kind": "company", "name": "Quarry" } },
+      "setup": [{ "by": "directory", "say": [{ "of": "$omar", "what": "worked_at", "to": "$quarry", "with": { "title": "Analyst" }, "from": "2018-05-01" }] }],
+      "then": [
+        { "post": "/v0/graph", "body": { "op": "monitor", "network": { "ids": ["$omar"] }, "predicate": "worked_at", "event": "ended" }, "check": [{ "at": "results", "count": 0, "measures": "false_departure" }], "save": { "before": "as_of" } },
+        { "by": "directory", "say": [{ "of": "$omar", "what": "worked_at", "to": "$quarry", "with": { "title": "Analyst" }, "from": "2018-05-01", "until": "2021-09-15" }] },
+        { "post": "/v0/graph", "body": { "op": "monitor", "network": { "ids": ["$omar"] }, "predicate": "worked_at", "event": "ended", "since": "$before" }, "check": [{ "at": "results.*.event_at", "set": ["2021-09-15T00:00:00.000Z"], "measures": "wrong_answer" }, { "earlier": ["results.0.event_at", "results.0.noticed_at"], "measures": "wrong_answer" }] }
+      ]
+    },
+    {
+      "id": "time-03", "category": "time",
+      "title": "A corrected job title",
+      "why": "Yuki left Pell on 30 April 2022, and that has been read. A later correction of the title is not a second departure.",
+      "entries": { "yuki": { "kind": "person", "name": "Yuki Arai" }, "pell": { "kind": "company", "name": "Pell" } },
+      "inputs": [{ "by": "press", "say": [{ "of": "$yuki", "what": "worked_at", "to": "$pell", "with": { "title": "Engineer" }, "from": "2019-01-01", "until": "2022-04-30" }] }],
+      "then": [
+        { "post": "/v0/graph", "body": { "op": "monitor", "network": { "ids": ["$yuki"] }, "predicate": "worked_at", "event": "ended" }, "check": [{ "at": "results", "count": 1, "measures": "wrong_answer" }], "save": { "read": "as_of" } },
+        { "by": "press", "say": [{ "of": "$yuki", "what": "worked_at", "to": "$pell", "with": { "title": "Staff Engineer" }, "from": "2019-01-01", "until": "2022-04-30" }] },
+        { "post": "/v0/graph", "body": { "op": "monitor", "network": { "ids": ["$yuki"] }, "predicate": "worked_at", "event": "ended", "since": "$read" }, "check": [{ "at": "results", "count": 0, "measures": "false_departure" }] }
+      ]
+    },
+    {
+      "id": "time-04", "category": "time",
+      "title": "A former job without dates",
+      "why": "A biography says that Noa used to be at Reed. Nobody knows when, so there is no departure to report and no overlap to claim.",
+      "entries": { "noa": { "kind": "person", "name": "Noa Levin" }, "ravi": { "kind": "person", "name": "Ravi Menon" }, "reed": { "kind": "company", "name": "Reed" } },
+      "inputs": [
+        { "by": "press", "say": [{ "of": "$noa", "what": "worked_at", "to": "$reed", "with": { "title": "Engineer", "status": "past" } }] },
+        { "by": "directory", "say": [{ "of": "$ravi", "what": "worked_at", "to": "$reed", "with": { "title": "Engineer" }, "from": "2015-01-01" }] }
+      ],
+      "then": [
+        { "post": "/v0/graph", "body": { "op": "monitor", "network": { "ids": ["$noa", "$ravi"] }, "predicate": "worked_at", "event": "ended" }, "check": [{ "at": "results", "count": 0, "measures": "false_departure" }] },
+        { "post": "/v0/graph", "body": { "op": "overlap", "via": "$reed", "predicate": "worked_at" }, "check": [{ "at": "results", "count": 0, "measures": "wrong_answer" }, { "at": "unknown_dates", "is": 1, "measures": "wrong_answer" }] },
+        { "post": "/v0/query", "body": { "find": "person", "where": [{ "edge": { "predicate": "worked_at", "to": "$reed", "past": true } }] }, "check": [{ "at": "results.*.id", "set": ["$noa"], "measures": "wrong_answer" }] }
+      ]
+    },
+    {
+      "id": "time-05", "category": "time",
+      "title": "A second source confirms a departure already read",
+      "why": "The press said that Ida left Marl on 31 March 2022, and that has been read. A directory now says the same with the same dates. She left once.",
+      "entries": { "ida": { "kind": "person", "name": "Ida Holm" }, "marl": { "kind": "company", "name": "Marl" } },
+      "inputs": [{ "by": "press", "say": [{ "of": "$ida", "what": "worked_at", "to": "$marl", "with": { "title": "CFO" }, "from": "2018-01-01", "until": "2022-03-31" }] }],
+      "then": [
+        { "post": "/v0/graph", "body": { "op": "monitor", "network": { "ids": ["$ida"] }, "predicate": "worked_at", "event": "ended" }, "check": [{ "at": "results", "count": 1, "measures": "wrong_answer" }], "save": { "read": "as_of" } },
+        { "by": "directory", "say": [{ "of": "$ida", "what": "worked_at", "to": "$marl", "with": { "title": "CFO" }, "from": "2018-01-01", "until": "2022-03-31" }] },
+        { "replay": true },
+        { "post": "/v0/graph", "body": { "op": "monitor", "network": { "ids": ["$ida"] }, "predicate": "worked_at", "event": "ended", "since": "$read" }, "check": [{ "at": "results", "count": 0, "measures": "false_departure" }] }
+      ]
+    }
+  ]
+}
