@@ -685,7 +685,7 @@ App keys (§26) open the reads and `run`.
 | `graph` | `query: {find, where, limit}`, `links: [{dir, predicates}]` | as `POST /v0/graph`; the links are in each result's `context` |
 | `connections` | `question`: a body of `POST /v0/graph` | its answer |
 
-- Every block may have a `title`, a `note` and a `width` (`full` or `half`). At most 24 blocks and 64,000 characters of JSON.
+- Every block may have a `title`, a `note` and a `width` (`full` or `half`). At most 24 blocks and 64,000 characters of JSON a page, and 300 pages a space.
 - In `gte`, `lte`, `from`, `to` and `since` a date may be `now`, `today`, `week`, `month` or `year` (the start of each, where the person is), with an offset in `min`, `h`, `d`, `w`, `m` (months) or `y`: `today-7d`, `month-1m`, `now-15min`. It becomes a date each time the block runs. `lte` on a day includes that day.
 - A page is saved only when all its questions can be asked. The error names the block.
 - The explorer asks again a moment after something changes, and each minute.

@@ -13,15 +13,18 @@ import { createHash } from 'node:crypto';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, RouteDeps } from '../app.js';
-import { can, forbidden, localIdPrefix, privateLayers, readView, requireCan, requireRole, TEAM_ID_PREFIX, type Principal } from '../auth.js';
+import { forbidden, localIdPrefix, readView, requireCan, requireRole, TEAM_ID_PREFIX, type Principal } from '../auth.js';
 import { newId, parse } from '../crm/util.js';
 import type { Tx } from '../db.js';
 import { badRequest, notFound } from '../errors.js';
 import { forgetClaims } from '../forget.js';
 import { checkPage, pageSchema, runBlock, runSchema, type Page } from '../pages.js';
-import { parseLayer, type AccountActor } from '../writer.js';
+import { parseLayer } from '../writer.js';
+import { accountActor } from './accounts.js';
 
 export const PAGE_KIND = '@page';
+/** Of one person, or of the team. */
+const MAX_PAGES = 300;
 const ID = 'local:view:';
 const space = z.enum(['me', 'team']);
 type SpaceId = z.infer<typeof space>;
@@ -56,7 +59,7 @@ const full = (r: Row) => ({ ...summary(r), blocks: r.page.blocks, can_undo: r.pr
 const read = (tx: Tx, id?: string) => tx<Row[]>`
   select v.view_id, v.layer_id, v.page, v.previous, v.changed_by, a.name as changer, v.via, v.updated_at
   from view_page v left join account a on a.id = v.changed_by
-  ${id === undefined ? tx`` : tx`where v.view_id = ${id}`} order by lower(v.page->>'name'), v.view_id limit 500`;
+  ${id === undefined ? tx`` : tx`where v.view_id = ${id}`} order by lower(v.page->>'name'), v.view_id limit ${2 * MAX_PAGES}`;
 
 export function pageRoutes(deps: RouteDeps) {
   const { db, vocab, writer } = deps;
@@ -90,7 +93,11 @@ export function pageRoutes(deps: RouteDeps) {
    */
   async function save(p: Principal, layer: string, id: string, page: Page, made: boolean): Promise<Row> {
     checkPage(page, await vocab.get());
-    const actor: AccountActor = { kind: 'user', userId: p.viewer!, team: can(p, 'closed').team, visible: await privateLayers(db, p) };
+    const actor = await accountActor(deps, p);
+    if (made) {
+      const [{ n }] = (await db.withView({ visible: [layer], writable: [] }, (tx) => tx`select count(*)::int as n from view_page where layer_id = ${layer}`)) as unknown as [{ n: number }];
+      if (n >= MAX_PAGES) throw badRequest(`at most ${MAX_PAGES} views; delete one that is no longer used`);
+    }
     const claim = (predicate: string, value: string) => ({ subject: { mint: { id, kind: 'view' } }, predicate, value, source_ref: id });
     const named = [claim('view_name', page.name), claim('view_kind', PAGE_KIND)];
     if (made) await writer.write({ layer, claims: named }, actor);

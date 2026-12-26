@@ -3,7 +3,7 @@
  * response a caller was not meant to see carries a word from a private layer. A new route must be
  * added to ROUTES; the first test fails until it is.
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GRAPH_ROLES } from '../src/auth.js';
 import { ADMIN, INGEST, nameClaim, setupApp, uid } from './helpers.js';
 
@@ -278,6 +278,11 @@ beforeAll(async () => {
   for (const [space, word, who] of [['me', OWN_WORD, headers.owner], ['team', TEAM_WORD, headers.steward]] as const) {
     expect((await t.post('/v0/views', { space, name: word, blocks: [{ show: 'text', text: word }] }, who)).status).toBe(201);
   }
+});
+
+// The other suites share this database, and see what the team has.
+afterAll(async () => {
+  for (const { id, name } of (await t.get('/v0/views', headers.steward)).body.views) if (name === TEAM_WORD) await t.del(`/v0/views/${id}`, headers.steward);
 });
 
 describe('every route, every caller', () => {
