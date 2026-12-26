@@ -123,6 +123,8 @@ asBlock(question, filled.request);                               // a block for 
 - `filled.json`: values, and the exact request each gives.
 - `invalid.json`: what is refused, and the paths named.
 
+[`contracts/templates/venture/`](../contracts/templates/venture/) holds the questions about founders and investors, with their expected answers. They are the ones to install; `core/founders.json` is only an example.
+
 ## Versions
 
 - A server reads the versions it knows and refuses the rest. It never skips a field it does not know, since that could change what a question means.
