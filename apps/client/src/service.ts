@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { command } from './command.js';
 import { stateDir, writePrivate } from './files.js';
 
 const LABEL = 'dev.rebox.client';
@@ -81,9 +82,9 @@ export function startService(): void {
   if (process.platform === 'linux') {
     writePrivate(unitPath(), unit(process.execPath, program(), logPath(), environment()));
     if (quiet('systemctl', ['--user', 'daemon-reload']) && quiet('systemctl', ['--user', 'enable', UNIT]) && quiet('systemctl', ['--user', 'restart', UNIT])) return;
-    throw new Error('systemd did not start it here. Keep "rebox-client run" running some other way');
+    throw new Error(`systemd did not start it here. Keep this running some other way: ${command('run')}`);
   }
-  throw new Error('running in the background works on macOS and Linux. Elsewhere, keep "rebox-client run" running');
+  throw new Error(`running in the background works on macOS and Linux. Elsewhere, keep this running: ${command('run')}`);
 }
 
 /** Returns whether there was one. */
