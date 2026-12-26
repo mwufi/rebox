@@ -383,9 +383,10 @@ async function withContext<T extends { entity: EntityRef }>(g: Neighborhood, mat
   return matches.map((m, i) => ({ ...m, context: extra[i]!.facts }));
 }
 
-export async function graphOperation(tx: Tx, vocab: Vocab, q: GraphRequest) {
+/** `asOf` stands in for the time of the transaction (tests with a clock of their own). */
+export async function graphOperation(tx: Tx, vocab: Vocab, q: GraphRequest, asOf?: Date) {
   const g = new Neighborhood(tx, vocab);
-  const [{ at }] = await tx<[{ at: Date }]>`select now() as at`;
+  const at = asOf ?? (await tx<[{ at: Date }]>`select now() as at`)[0].at;
   const now = at.getTime();
   const base = { op: q.op, as_of: asIso(now) };
   let matches: Match[];

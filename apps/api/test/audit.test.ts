@@ -54,6 +54,8 @@ const ELSEWHERE = [
   /^(POST|PUT|DELETE) \/v0\/views/,
   // Someone's own connection is nobody else's business.
   /^\w+ \/v0\/connections/,
+  // What someone has the server watch for them, too.
+  /^\w+ \/v0\/me\/monitors/,
   /^\w+ \/internal\//,
   /^(GET|POST) \/auth\//,
   /^POST \/v0\/auth\/(start|invite)$/,

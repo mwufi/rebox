@@ -105,6 +105,7 @@ A network can also be `{"list":"local:list:…"}` or `{"ids":["…"]}`. The netw
 - `event_at` is when the change happened. `during` filters that date.
 - `noticed_at` is the later of the event and the time Rebox recorded that boundary. `since` is an exclusive cutoff on this value. For late reports about older events, choose **All dates**.
 - The web app checks saved monitors while visible and shows counts in the sidebar. **Mark all read** saves the complete answer's `as_of` as the new cutoff. It is unavailable for partial answers. An API client can keep the same cutoff between polls. Monitors read currently visible links. Withdrawn facts disappear. There are no email or push notifications.
+- To have the server watch a list while no browser is open, a program can use `POST /v0/me/monitors` ([CONTRACTS.md §29](CONTRACTS.md)). The app has no button for it yet.
 
 ## What the evidence means
 
