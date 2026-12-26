@@ -194,7 +194,7 @@ describe('DataTable', () => {
     const input = await screen.findByRole('textbox', { name: 'Note for Company 2' });
     fireEvent.change(input, { target: { value: 'call back' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(onEdit).toHaveBeenCalledWith('c2', 'note', 'call back');
+    expect(onEdit).toHaveBeenCalledWith('c2', 'note', 'call back', 'note 2');
     expect(screen.getByText('call back')).toBeTruthy();
   });
 

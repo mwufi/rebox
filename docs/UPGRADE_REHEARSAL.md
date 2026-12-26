@@ -10,6 +10,8 @@ What happens when a server from before the programmable graph moves to a later v
 | `d2d7e28` (PR 124) | `42253d7` (PR 131) | 0081 to 0123, 14 of them | 201,031 | 52 of 52 |
 | `d2d7e28` (PR 124) | `a1f39a3` (PR 127) | 0081 to 0095, 7 of them | 2,041 | 51 of 51 |
 | `a1f39a3` (PR 127) | `42253d7` (PR 131) | 0100 to 0123, 7 of them | 2,041 | 51 of 51 |
+| `d2d7e28` (PR 124) | `8ddf874` (the safer upgrade command) | 0081 to 0140, 16 of them | 2,041 | 52 of 52 |
+| `89e9522` (the safer upgrade command) | `8ddf874` | none; it tests the command | 2,041 | 53 of 53 |
 
 Run on 26 December 2026. The times and sizes below are from the first row.
 
@@ -19,7 +21,7 @@ Run on 26 December 2026. The times and sizes below are from the first row.
 
 1. **Write down where you are.** `./rebox status` gives the version, the size of the database and the free disk. Keep at least the size of the database plus three backups free.
 2. **Prove that a backup opens.** Run `./rebox backup`, copy the file to another machine, and restore it there with the version you run today. Open a private list and a team note, not only the start page.
-3. **Pause every writer.** `./rebox bots off` if they are on, then `docker stop rebox-api-1`. The graph is offline from here. Without this step the old version goes on accepting changes after the backup is made (see [below](#changes-made-after-the-backup)).
+3. **Pause every writer, if your version is older than this page.** `./rebox bots off` if they are on, then `docker stop rebox-api-1`. The graph is offline from here. A version that has this page in its `docs` folder does this by itself. An older one goes on accepting changes after the backup is made (see [below](#changes-made-after-the-backup)), and it is the version you leave that runs the upgrade.
 4. **Upgrade** to a named version: `./rebox upgrade v1.2.0`, or in a git clone check that version out and run `./rebox upgrade`.
 5. **Note the backup** it prints, `rebox-…-before-upgrade.tar`, and copy it off the machine. It is the way back.
 6. **Check.** `./rebox status` ends with "no problems found". Sign in, open a private list, a saved view and a team note, and look at the same pages signed out.
@@ -31,7 +33,7 @@ Go back if the upgrade says the version did not start, if `./rebox status` repor
 ./rebox rollback
 ```
 
-After a failure, do that **before** you try another version. If you already tried one, `rollback` leads to the version that failed. Then go back by hand, with the version and the backup you noted:
+From a version older than this page, do that **before** you try another version after a failure. If you already tried one, `rollback` leads to the version that failed. Then go back by hand, with the version and the backup you noted:
 
 ```bash
 ln -sfn versions/<old version> current
@@ -74,7 +76,7 @@ The old server is filled through its own API: two templates, an owner, an editor
 - **Rollback, and a second upgrade after it.** The rollback brings back every row and every answer. The second upgrade gives the same result as the first.
 - **Three failures.** A server that exits after its migrations ran, a migration that fails, and a fixed version on top of that one. Each ends with every row back.
 
-`scripts/test-selfhost.sh` already covers the install, HTTPS, encrypted and damaged backups, a migration that fails, and data from before migration 0011. It upgrades a version to a copy of itself and looks at one name, so it does not run real migrations over a filled graph, compare what people can see, try a server that does not start, or measure anything.
+`scripts/test-selfhost.sh` already covers the install, HTTPS, encrypted and damaged backups, a migration that fails, and data from before migration 0011. It upgrades a version to a copy of itself and looks at a name or two, so it does not run real migrations over a filled graph, compare what people can see, try a server that does not start, or measure anything.
 
 ## What the old data cannot tell
 
@@ -84,18 +86,15 @@ Where 0090 cleared an end date, the real one was never known. For links from bef
 
 ## Changes made after the backup
 
-`./rebox upgrade` makes its backup while the server still runs. With a client adding one entry after another, the old version accepted 10 to 24 more between the backup and the switch. The upgrade kept all of them, and 33 to 51 attempts got no connection. **A rollback drops them**, with everything written on the new version.
+Before this page, `./rebox upgrade` made its backup while the server still ran. With a client adding one entry after another, the old version accepted 10 to 24 more between the backup and the switch. The upgrade kept all of them, and 33 to 51 attempts got no connection. **A rollback drops them**, with everything written on the new version.
 
 They are not gone. The rollback first saves what is there as `rebox-…-before-restore.tar`. The old version refuses to load that file, rightly, because its schema is newer. To get the changes back, upgrade again and run `./rebox restore` with it. That was tested. It replaces the whole graph, so changes made on the old version in the meantime are lost unless you add them again: nothing merges the two.
 
-## Suggested changes
+## Changed because of this
 
-Found by the rehearsal and not made here, because they are in shared files:
+`./rebox upgrade` now downloads first, stops the API and the bots, and only then makes its backup; a rollback and a restore stop them before their backup too. If the backup fails or is interrupted, the same containers start again. A failed upgrade can be tried again, and `rollback` leads to the last version that worked. `scripts/test-selfhost.sh` checks all of it.
 
-1. `./rebox upgrade` should stop `api`, `worker` and `scheduler` before its backup, as `./rebox restore` already does. That closes the gap above and makes step 3 unnecessary. The server is then offline for the length of the backup too.
-2. After a failed upgrade, `./rebox upgrade` with the same version says "Already on …, the newest" and succeeds, though nothing runs. It should try again or point to `rollback`.
-3. After a failed upgrade, a second one overwrites the note that `rollback` follows. It should keep the last version that worked.
-4. The backup that a rollback makes carries the old version's name with the new schema, so refusing it says "this backup is from a newer Rebox" and then names the old one.
+Still open: the backup that a rollback makes carries the old version's name with the new schema, so refusing it says "this backup is from a newer Rebox" and then names the old one.
 
 ## Not tested
 

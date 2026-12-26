@@ -193,6 +193,7 @@ const ROUTES: Walk[] = [
   { route: 'PATCH /v0/crm/:space/fields/:id', allowed: leads },
   { route: 'DELETE /v0/crm/:space/fields/:id', allowed: leads },
   { route: 'POST /v0/crm/:space/pipelines', allowed: leads },
+  { route: 'POST /v0/crm/:space/shortlists', allowed: leads },
   { route: 'PATCH /v0/crm/:space/pipelines/:id', allowed: leads },
   { route: 'DELETE /v0/crm/:space/pipelines/:id', allowed: leads },
   { route: 'GET /v0/crm/:space/pipelines/:id/cards', allowed: team },

@@ -16,11 +16,16 @@ export interface Stage {
   type: 'open' | 'won' | 'lost';
 }
 
+const LAYOUTS = ['board', 'list'] as const;
+export type Layout = (typeof LAYOUTS)[number];
+
 export interface Pipeline {
   id: string;
   name: string;
   kind: string;
   position: number;
+  /** `list`: shown as a list, with each entry on it once. */
+  layout: Layout;
   stages: Stage[];
   cards: number;
 }
@@ -41,7 +46,7 @@ export async function loadSettings(tx: Tx, s: Space): Promise<Settings> {
     tx<{ currency: string }[]>`select currency from crm_space where layer_id = ${s.layer}`,
     loadFields(tx, s),
     tx<Pipeline[]>`
-      select p.id, p.name, p.kind, p.position,
+      select p.id, p.name, p.kind, p.position, p.layout,
              coalesce((select jsonb_agg(jsonb_build_object('id', st.id, 'name', st.name, 'color', st.color, 'type', st.type) order by st.position)
                        from crm_stage st where st.pipeline_id = p.id), '[]') as stages,
              (select count(*)::int from crm_card c where c.pipeline_id = p.id) as cards
@@ -183,7 +188,7 @@ export async function deleteField(tx: Tx, s: Space, id: string): Promise<void> {
 
 const stageInput = z.object({ id: idParam.optional(), name: label(100), color: color.default('slate'), type: z.enum(['open', 'won', 'lost']).default('open') }).strict();
 const stages = z.array(stageInput).min(1).max(50);
-const pipelineInput = z.object({ name: label(100), kind: z.string(), stages: stages.optional() }).strict();
+const pipelineInput = z.object({ name: label(100), kind: z.string(), layout: z.enum(LAYOUTS).default('board'), stages: stages.optional() }).strict();
 
 const DEFAULT_STAGES: z.input<typeof stages> = [
   { name: 'To do', color: 'slate' },
@@ -198,8 +203,8 @@ export async function createPipeline(tx: Tx, s: Space, vocab: Vocab, body: unkno
   await ensureSpace(tx, s);
   const id = newId();
   await tx`
-    insert into crm_pipeline (id, layer_id, name, kind, position, created_by)
-    values (${id}, ${s.layer}, ${p.name}, ${p.kind}, (select coalesce(max(position), -1) + 1 from crm_pipeline where layer_id = ${s.layer}), ${s.account})`;
+    insert into crm_pipeline (id, layer_id, name, kind, layout, position, created_by)
+    values (${id}, ${s.layer}, ${p.name}, ${p.kind}, ${p.layout}, (select coalesce(max(position), -1) + 1 from crm_pipeline where layer_id = ${s.layer}), ${s.account})`;
   await saveStages(tx, s, id, [], p.stages ?? stages.parse(DEFAULT_STAGES));
   return getPipeline(tx, s, id);
 }
@@ -224,13 +229,14 @@ async function saveStages(tx: Tx, s: Space, pipeline: string, before: readonly S
   }
 }
 
-const pipelinePatch = z.object({ name: label(100).optional(), stages: stages.optional(), position: z.number().int().min(0).optional() }).strict();
+const pipelinePatch = z.object({ name: label(100).optional(), layout: z.enum(LAYOUTS).optional(), stages: stages.optional(), position: z.number().int().min(0).optional() }).strict();
 
 export async function updatePipeline(tx: Tx, s: Space, id: string, body: unknown): Promise<Pipeline> {
   requireManage(s);
   const patch = parse(pipelinePatch, body);
   const before = await getPipeline(tx, s, id);
   if (patch.name !== undefined) await tx`update crm_pipeline set name = ${patch.name} where id = ${id}`;
+  if (patch.layout !== undefined) await tx`update crm_pipeline set layout = ${patch.layout} where id = ${id}`;
   if (patch.stages) await saveStages(tx, s, id, before.stages, patch.stages);
   if (patch.position !== undefined) await reorder(tx, s, 'crm_pipeline', id, patch.position);
   return getPipeline(tx, s, id);

@@ -116,7 +116,8 @@ A network can also be `{"list":"local:list:…"}` or `{"ids":["…"]}`. The netw
 - `event_at` is when the change happened. `during` filters that date.
 - `noticed_at` is the later of the event and the time Rebox first recorded that boundary, from any source you can see that still says so. A second source for the same date is not news. `since` is an exclusive cutoff on this value. For late reports about older events, choose **All dates**.
 - The web app checks saved monitors while visible and shows counts in the sidebar. **Mark all read** saves the complete answer's `as_of` as the new cutoff. It is unavailable for partial answers. An API client can keep the same cutoff between polls. Monitors read currently visible links. Withdrawn facts disappear. There are no email or push notifications.
-- To have the server watch a list while no browser is open, a program can use `POST /v0/me/monitors` ([CONTRACTS.md §29](CONTRACTS.md)). The app has no button for it yet.
+- To have the server watch a list while no browser is open, sign in and choose **Follow in inbox** under a monitor of a saved list, for changes that started or ended. It asks from which date on, and that date stays fixed. A monitor that is only saved is not followed.
+- **Inbox** shows what the server found: when it happened, when Rebox learned of it, and the source. **Mark read** holds on every device. **Pause** keeps what was found, and changes recorded meanwhile show up after **Resume**. **Stop** forgets them. The inbox is private, so it is out of sight under Everyone and Team. Programs can use `/v0/me/monitors` ([CONTRACTS.md §29](CONTRACTS.md)).
 
 ## What the evidence means
 
@@ -135,7 +136,7 @@ A difference can be incomplete information. Check the quote and dates before tre
 
 ## Writing and resolving
 
-- `POST /v0/resolve` accepts inputs like `{"kind":"person","keys":{"github":"alex-lab","x_handle":"@alex_v"}}`. Use `id` only for `matched`. Check candidates for `review`. A name alone suggests candidates. Shared addresses and heavily reused identifiers are ignored for automatic matches. The worker holds ambiguous people and authors for review. After resolving the ambiguity, replay the affected source to apply the held observations.
+- `POST /v0/resolve` accepts inputs like `{"kind":"person","keys":{"github":"alex-lab","x_handle":"@alex_v"}}`. Use `id` only for `matched`. Check candidates for `review`. A name alone suggests candidates. Shared addresses and heavily reused identifiers are ignored for automatic matches. An email in common does not join two people whose GitHub, LinkedIn, X or HN accounts differ. The worker holds ambiguous people and authors for review. After resolving the ambiguity, replay the affected source to apply the held observations.
 - Use **Add another period** to record a return. With the writer API, give a new link a stable `value.episode`, for example `{"title":"Director","episode":"second-tenure"}`. Keep that key for corrections, corroboration from another source, and withdrawals. The original link can keep its empty key. A key can contain 1–100 letters, digits, periods, dashes, underscores or colons. Identical keys describe competing accounts of one period. Rebox does not infer that two different dates must be two different jobs.
 - For an undated former role set `value.status` to `past`. Keep `valid_to` empty until there is a source for the date. Use ISO timestamps, UTC by default. A date-only upper bound includes the whole UTC day.
 

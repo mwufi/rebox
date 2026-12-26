@@ -4,12 +4,14 @@ import type { GraphAnswer, GraphQuestion } from '../api';
 import { SkelRows } from '../components/bits';
 import { DraftQuestion } from '../components/DraftQuestion';
 import { KeepQuestion, QueryEditor } from '../components/ExploreActions';
+import { FollowMonitor } from '../components/FollowMonitor';
 import { ExploreFilters } from '../components/ExploreFilters';
 import { ExploreQuestion } from '../components/ExploreQuestion';
 import { ExploreResults } from '../components/ExploreResults';
 import { choices, makeQuestion, operations, selection, type Choices, type Values } from '../lib/explore';
 import { dayText, displayName, kindLabel } from '../lib/format';
 import { useAgain, useApi, useAsync, useDebounced, usePredicates, useTitle } from '../lib/hooks';
+import { followedBy, useFollowed } from '../lib/monitors';
 import { ASK, inputKey, isInputKey, nameOf, useFilled, useQuestions, type InstalledQuestion } from '../lib/questions';
 import { useSession } from '../lib/session';
 import { findView, GRAPH_VIEW, useViews, viewHref } from '../lib/views';
@@ -223,8 +225,11 @@ export default function ExplorePage() {
     setParams(update, { replace: true });
   };
   const since = question?.op === 'monitor' ? question.since : undefined;
+  const { monitors } = useFollowed();
+  // The inbox keeps what has been read of a question the server follows.
+  const inInbox = followedBy(question, monitors)?.state === 'active';
   const mark =
-    saved && saved.params === next.toString() && request.data && question?.op === 'monitor'
+    !inInbox && saved && saved.params === next.toString() && request.data && question?.op === 'monitor'
       ? async () => {
           const newer = new URLSearchParams(next);
           if (p.code) newer.set('code', JSON.stringify({ ...question, since: request.data!.as_of }));
@@ -290,6 +295,7 @@ export default function ExplorePage() {
           </Button>
         </div>
       )}
+      {!drafting && monitor && question && <FollowMonitor key={JSON.stringify([server.key, question])} question={question} />}
       {drafting ? null : failed ? (
         <p className="explore-warning" role="alert">
           {failed}

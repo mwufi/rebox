@@ -434,6 +434,9 @@ const MOVING = {
   activity_hour: 'counts changes', claim_count: 'counts changes', entity_count: 'counts changes',
 };
 const wanted = migrationsOf(to).filter((m) => !migrationsOf(from).includes(m));
+// The version that is left runs the upgrade. An older one keeps the server open during the backup,
+// and forgets the last version that worked when a second upgrade follows a failed one.
+const careful = run('git', ['-C', repo, 'show', `${from.sha}:rebox`]).includes('unfinished=yes');
 const corrects = (n) => wanted.some((m) => m.startsWith(n));
 
 function checkUpgraded(s, g, before, after, when) {
@@ -603,9 +606,11 @@ async function rollbackAndAgain(g, before) {
   const late = a.backups().filter((f) => f.includes('before-restore')).at(-1);
   const about = manifest(join(a.home, 'backups', late));
   check('what was written after the upgrade is in a backup of its own', about.migrations.split(' ').length === migrationsOf(to).length, about);
-  const refused = await a.rebox('restore', join(a.home, 'backups', late), '--yes');
-  check('which the old version refuses to load', refused.code !== 0 && refused.out.includes('from a newer Rebox'), refused.out);
-  note('in the words', refused.out.trim());
+  if (wanted.length) {
+    const refused = await a.rebox('restore', join(a.home, 'backups', late), '--yes');
+    check('which the old version refuses to load', refused.code !== 0 && refused.out.includes('from a newer Rebox'), refused.out);
+    note('in the words', refused.out.trim());
+  }
 
   section(`${say}: the upgrade again, while a client keeps writing`);
   const watch = watchReads(a);
@@ -627,6 +632,7 @@ async function rollbackAndAgain(g, before) {
   for (const x of sent) statuses[x.status] = (statuses[x.status] ?? 0) + 1;
   const lost = accepted.filter((x) => !backedUp.has(id('person', x.slug)));
   note('writes during that upgrade', { sent: sent.length, 'by answer': statuses, 'accepted by the old version after the backup': lost.filter((x) => sent.indexOf(x) < switched).length, 'accepted by the new version': lost.filter((x) => sent.indexOf(x) > switched).length });
+  if (careful) same('no change is accepted between the backup and the switch', [], lost.filter((x) => sent.indexOf(x) < switched));
   const live = `like 'rbx:person:rh-live%'`;
   a.sql(`delete from entity where id ${live}`);
   checkUpgraded(a, g, before, await picture(a, g, before.tables), 'after the second upgrade');
@@ -650,6 +656,7 @@ async function brokenVersion(g, before) {
   check('its own message is shown', bad.out.includes('this version cannot start'), bad.out);
   same('the database is on the new schema already', migrationsOf(to).length, Number(b.sql('select count(*) from schema_migrations')));
   const retry = await b.rebox('upgrade', broken.version);
+  if (careful) check('the same upgrade can be tried again', retry.code !== 0 && retry.out.includes('Trying again'), retry.out);
   note('trying the same upgrade again', { code: retry.code, says: retry.out.trim() });
   const back = await b.rebox('rollback', '--yes');
   same('rollback after a failed start succeeds', 0, back.code);
@@ -670,6 +677,7 @@ async function brokenVersion(g, before) {
   const forward = await b.rebox('upgrade', to.version);
   same('a fixed version starts on what the failed one left', 0, forward.code);
   note('where rollback leads after that', readFileSync(join(b.home, '.rollback'), 'utf8').match(/^version=(.*)$/m)[1]);
+  if (careful) same('rollback still leads to the last version that worked', `version=${from.version}\nbackup=${original}\n`, readFileSync(join(b.home, '.rollback'), 'utf8'));
   run('ln', ['-sfn', `versions/${from.version}`, join(b.home, 'current')]);
   const byHand = await b.rebox('restore', original, '--yes');
   same('pointing current at the old version and restoring the first backup goes all the way back', 0, byHand.code);

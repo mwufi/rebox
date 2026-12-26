@@ -9,8 +9,11 @@ For every entity described by an ``EntityRef`` the resolver decides, in order (C
      Values that identify nobody are left out (``keys.why_shared``, or carried by more than
      ``keys.MAX_HOLDERS`` entities), and so is a match that a stronger key contradicts: another
      Wikidata or Open Library item, or the same X handle on another X account (handles get passed on).
+     People share addresses: an ``email`` in common with somebody whose accounts (``ACCOUNT_KEYS``)
+     differ is held for review, unless an account says who it is.
   2. **Scoped fuzzy.** The ref's ``context`` entities resolved, and a same-kind entity with
-     an equal normalized name has an edge to one of them -> match (confidence 0.8).
+     an equal normalized name has an edge to one of them -> match (confidence 0.8). A person
+     with a different account there (a namesake, or a second account) is held for review.
   3. **Company name** (``company`` refs with no identity key only; persons never). Un-merged
      companies with a visible ``name`` that folds (``names.fold_name``) equal to the ref's.
      A keyed one (with an identity claim) is a target only if *safe*
@@ -98,6 +101,13 @@ select k.p as predicate, k.v as value, c.subject, max(c.updated_at) as seen
 # The stronger keys that can contradict a match, for entities found by pass 1 (and what was merged
 # into them).
 STRONG_FACTS = ("wikidata", "open_library", "x_id")
+# Accounts of a person's own. Two different ones are no proof of two people (somebody may have two
+# GitHub accounts), but they are enough doubt to ask, when all that speaks for a match is something
+# people share: an address in WEAK_KEYS, or a name and a company.
+PEOPLE = frozenset({"person", "author"})
+ACCOUNT_KEYS = ("github", "linkedin", "x_handle", "hn_user")
+WEAK_KEYS = frozenset({"email"})
+KNOWN_KEYS = (*STRONG_FACTS, *ACCOUNT_KEYS)
 STRONG_FACTS_SQL = """
 select f.root, c.predicate, c.value_text as value
   from (select id as root, id as member from unnest(%(ids)s::text[]) as id
@@ -251,7 +261,7 @@ class _Batch:
     seen: dict[tuple[str, str, str], datetime] = field(
         default_factory=dict
     )  # (pred, value, id) -> last claim
-    # (id, predicate) -> values of its strong keys, in the DB and in this batch.
+    # (id, predicate) -> values of its KNOWN_KEYS, in the DB and in this batch.
     strong: dict[tuple[str, str], set[str]] = field(default_factory=dict)
     # Batch-local cache: decisions already made in this batch.
     by_pair: dict[tuple[str, str, str], set[Resolved]] = field(default_factory=dict)  # (kind, pred, value)
@@ -498,7 +508,7 @@ class Resolver:
             or self._company_name(batch, r)
             or self._mint(batch, r, record, ignored)
         )
-        hold = r.kind in {"person", "author"} and d.decision == "review"
+        hold = r.kind in PEOPLE and d.decision == "review"
         batch.res.logs.append(
             LogRow(
                 source_ref=source_ref,
@@ -562,6 +572,7 @@ class Resolver:
         """Pass 1: identity values that already belong to an entity (in the DB or this batch).
         ``ignored`` gets the values that found somebody else, with the reason."""
         found: dict[str, Candidate] = {}
+        doubtful: dict[str, tuple[Candidate, dict[str, Any]]] = {}  # shares an address, has other accounts
         by_handle: dict[str, datetime | None] = {}  # who has the ref's X handle -> since when
         evidence: list[dict[str, Any]] = []
         for pred, value in r.pairs:
@@ -585,10 +596,36 @@ class Resolver:
                         "why": f"different {clash}",
                     }
                     continue
+                if pred in WEAK_KEYS and (other := self._other_account(batch, r, cand.id)):
+                    doubtful[cand.id] = (
+                        cand,
+                        {
+                            "pass": "hard_key",
+                            "predicate": pred,
+                            "value": value,
+                            "entity": cand.id,
+                            "why": f"different {other}",
+                        },
+                    )
+                    continue
                 found.setdefault(cand.id, cand)
                 if pred == "x_handle":
                     by_handle[cand.id] = batch.seen.get((pred, value, cand.id))
                 evidence.append({"pass": "hard_key", "predicate": pred, "value": value, "entity": cand.id})
+        # An account of their own says who it is. Without one, a person decides.
+        doubtful = {i: d for i, d in doubtful.items() if i not in found}
+        if doubtful and not found:
+            return self._pick(
+                batch,
+                r,
+                [c for c, _ in doubtful.values()],
+                [e for _, e in doubtful.values()],
+                confidence=1.0,
+                how="a shared address, with different accounts",
+                hold=True,
+            )
+        for _, e in doubtful.values():
+            ignored[(e["predicate"], e["value"])] = {**e, "pass": "ignored"}
         if not found:
             return None
         if (
@@ -614,6 +651,22 @@ class Resolver:
             if mine and theirs and not mine & theirs:
                 return strong
         return None
+
+    @staticmethod
+    def _other_account(batch: _Batch, r: _Ref, entity_id: str) -> str | None:
+        """An account of a person's own that the ref and an entity both have, and not the same one.
+        None as soon as they have one in common."""
+        if r.kind not in PEOPLE:
+            return None  # a company may run several
+        different = None
+        for key in ACCOUNT_KEYS:
+            mine = {v for p, v in r.pairs if p == key}
+            theirs = batch.strong.get((entity_id, key))
+            if mine and theirs:
+                if mine & theirs:
+                    return None
+                different = different or key
+        return different
 
     def _scoped_fuzzy(self, batch: _Batch, r: _Ref, context_ids: tuple[str, ...]) -> _Decision | None:
         """Pass 2: same kind + same normalized name + an edge (either direction) to a context entity."""
@@ -641,17 +694,25 @@ class Resolver:
         candidates = self._canonicalize(batch, same_name | (local_same - batch.known.keys()))
         candidates.update({i: batch.known[i] for i in local_same if i in batch.known})
         found = {c.id: c for c in candidates.values() if c.kind == r.kind and c.id not in ctx}
-        if found and any(p in STRONG_FACTS for p, _ in r.pairs):
+        if found and any(p in KNOWN_KEYS for p, _ in r.pairs):
             self._load_strong(batch, sorted(found))
             found = {i: c for i, c in found.items() if not self._contradicted(batch, r, "context", i)}
         if not found:
             return None
+        others = {i: other for i in found if (other := self._other_account(batch, r, i))}
         evidence = [
             {"pass": "scoped_fuzzy", "name": r.name_key, "context": list(context_ids), "entity": cid}
+            | ({"why": f"different {others[cid]}"} if cid in others else {})
             for cid in sorted(found)
         ]
         return self._pick(
-            batch, r, list(found.values()), evidence, confidence=FUZZY_CONFIDENCE, how="name within context"
+            batch,
+            r,
+            list(found.values()),
+            evidence,
+            confidence=FUZZY_CONFIDENCE,
+            how="name within context" + (", with different accounts" if others else ""),
+            hold=bool(others),
         )
 
     def _company_name(self, batch: _Batch, r: _Ref) -> _Decision | None:
@@ -768,18 +829,21 @@ class Resolver:
         *,
         confidence: float,
         how: str,
+        hold: bool = False,
     ) -> _Decision:
-        """Multiple people wait for review. Organizations keep their earlier tie-break rule."""
+        """Multiple people wait for review. Organizations keep their earlier tie-break rule.
+        ``hold``: ask even about a single one."""
         candidates.sort(key=lambda c: c.age_key)
         chosen = candidates[0]
         resolved = Resolved(chosen.id, minted=chosen.created_at is None)
-        if len(candidates) == 1:
+        if len(candidates) == 1 and not hold:
             return _Decision(resolved, "matched", confidence, evidence)
         ids = sorted(c.id for c in candidates)
-        outcome = "held for review" if r.kind in {"person", "author"} else f"used the oldest ({chosen.id})"
+        outcome = "held for review" if r.kind in PEOPLE else f"used the oldest ({chosen.id})"
+        match = "entity matches" if len(ids) == 1 else "entities match"
         review = ReviewRow(
             entity_ids=ids,
-            reason=f"{len(ids)} {r.kind} entities match by {how}, {outcome}",
+            reason=f"{len(ids)} {r.kind} {match} by {how}, {outcome}",
             evidence=evidence,
         )
         return _Decision(resolved, "review", AMBIGUOUS_CONFIDENCE, evidence, review)
@@ -821,7 +885,7 @@ class Resolver:
             holders = batch.by_pair.setdefault((r.kind, p, v), set())
             if len(holders) <= MAX_HOLDERS:
                 holders.add(resolved)
-            if p in STRONG_FACTS:
+            if p in KNOWN_KEYS:
                 batch.strong.setdefault((resolved.id, p), set()).add(v)
         if not r.pairs and (key := self._name_key(r, context_ids, record)):
             batch.by_name.setdefault(key, resolved)
@@ -899,7 +963,7 @@ class Resolver:
 
     @staticmethod
     def _load_strong(batch: _Batch, ids: list[str]) -> None:
-        facts = batch.conn.execute(STRONG_FACTS_SQL, {"ids": ids, "preds": list(STRONG_FACTS)}).fetchall()
+        facts = batch.conn.execute(STRONG_FACTS_SQL, {"ids": ids, "preds": list(KNOWN_KEYS)}).fetchall()
         for f in facts:
             batch.strong.setdefault((f["root"], f["predicate"]), set()).add(f["value"])
 

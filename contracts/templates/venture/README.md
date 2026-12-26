@@ -7,7 +7,7 @@ Two template files in the format of [docs/TEMPLATES.md](../../../docs/TEMPLATES.
 | `founders.json` | People and companies | former job, employer and founding years; founders who used to work at a company; who worked there at the same time; shared contacts; a path to a person or firm |
 | `investors.json` | Funds and rounds | firms at a stage, in any or some years; funds; people; who is named in a company's rounds; who invested in it directly |
 
-Four of them also go on a page: founders who used to work here, investors in its rounds and direct investors on a company, and who worked at the same time on a person. Each needs nothing but that entry.
+Three of them also go on a page: founders who used to work here and investors in its rounds on a company, and who worked at the same time on a person. Each needs nothing but that entry. Direct investors do not, because a company's page lists them already.
 
 `fixture.json` adds synthetic entries for what the sample lacks. `expected.json` has the values, the exact request and the exact answers of each question. `shared_contacts` is not in it, because contacts are private and nobody who is signed out has an answer. `apps/api/test/template-venture.test.ts` checks all of it:
 

@@ -221,8 +221,8 @@ ClaimInput = {"subject": EntityRef, "predicate": str, "object": EntityRef | None
 Extractors emit identity facts as ordinary claims too (e.g. a `wikidata` claim), so identities are queryable.
 
 **Resolver** (worker, reads DB as `rebox_app` with all public layers visible): for each unresolved EntityRef, in order:
-1. **hard keys**: normalized identity value matches an existing identity claim → that entity (following `merged_into`). Several distinct entities open an `ambiguous_match` review. People and authors wait for review before claims are written. Other kinds keep the oldest candidate while pending. Set aside, with the reason in the log row's evidence: a value more than 5 entities carry, a different `wikidata` or `open_library` ID, and a conflicting `x_id` for a person or an `x_handle` match. If one handle belongs to several X accounts, a mention of the bare handle means the account seen with it last.
-2. **scoped fuzzy**: if `context` entities resolved, a same-kind entity with equal normalized name that has any edge to a context entity → match (confidence 0.8).
+1. **hard keys**: normalized identity value matches an existing identity claim → that entity (following `merged_into`). Several distinct entities open an `ambiguous_match` review. People and authors wait for review before claims are written. Other kinds keep the oldest candidate while pending. Set aside, with the reason in the log row's evidence: a value more than 5 entities carry, a different `wikidata` or `open_library` ID, and a conflicting `x_id` for a person or an `x_handle` match. If one handle belongs to several X accounts, a mention of the bare handle means the account seen with it last. A person or author who shares only an `email` with an entity, and has another `github`, `linkedin`, `x_handle` or `hn_user` than it, waits for review too, also when it is the only match: people share addresses. An account in common settles it. `POST /v0/resolve` and everything added by hand follow the same rule.
+2. **scoped fuzzy**: if `context` entities resolved, a same-kind entity with equal normalized name that has any edge to a context entity → match (confidence 0.8). A person with another account of one of those four kinds waits for review: a namesake and colleague, or a second account.
 3. **company name** (`company` refs with no identity key; never persons): un-merged companies with a visible public `name` that folds equal (candidates via `search_name`). A keyed candidate is a target only if *safe*: a `wikidata` claim, or a `domain` whose registrable label equals the folded name without spaces/punctuation, or ≥ 5 distinct subjects with non-`follows` edges to it. One keyed and safe → match (0.7). Several keyed with a safe one → the oldest safe one, plus a `possible_duplicate` review item (once per entity set). Else, if the name converges (§3) → the name-only company with the most claims, tie oldest (0.6).
 4. **mint**: deterministic id (section 3).
 Every decision writes `resolution_log`. Batch-local cache so one batch resolves consistently.
@@ -476,7 +476,7 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 - The reason an owner gives is kept with the opaque id. Do not write the person's name in it.
 - What it does not reach: files in the raw store (`RAW_STORE`), backups, copies on other servers, and the text of other entries' facts, such as a milestone that names the person. Takedowns made before migration 0025 do not hold names.
 
-## 21. The CRM (migrations 0030 to 0033)
+## 21. The CRM (migrations 0030 to 0033, 0160)
 
 Private working notes on top of the graph: owners, custom fields, pipelines, notes, tasks and who knows whom, about any entity, public or private. Code: `apps/api/src/crm/`.
 
@@ -498,11 +498,12 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 | `PATCH / {"currency"}` | three-letter code, for display |
 | `POST /templates {"template"}` | adds a template's fields and pipelines; ones already there by name are left alone |
 | `POST /fields {"kind" or "pipeline_id", "name", "type", "options?", "target_kind?", "inverse_name?"}`, `PATCH /fields/:id {"name?", "options?", "inverse_name?", "position?"}`, `DELETE /fields/:id` | a field on every entry of a kind, or on every card of a pipeline; its types are below. The type and `target_kind` cannot change |
-| `POST /pipelines {"name", "kind", "stages?"}`, `PATCH /pipelines/:id {"name?", "stages?", "position?"}`, `DELETE /pipelines/:id` | `stages` is the whole list in order: `[{id?, name, color, type: open\|won\|lost}]`. Leaving out a stage that has cards is a 409 |
+| `POST /pipelines {"name", "kind", "stages?", "layout?"}`, `PATCH /pipelines/:id {"name?", "stages?", "layout?", "position?"}`, `DELETE /pipelines/:id` | `layout` is `board` (the default) or `list`. `stages` is the whole list in order: `[{id?, name, color, type: open\|won\|lost}]`. Leaving out a stage that has cards is a 409 |
+| `POST /shortlists {"name", "kind", "entities?"}` | stewards: a pipeline with `layout: "list"`, outreach stages, a text field "Team note" and a card for each entity, all or nothing → `{pipeline, added}`. 409 when a pipeline has the name |
 | `GET /pipelines/:id/cards?owner&stage&after&limit` | `{pipeline, stages: [{id, count, total}], cards}`. `limit` is per stage (200); `stage` + `after` page through one |
-| `POST /pipelines/:id/cards {"entity", "stage?", "title?", "value?", "owner?", "values?"}` | one entity can have several cards on a pipeline: one per round |
+| `POST /pipelines/:id/cards {"entity", "stage?", "title?", "value?", "owner?", "values?"}` | one entity can have several cards on a pipeline: one per round. On a `list` it has one, and a second is a 409 |
 | `POST /pipelines/:id/cards/many {"entities", "stage?"}` | up to 500; a card for each one that has none there yet → `{added, already}` |
-| `PATCH /cards {"ids", "patch": {"stage?", "before?", "title?", "value?", "owner?", "values?"}}` | up to 500 cards of one pipeline. `before` is a card id, or null for last |
+| `PATCH /cards {"ids", "patch": {"stage?", "before?", "title?", "value?", "owner?", "values?"}, "revisions?": {<card id>: revision}}` | up to 500 cards of one pipeline. `before` is a card id, or null for last. 409 `stale` when a card is no longer at the revision given, with those `cards` as they are now; then nothing has changed |
 | `POST /cards/remove {"ids"}` | |
 | `POST /entries {"entity"}` or `{"kind", "name?", "keys?": {"domain": "acme.com"}}`, plus `"owner?"`, `"values?"` | adds to the space → `{id, created, added}` (`created`: a new private entity) |
 | `POST /edits {"changes": [Change], "new?", "note?", "source?"}` | the body of `POST /v0/edits` (§19), written where only the space reads it → `{published: true, entities, action}`. `set` puts the space's own fact in front of the public one; `remove` takes back only what the space itself said. A subject or object may be any entity the space sees, `local:` ids too. A new entity gets the space's `local:` id; 409 `exists` with `entities` when the space already sees one with the same key. In `team` it is one action in the entity's history, which `POST /v0/edits/:action/undo` takes back |
@@ -515,6 +516,19 @@ All paths are under `/v0/crm/:space`, where `:space` is `team` or `me`. 401 with
 | `GET /tasks?entity&assignee&status`, `POST /tasks {"title", "due_on?", "assignee?", "entries?"}`, `PATCH /tasks/:id {"done?", ...}`, `DELETE /tasks/:id` | assigned to the caller unless `assignee` says otherwise (null = nobody) |
 | `GET /activity?entity&cursor&limit` | who changed what, newest first |
 | `GET /export.csv?kind` or `?pipeline`, `GET /export.json` | one table, or everything in the space |
+
+**Shortlists.** A shortlist is a Team pipeline shown as a list; assignee is the card's `owner`, status its stage, next step the entry's earliest open task.
+
+- A card's `revision` covers what people set on it: stage, title, value, owner and fields. It does not change when a card is moved within its stage or a task is added. Without `revisions` the last change wins, as before.
+- A shortlist and a person's own list (§16) never follow each other. The explorer copies chosen entries from one to the other. To the team it copies no list name, note or `local:` entry of the person's; to their own list it copies only `rbx:` entries, without anything the team keeps about them.
+- There is no link to a shortlist. To show a part of it outside, a member copies entries to a list of their own and shares that snapshot (§25).
+
+| | Shortlist, assignee, status, notes, tasks | A member's own copy | The link |
+| --- | --- | --- | --- |
+| Editor, steward, owner | reads and changes | only their own | reads |
+| Member, or somebody taken off the team | no | only their own | reads |
+| Visitor on a public graph | no | no | reads the reviewed title and public entries, until it is revoked |
+| Visitor on a private graph | no | no | no |
 
 **Field types.** `GET /` lists the ones a server has as `field_types`; without that list they are the first ten here.
 

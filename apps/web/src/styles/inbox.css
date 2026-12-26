@@ -1,0 +1,84 @@
+.inbox-body {
+  max-width: 880px;
+  padding: 12px var(--gutter) 64px;
+}
+.inbox-list {
+  padding: 24px 0 20px;
+  border-bottom: 1px solid var(--rule);
+}
+.inbox-list > header {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+.inbox-list > header > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.inbox-list h2 {
+  font-size: var(--t-lg);
+  overflow-wrap: anywhere;
+}
+.inbox-list > p {
+  margin-top: 10px;
+  padding: 0;
+}
+.inbox-events {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.inbox-event {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+  padding: 14px 0;
+  border-top: 1px solid var(--rule-2);
+}
+.inbox-event .proof-list li {
+  padding: 2px 0 0;
+  border: 0;
+}
+.inbox-event .proof-detail {
+  justify-content: flex-start;
+}
+.inbox-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  color: var(--ink-2);
+  font-size: var(--t-sm);
+}
+.inbox-event:not([data-read]) .inbox-dates time {
+  font-weight: 600;
+  color: var(--ink);
+}
+.inbox-late {
+  color: var(--warn);
+}
+.inbox-more {
+  display: flex;
+  gap: 8px;
+}
+.inbox-more > .ghost:first-child {
+  margin-left: -8px;
+}
+@media (max-width: 700px) {
+  .inbox-list > header {
+    flex-wrap: wrap;
+  }
+  .inbox-list > header > div:first-child {
+    flex-basis: 100%;
+  }
+  .inbox-list > header .btn:first-of-type {
+    margin-left: -8px;
+  }
+  .inbox-event {
+    grid-template-columns: 32px minmax(0, 1fr);
+  }
+  .inbox-event > .btn {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
