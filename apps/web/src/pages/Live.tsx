@@ -37,7 +37,7 @@ export function happened(h: Happening, preds?: PredicateIndex): string {
   if (h.what !== 'changed') return DONE[h.what];
   const labels = [...new Set(h.predicates.map((p) => labelOf(p, preds)))];
   if (!labels.length) return DONE.changed;
-  return labels.slice(0, 2).join(', ') + (labels.length > 2 ? ` and ${labels.length - 2} more` : '');
+  return labels.length > 2 ? `${labels.length} fields` : labels.join(', ');
 }
 
 function Row({ h, fresh, preds }: { h: Happening; fresh: boolean; preds: PredicateIndex }) {
