@@ -1,0 +1,32 @@
+{
+  "identity-02": {
+    "fails": ["founder + engineer"],
+    "what": "Two people with one name at one company become one entry, even though each record has a different GitHub account.",
+    "where": "apps/worker/rebox_worker/resolve.py, _scoped_fuzzy: only a different Wikidata, Open Library or X account number stops a match by name and company.",
+    "for": ["10"]
+  },
+  "identity-06": {
+    "fails": ["mina + joon"],
+    "what": "Two people who share an email address become one entry, although their names and LinkedIn pages differ.",
+    "where": "apps/worker/rebox_worker/resolve.py, _hard_keys: one shared email is enough. Only mailboxes such as info@ are left out (keys.py).",
+    "for": ["10"]
+  },
+  "identity-09": {
+    "fails": ["step 1"],
+    "what": "The same when people are added to a private space: adding Joon quietly gives his LinkedIn page to Mina's entry.",
+    "where": "apps/api/src/matching.ts, inspectKeys: a single candidate is taken when no Wikidata, Open Library or X account number differs.",
+    "for": ["10", "13"]
+  },
+  "time-05": {
+    "fails": ["step 4 check 1"],
+    "what": "A departure that has been read is reported again when a second source confirms it with the same dates.",
+    "where": "apps/api/src/graph/operations.ts, monitor: noticed_at comes from the claim that wins now, and the newest source wins. The first time anyone recorded this ending is not used.",
+    "for": ["03", "11"]
+  },
+  "evidence-03": {
+    "fails": ["step 2 check 1", "step 3 check 1", "step 3 status"],
+    "what": "When one bot takes back its own statement, a fact that another source still states disappears, with its evidence.",
+    "where": "apps/api/src/fold.ts, winnerOrder: the newest claim wins, and a withdrawal counts as a claim. docs/GRAPH.md says so, so this is a question about the contract first: should a bot's withdrawal hide what others say?",
+    "for": ["11"]
+  }
+}

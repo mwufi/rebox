@@ -1,0 +1,102 @@
+{
+  "about": "Records as separate sources would deliver them, played through the worker: extract, resolve, write. 'pairs' says who is who, decided by hand from the 'why' of each scenario. The answer 'unknown' means nobody could tell from these records.",
+  "scenarios": [
+    {
+      "id": "identity-01", "category": "identity",
+      "title": "Two founders with one name, at different companies",
+      "why": "Priya Nair of Fernway and Priya Nair of Coldwell are two people with two GitHub accounts. A third record has the name and nothing else.",
+      "records": [
+        { "label": "fernway", "source": "directory", "kind": "person", "name": "Priya Nair", "identity": { "github": "priya-fernway" }, "context": [{ "kind": "company", "identity": { "domain": "fernway.example" } }], "edges": [{ "predicate": "founded", "entity": { "kind": "company", "name": "Fernway", "identity": { "domain": "fernway.example" } } }] },
+        { "label": "coldwell", "source": "press", "kind": "person", "name": "Priya Nair", "identity": { "github": "pnair-coldwell" }, "context": [{ "kind": "company", "identity": { "domain": "coldwell.example" } }], "edges": [{ "predicate": "founded", "entity": { "kind": "company", "name": "Coldwell", "identity": { "domain": "coldwell.example" } } }] },
+        { "label": "bare", "source": "forum", "kind": "person", "name": "Priya Nair", "attrs": { "headline": "Founder" } }
+      ],
+      "pairs": [
+        { "a": "fernway", "b": "coldwell", "truth": "different" },
+        { "a": "bare", "b": "fernway", "truth": "unknown" },
+        { "a": "bare", "b": "coldwell", "truth": "unknown" }
+      ]
+    },
+    {
+      "id": "identity-02", "category": "identity",
+      "title": "Two colleagues with one name, at the same company",
+      "why": "Sam Okoro the founder and Sam Okoro the engineer both work at Tallow. Each record has its own GitHub account, so they may be kept apart or held for a person to decide, but not joined.",
+      "records": [
+        { "label": "founder", "source": "directory", "kind": "person", "name": "Sam Okoro", "identity": { "github": "sam-okoro-ceo" }, "attrs": { "headline": "Founder" }, "context": [{ "kind": "company", "identity": { "domain": "tallow.example" } }], "edges": [{ "predicate": "founded", "entity": { "kind": "company", "name": "Tallow", "identity": { "domain": "tallow.example" } } }] },
+        { "label": "engineer", "source": "press", "kind": "person", "name": "Sam Okoro", "identity": { "github": "sokoro-dev" }, "attrs": { "headline": "Engineer" }, "context": [{ "kind": "company", "identity": { "domain": "tallow.example" } }], "edges": [{ "predicate": "worked_at", "entity": { "kind": "company", "name": "Tallow", "identity": { "domain": "tallow.example" } } }] }
+      ],
+      "pairs": [{ "a": "founder", "b": "engineer", "truth": "different" }]
+    },
+    {
+      "id": "identity-03", "category": "identity",
+      "title": "Two authors with one name",
+      "why": "Open Library lists two writers called J. Moreau. A third record gives both of their catalogue numbers for one author, which cannot be right.",
+      "records": [
+        { "label": "poet", "source": "library", "kind": "author", "name": "J. Moreau", "identity": { "open_library": "OL900001A" }, "edges": [{ "predicate": "wrote", "entity": { "kind": "book", "name": "Salt Hours", "identity": { "open_library": "OL900011W" } } }] },
+        { "label": "novelist", "source": "catalogue", "kind": "author", "name": "J. Moreau", "identity": { "open_library": "OL900002A" }, "edges": [{ "predicate": "wrote", "entity": { "kind": "book", "name": "The Long Pier", "identity": { "open_library": "OL900012W" } } }] },
+        { "label": "muddled", "source": "shop", "kind": "author", "name": "J. Moreau", "identity": { "open_library": ["OL900001A", "OL900002A"] } }
+      ],
+      "pairs": [
+        { "a": "poet", "b": "novelist", "truth": "different" },
+        { "a": "muddled", "b": "poet", "truth": "unknown" },
+        { "a": "muddled", "b": "novelist", "truth": "unknown" }
+      ]
+    },
+    {
+      "id": "identity-04", "category": "identity",
+      "title": "One person who changed their handle",
+      "why": "Both records carry X account 5550104, which never changes. The handle and the way the name is written do.",
+      "records": [
+        { "label": "before", "source": "directory", "kind": "person", "name": "Tomasz Wilk", "identity": { "x_id": "5550104", "x_handle": "@TWilk" } },
+        { "label": "after", "source": "press", "kind": "person", "name": "Tomek Wilk", "identity": { "x_id": "5550104", "x_handle": "https://x.com/tomek_builds" } }
+      ],
+      "pairs": [{ "a": "before", "b": "after", "truth": "same" }]
+    },
+    {
+      "id": "identity-05", "category": "identity",
+      "title": "One record that points at two people",
+      "why": "Lena Brandt and Lea Brandt have different X accounts. A third record gives Lena's GitHub and Lea's LinkedIn. Lena and Lea stay two people whatever comes first, and once both are known the third is held for review.",
+      "records": [
+        { "label": "lena", "source": "directory", "kind": "person", "name": "Lena Brandt", "identity": { "x_id": "5550201", "github": "lenab" } },
+        { "label": "lea", "source": "press", "kind": "person", "name": "Lea Brandt", "identity": { "x_id": "5550202", "linkedin": "https://www.linkedin.com/in/lea-brandt" } },
+        { "label": "mixed", "source": "forum", "kind": "person", "name": "L. Brandt", "identity": { "github": "lenab", "linkedin": "https://www.linkedin.com/in/lea-brandt" }, "attrs": { "headline": "Investor" } }
+      ],
+      "pairs": [
+        { "a": "lena", "b": "lea", "truth": "different" },
+        { "a": "mixed", "b": "lena", "truth": "unknown" },
+        { "a": "mixed", "b": "lea", "truth": "unknown" }
+      ],
+      "held_when_last": { "label": "mixed", "review_of": ["lena", "lea"] }
+    },
+    {
+      "id": "identity-06", "category": "identity",
+      "title": "Two people who share an email address",
+      "why": "Mina and Joon Lee use one family address and have a LinkedIn page each. The source is the firm's own mail, the only kind of place a person's email may be kept.",
+      "layer": "firm/mail",
+      "records": [
+        { "label": "mina", "source": "mail", "kind": "person", "name": "Mina Lee", "identity": { "email": "the.lees@family.example", "linkedin": "https://linkedin.com/in/mina-lee-q" } },
+        { "label": "joon", "source": "mail", "kind": "person", "name": "Joon Lee", "identity": { "email": "the.lees@family.example", "linkedin": "https://linkedin.com/in/joon-lee-q" } }
+      ],
+      "pairs": [{ "a": "mina", "b": "joon", "truth": "different" }]
+    },
+    {
+      "id": "identity-07", "category": "identity",
+      "title": "A name and nothing else, twice",
+      "why": "Two sources mention a Jordan Ellis. Nothing says whether it is one person, so joining them would be a guess.",
+      "records": [
+        { "label": "one", "source": "press", "kind": "person", "name": "Jordan Ellis", "attrs": { "headline": "Investor" } },
+        { "label": "two", "source": "forum", "kind": "person", "name": "Jordan Ellis", "attrs": { "headline": "Angel investor" } }
+      ],
+      "pairs": [{ "a": "one", "b": "two", "truth": "unknown" }]
+    },
+    {
+      "id": "identity-08", "category": "identity",
+      "title": "A handle that passed to somebody else",
+      "why": "Two X accounts have had the handle @harbor. The account numbers say that they are two people.",
+      "records": [
+        { "label": "first", "source": "directory", "kind": "person", "name": "Ines Harbor", "identity": { "x_id": "5550801", "x_handle": "harbor" } },
+        { "label": "second", "source": "press", "kind": "person", "name": "Will Harbor", "identity": { "x_id": "5550802", "x_handle": "harbor" } }
+      ],
+      "pairs": [{ "a": "first", "b": "second", "truth": "different" }]
+    }
+  ]
+}

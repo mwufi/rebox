@@ -1,0 +1,84 @@
+{
+  "scenarios": [
+    {
+      "id": "queries-01", "category": "queries",
+      "title": "Books by one of two authors with the same name",
+      "why": "One J. Moreau wrote Salt Hours, the other The Long Pier. Asking for the works of one must not return the other's, and the name alone must not pick one.",
+      "entries": {
+        "poet": { "kind": "author", "name": "J. Moreau {run}" }, "novelist": { "kind": "author", "name": "J. Moreau {run}" },
+        "salt": { "kind": "book", "name": "Salt Hours" }, "pier": { "kind": "book", "name": "The Long Pier" }, "sea": { "kind": "concept", "name": "The sea" }
+      },
+      "inputs": [
+        { "by": "library", "say": [{ "of": "$poet", "what": "wrote", "to": "$salt" }, { "of": "$poet", "what": "open_library", "is": "OL1{run}A" }, { "of": "$salt", "what": "explores", "to": "$sea" }] },
+        { "by": "catalogue", "say": [{ "of": "$novelist", "what": "wrote", "to": "$pier" }, { "of": "$novelist", "what": "open_library", "is": "OL2{run}A" }, { "of": "$pier", "what": "explores", "to": "$sea" }] }
+      ],
+      "then": [
+        { "post": "/v0/graph", "body": { "op": "discover", "find": "book", "where": [{ "edge": { "predicate": "wrote", "dir": "in", "to": "$poet" } }] }, "check": [{ "at": "results.*.entity.id", "set": ["$salt"], "measures": "wrong_answer" }] },
+        { "post": "/v0/resolve", "body": { "kind": "author", "name": "J. Moreau {run}" }, "check": [{ "at": "status", "is": "review", "measures": "false_merge" }, { "at": "candidates.*.entity.id", "set": ["$poet", "$novelist"], "measures": "missed_match" }] },
+        { "post": "/v0/resolve", "body": { "kind": "author", "name": "J. Moreau {run}", "keys": { "open_library": "OL2{run}A" } }, "check": [{ "at": "id", "is": "$novelist", "measures": "missed_match" }] },
+        { "post": "/v0/graph", "body": { "op": "shared", "from": "$poet", "to": "$novelist" }, "check": [{ "at": "results", "count": 0, "measures": "wrong_answer" }] },
+        { "post": "/v0/graph", "body": { "op": "path", "from": "$salt", "to": "$pier", "predicates": ["explores"] }, "check": [{ "at": "results.0.facts.*.subject.id", "set": ["$salt", "$pier"], "measures": "wrong_answer" }] }
+      ]
+    },
+    {
+      "id": "queries-02", "category": "queries",
+      "title": "Former engineers of one company who became founders",
+      "why": "Wes was an engineer at Harbor and later founded a company. Zoe was a designer at Harbor and an engineer elsewhere, so no single job of hers matches. Lars still is an engineer at Harbor.",
+      "entries": {
+        "wes": { "kind": "person", "name": "Wes Adair" }, "zoe": { "kind": "person", "name": "Zoe Blum" }, "lars": { "kind": "person", "name": "Lars Voss" },
+        "harbor": { "kind": "company", "name": "Harbor" }, "other": { "kind": "company", "name": "Otherside" }, "startup": { "kind": "company", "name": "Newly" }
+      },
+      "inputs": [
+        { "by": "press", "say": [{ "of": "$wes", "what": "worked_at", "to": "$harbor", "with": { "title": "Senior Engineer" }, "from": "2015-01-01", "until": "2020-12-31" }, { "of": "$wes", "what": "founded", "to": "$startup", "from": "2021-03-01" }] },
+        { "by": "directory", "say": [{ "of": "$zoe", "what": "worked_at", "to": "$harbor", "with": { "title": "Designer" }, "from": "2015-01-01", "until": "2018-12-31" }, { "of": "$zoe", "what": "worked_at", "to": "$other", "with": { "title": "Engineer" }, "from": "2019-01-01", "until": "2020-12-31" }, { "of": "$zoe", "what": "founded", "to": "$startup", "from": "2021-03-01" }] },
+        { "by": "forum", "say": [{ "of": "$lars", "what": "worked_at", "to": "$harbor", "with": { "title": "Engineer" }, "from": "2016-01-01" }, { "of": "$lars", "what": "founded", "to": "$startup", "from": "2021-03-01" }] }
+      ],
+      "then": [
+        { "post": "/v0/graph", "body": { "op": "discover", "find": "person", "where": [{ "edge": { "predicate": "worked_at", "to": "$harbor", "past": true, "property": { "name": "title", "contains": "engineer" } } }, { "edge": { "predicate": "founded", "start_year": { "from": 2021, "to": 2021 } } }] }, "check": [{ "at": "results.*.entity.id", "set": ["$wes"], "measures": "wrong_answer" }, { "at": "results.*.facts.*.object.id", "set": ["$harbor", "$startup"], "measures": "evidence_mismatch" }] }
+      ]
+    },
+    {
+      "id": "queries-03", "category": "queries",
+      "title": "One person known under two entries, once they are joined",
+      "why": "A steward confirmed that both entries are Mia Sol. Afterwards she counts once, keeps the facts of both, and is not her own colleague.",
+      "accounts": { "stew": "steward" },
+      "entries": {
+        "mia": { "kind": "person", "name": "Mia Sol" }, "twin": { "kind": "person", "name": "M. Sol" }, "abe": { "kind": "person", "name": "Abe Roth" },
+        "vale": { "kind": "company", "name": "Vale" }, "ridge": { "kind": "company", "name": "Ridge" }
+      },
+      "inputs": [
+        { "by": "press", "say": [{ "of": "$mia", "what": "worked_at", "to": "$vale", "from": "2018-01-01", "until": "2020-12-31" }] },
+        { "by": "directory", "say": [{ "of": "$twin", "what": "worked_at", "to": "$vale", "from": "2018-01-01", "until": "2020-12-31" }, { "of": "$twin", "what": "worked_at", "to": "$ridge", "from": "2021-01-01" }] },
+        { "by": "forum", "say": [{ "of": "$abe", "what": "worked_at", "to": "$vale", "from": "2019-01-01", "until": "2019-12-31" }] }
+      ],
+      "then": [
+        { "as": "@stew", "post": "/v0/admin/merge", "body": { "from": "$twin", "into": "$mia" } },
+        { "post": "/v0/query", "body": { "find": "person", "where": [{ "edge": { "predicate": "worked_at", "to": "$vale" } }], "count": true }, "check": [{ "at": "count", "is": 2, "measures": "missed_match" }, { "at": "results.*.id", "set": ["$mia", "$abe"], "measures": "missed_match" }] },
+        { "post": "/v0/graph", "body": { "op": "overlap", "via": "$vale", "predicate": "worked_at" }, "check": [{ "at": "results", "count": 1, "measures": "wrong_answer" }] },
+        { "get": "/v0/entities/$twin", "check": [{ "at": "redirect", "is": "$mia", "measures": "missed_match" }, { "at": "entity.facts[predicate=worked_at].object.id", "set": ["$vale", "$ridge"], "measures": "missed_match" }] },
+        { "replay": true },
+        { "post": "/v0/query", "body": { "find": "person", "where": [{ "edge": { "predicate": "worked_at", "to": "$vale" } }], "count": true }, "check": [{ "at": "count", "is": 2, "measures": "missed_match" }] }
+      ]
+    },
+    {
+      "id": "queries-04", "category": "queries",
+      "title": "The same questions about recipes",
+      "why": "Hummus and chana masala both use chickpeas. Shortbread shares nothing with either. The graph has never heard of recipes before this.",
+      "accounts": { "stew": "steward" },
+      "setup": [{ "as": "@stew", "post": "/v0/vocabulary", "body": { "kinds": [{ "id": "recipe", "one": "Recipe", "many": "Recipes" }, { "id": "ingredient", "one": "Ingredient", "many": "Ingredients" }], "predicates": [{ "id": "uses", "subject_kinds": ["recipe"], "object_kind": "ingredient", "cardinality": "many", "meta": { "label": "Uses", "filterable": true } }] } }],
+      "entries": {
+        "hummus": { "kind": "recipe", "name": "Hummus" }, "chana": { "kind": "recipe", "name": "Chana masala" }, "short": { "kind": "recipe", "name": "Shortbread" },
+        "chickpeas": { "kind": "ingredient", "name": "Chickpeas" }, "tahini": { "kind": "ingredient", "name": "Tahini" }, "butter": { "kind": "ingredient", "name": "Butter" }
+      },
+      "inputs": [
+        { "by": "cookbook", "say": [{ "of": "$hummus", "what": "uses", "to": "$chickpeas" }, { "of": "$hummus", "what": "uses", "to": "$tahini" }] },
+        { "by": "blog", "say": [{ "of": "$chana", "what": "uses", "to": "$chickpeas" }, { "of": "$short", "what": "uses", "to": "$butter" }] }
+      ],
+      "then": [
+        { "post": "/v0/graph", "body": { "op": "shared", "from": "$hummus", "to": "$chana", "predicates": ["uses"] }, "check": [{ "at": "results.*.entity.id", "set": ["$chickpeas"], "measures": "wrong_answer" }, { "at": "results.0.facts.*.subject.id", "set": ["$hummus", "$chana"], "measures": "evidence_mismatch" }] },
+        { "post": "/v0/graph", "body": { "op": "shared", "from": "$hummus", "to": "$short", "predicates": ["uses"] }, "check": [{ "at": "results", "count": 0, "measures": "wrong_answer" }] },
+        { "post": "/v0/graph", "body": { "op": "similar", "from": "$hummus", "predicates": ["uses"] }, "check": [{ "at": "results.*.entity.id", "set": ["$chana"], "measures": "wrong_answer" }, { "at": "results.0.score", "is": 0.5, "measures": "wrong_answer" }] }
+      ]
+    }
+  ]
+}

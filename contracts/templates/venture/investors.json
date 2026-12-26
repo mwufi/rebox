@@ -1,0 +1,178 @@
+{
+  "version": 1,
+  "id": "investors",
+  "name": "Investors by stage",
+  "description": "Find who invests at a stage, and tell firms, funds, people and direct investments apart. Uses the words of the template Funds and rounds.",
+  "questions": [
+    {
+      "id": "stage_firms",
+      "show": "connections",
+      "title": "Which firms invest at this stage?",
+      "note": "A firm counts when it invested itself or through a fund it manages. Each firm appears once, with one round that shows why; it may have more. People and the funds themselves are separate questions.",
+      "question": {
+        "op": "discover",
+        "from": { "find": "round", "where": [{ "attr": { "predicate": "stage", "eq": { "input": "stage" } } }] },
+        "paths": [
+          [{ "dir": "in", "predicates": ["led", "took_part_in"] }],
+          [{ "dir": "in", "predicates": ["led", "took_part_in"] }, { "dir": "out", "predicates": ["managed_by"] }]
+        ],
+        "kinds": ["company"],
+        "limit": 100
+      },
+      "inputs": [
+        {
+          "id": "stage",
+          "type": "choice",
+          "label": "Stage",
+          "options": [
+            { "value": "Pre-seed" },
+            { "value": "Seed" },
+            { "value": "Series A" },
+            { "value": "Series B" },
+            { "value": "Series C" },
+            { "value": "Series D or later" },
+            { "value": "Debt" },
+            { "value": "Secondary" }
+          ],
+          "default": "Seed"
+        }
+      ]
+    },
+    {
+      "id": "stage_firms_in_years",
+      "show": "connections",
+      "title": "Which firms invested at this stage in these years?",
+      "note": "A firm counts when it invested itself or through a fund it manages. Each firm appears once, with one round that shows why; it may have more. The year is when the round was raised; a round without that date is left out.",
+      "question": {
+        "op": "discover",
+        "from": {
+          "find": "round",
+          "where": [
+            { "attr": { "predicate": "stage", "eq": { "input": "stage" } } },
+            { "edge": { "predicate": "raised", "dir": "in", "start_year": { "from": { "input": "since" }, "to": { "input": "until" } } } }
+          ]
+        },
+        "paths": [
+          [{ "dir": "in", "predicates": ["led", "took_part_in"] }],
+          [{ "dir": "in", "predicates": ["led", "took_part_in"] }, { "dir": "out", "predicates": ["managed_by"] }]
+        ],
+        "kinds": ["company"],
+        "limit": 100
+      },
+      "inputs": [
+        {
+          "id": "stage",
+          "type": "choice",
+          "label": "Stage",
+          "options": [
+            { "value": "Pre-seed" },
+            { "value": "Seed" },
+            { "value": "Series A" },
+            { "value": "Series B" },
+            { "value": "Series C" },
+            { "value": "Series D or later" },
+            { "value": "Debt" },
+            { "value": "Secondary" }
+          ],
+          "default": "Seed"
+        },
+        { "id": "since", "type": "year", "label": "Round from", "min": 1900, "max": 2100 },
+        { "id": "until", "type": "year", "label": "Round until", "min": 1900, "max": 2100 }
+      ]
+    },
+    {
+      "id": "stage_funds",
+      "show": "connections",
+      "title": "Which funds invest at this stage?",
+      "note": "Funds that led or joined a round, each with the firm that manages it.",
+      "question": {
+        "op": "discover",
+        "from": { "find": "round", "where": [{ "attr": { "predicate": "stage", "eq": { "input": "stage" } } }] },
+        "paths": [[{ "dir": "in", "predicates": ["led", "took_part_in"] }]],
+        "include": [{ "dir": "out", "predicates": ["managed_by"] }],
+        "kinds": ["fund"],
+        "limit": 100
+      },
+      "inputs": [
+        {
+          "id": "stage",
+          "type": "choice",
+          "label": "Stage",
+          "options": [
+            { "value": "Pre-seed" },
+            { "value": "Seed" },
+            { "value": "Series A" },
+            { "value": "Series B" },
+            { "value": "Series C" },
+            { "value": "Series D or later" },
+            { "value": "Debt" },
+            { "value": "Secondary" }
+          ],
+          "default": "Seed"
+        }
+      ]
+    },
+    {
+      "id": "stage_people",
+      "show": "connections",
+      "title": "Which people invest at this stage?",
+      "note": "People who led or joined a round themselves. Somebody who works at a firm that invested is not counted for that.",
+      "question": {
+        "op": "discover",
+        "from": { "find": "round", "where": [{ "attr": { "predicate": "stage", "eq": { "input": "stage" } } }] },
+        "paths": [[{ "dir": "in", "predicates": ["led", "took_part_in"] }]],
+        "kinds": ["person"],
+        "limit": 100
+      },
+      "inputs": [
+        {
+          "id": "stage",
+          "type": "choice",
+          "label": "Stage",
+          "options": [
+            { "value": "Pre-seed" },
+            { "value": "Seed" },
+            { "value": "Series A" },
+            { "value": "Series B" },
+            { "value": "Series C" },
+            { "value": "Series D or later" },
+            { "value": "Debt" },
+            { "value": "Secondary" }
+          ],
+          "default": "Seed"
+        }
+      ]
+    },
+    {
+      "id": "round_investors",
+      "show": "connections",
+      "title": "Who took part in this company's rounds?",
+      "note": "People, firms and funds named in a round, each fund with the firm that manages it. Investments recorded without a round are a separate question.",
+      "question": {
+        "op": "discover",
+        "from": { "input": "company" },
+        "paths": [[{ "dir": "out", "predicates": ["raised"] }, { "dir": "in", "predicates": ["led", "took_part_in"] }]],
+        "include": [{ "dir": "out", "predicates": ["managed_by"] }],
+        "kinds": ["person", "company", "fund"],
+        "limit": 100
+      },
+      "inputs": [{ "id": "company", "type": "entry", "label": "Company", "kinds": ["company"] }],
+      "profile": { "input": "company", "title": "Investors in its rounds" }
+    },
+    {
+      "id": "direct_investors",
+      "show": "connections",
+      "title": "Who invested in this company directly?",
+      "note": "People and firms with an investment in the company itself, which names no round or stage. The same money may also be recorded in a round.",
+      "question": {
+        "op": "discover",
+        "from": { "input": "company" },
+        "paths": [[{ "dir": "in", "predicates": ["invested_in"] }]],
+        "kinds": ["person", "company"],
+        "limit": 100
+      },
+      "inputs": [{ "id": "company", "type": "entry", "label": "Company", "kinds": ["company"] }],
+      "profile": { "input": "company", "title": "Direct investors" }
+    }
+  ]
+}
