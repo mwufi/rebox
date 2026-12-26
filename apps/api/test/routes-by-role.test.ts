@@ -69,6 +69,8 @@ const ROUTES: Walk[] = [
   { route: 'GET /v0/changes', allowed: everyone },
   // A stream that opens does not end by itself: a bad cursor tells who got as far as being read.
   { route: 'GET /v0/live', allowed: everyone, path: '/v0/live?after=x' },
+  { route: 'GET /v0/copy', allowed: everyone },
+  { route: 'POST /v0/copy', allowed: everyone, body: { ids: [person] } },
   { route: 'GET /v0/workers', allowed: everyone },
   { route: 'GET /v0/workers/:id', allowed: everyone, path: '/v0/workers/people-external-000000' },
   { route: 'GET /v0/stats/timeseries', allowed: everyone, path: '/v0/stats/timeseries?by=layer' },

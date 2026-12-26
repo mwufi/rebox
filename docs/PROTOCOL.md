@@ -110,9 +110,27 @@ data: {"changes":[{"op":"insert","layer_id":"user/zen/sessions","subject":"local
 - 20 streams for an account, 10 for an address without one; 429 past that.
 - Without streaming, `GET /v0/changes?after=<seq>` still answers in pages. It can miss a change that was saved out of order; the stream cannot.
 
+## 5. Copy: the whole public graph
+
+A server that keeps a copy of a public graph reads it here. Anyone may, without a key. A graph for its members only answers 403.
+
+- `GET /v0/copy?after=<id>&limit=<1-200>` → `{"entries": [Entry], "next": id | null}`: every entry, in the order of ids compared byte by byte. A page can hold fewer than `limit` when its entries have much to say; only `next: null` is the end.
+- `POST /v0/copy {"ids": [up to 200]}` → `{"entries": [Entry], "gone": [id], "rest": [id]}`: these entries as they are now. `gone` are not on the public graph (any more); `rest` did not fit, so ask for them again.
+
+```json
+{ "id": "rbx:person:ana", "facts": [
+  { "predicate": "name", "value": "Ana Lopez", "evidence": [{ "url": "https://example.org/ana" }] },
+  { "predicate": "worked_at", "object": "rbx:company:acme", "value": { "title": "CEO" }, "from": "2020-01-01T00:00:00.000Z" } ] }
+```
+
+- `facts` is what the graph says after weighing its sources: one answer for each fact, with up to three pieces of evidence. Facts are listed with the entry they start from, never with the one a link points at.
+- An entry merged into another has `merged_into` and no facts; the other has them all. `object` can name an entry that has been merged since.
+- Only what everyone sees is in it, whoever asks.
+- To keep a copy: take a cursor from `GET /v0/live`, read all the pages, then go on from that cursor and ask again for the `subject` of every change (and the `object_id` of a `merge` or `split`). Replace what you hold about an entry with the answer. After `reset`, read all the pages again.
+
 ## Limits and errors
 
-- Accounts and app keys: 300 writes a minute and 300 searches a minute, each app key on its own. Over it: 429 with `Retry-After` in seconds. A first load of thousands of entries fits in a few dozen requests; send them one after another.
+- Accounts and app keys: 300 writes a minute and 300 searches a minute, each app key on its own; without an account 60 and 120 for an address. `/v0/copy` counts as a search. Over it: 429 with `Retry-After` in seconds. A first load of thousands of entries fits in a few dozen requests; send them one after another.
 - Errors are `{"error", "message"}`. Retry 429 after the time it says, and 5xx and broken connections with a growing pause. Do not retry any other 4xx unchanged.
 - A member keeps at most 20 layers and 50,000 facts of their own (CONTRACTS §16); past that a write is a 409.
 - Session logs, mail and the like hold secrets. Send titles, times and names; leave contents on the machine they came from.

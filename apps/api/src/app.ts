@@ -24,6 +24,7 @@ import { editRoutes } from './routes/edits.js';
 import { auditRoutes } from './routes/audit.js';
 import { assistantRoutes } from './routes/assistants.js';
 import { allowedToApps, appRoutes } from './routes/apps.js';
+import { copyRoutes } from './routes/copy.js';
 import { healthRoutes } from './routes/health.js';
 import { internalRoutes } from './routes/internal.js';
 import { MCP_PATH, MCP_PATHS, mcpRoutes } from './mcp/routes.js';
@@ -186,6 +187,7 @@ export function createApp(given: Deps) {
   app.route('/', appRoutes(deps));
   app.route('/', syncRoutes(deps));
   app.route('/', liveRoutes(deps));
+  app.route('/', copyRoutes(deps));
   app.route('/', mcpRoutes(deps, (path, init, env) => app.request(path, init, env)));
   app.route('/', assistantSignInRoutes(deps));
   app.route('/', connectRoutes(deps));

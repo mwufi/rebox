@@ -16,8 +16,8 @@ import { sourceId } from '../sync.js';
 const MAX_PER_ACCOUNT = 50;
 
 /** Everything a key opens. A route that is not here is closed to apps, whatever the account may do. */
-const READS = /^\/v0\/(server|stats|predicates|search|changes|live|views(\/[^/]+)?|entities(\/[^/]+(\/(edges|timeline))?)?)$/;
-const POSTS = new Set(['query', 'match', 'graph', 'resolve', 'evidence', 'views/run', 'vocabulary', 'sync', 'me/claims', 'me/forget'].map((r) => `/v0/${r}`));
+const READS = /^\/v0\/(server|stats|predicates|search|changes|live|copy|views(\/[^/]+)?|entities(\/[^/]+(\/(edges|timeline))?)?)$/;
+const POSTS = new Set(['query', 'match', 'graph', 'resolve', 'evidence', 'copy', 'views/run', 'vocabulary', 'sync', 'me/claims', 'me/forget'].map((r) => `/v0/${r}`));
 export const allowedToApps = (method: string, path: string): boolean => (method === 'GET' || method === 'HEAD' ? READS.test(path) : method === 'POST' && POSTS.has(path));
 
 const body = z

@@ -118,6 +118,7 @@ All responses are JSON. Entity references in responses are `{"id","kind","name"}
 | `POST /v0/evidence` | Inspect sources of a visible fact |
 | `POST /v0/shared-list` | Read a reviewed list snapshot with its secret link (§25) |
 | `GET /v0/live?after=` | The same as it happens, as server-sent events (§26) |
+| `GET /v0/copy?after=&limit=`, `POST /v0/copy {"ids"}` | The public graph for a server that keeps a copy (PROTOCOL.md, "Copy") |
 | `GET /v0/changes?after=0&limit=500` | `{"changes": [{seq, op, layer_id, subject, predicate, object_id, at}], "next": seq}` |
 
 Entity view:

@@ -39,7 +39,7 @@ beforeAll(async () => {
 
 /** Changes that are not in this log. Each has its own history, with who made it, or changes nothing that lasts. */
 const ELSEWHERE = [
-  /^POST \/v0\/(resolve|graph|evidence|shared-list)$/,
+  /^POST \/v0\/(resolve|graph|evidence|shared-list|copy)$/,
   /^POST \/v0\/(query|match|edits|suggestions|imports|sync|me\/claims|me\/forget)/,
   /^POST \/v0\/entities\/:id\/(wiki|duplicate|removal-request)$/,
   /^POST \/v0\/admin\/(merge|split|review\/:id\/dismiss)$/,
