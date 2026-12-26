@@ -96,7 +96,10 @@ export async function fakeServer(opts: { team?: boolean; graph?: string } = {}) 
       if (space === 'team') unlink('me', `${r.kind} ${r.key}`);
     }
     for (const { kind, key, fields, links } of body.entries) {
-      spaces[space]!.set(`${kind} ${key}`, { fields, links: structuredClone(links) });
+      // A field that is left out stays as it was, also when the entry comes from the other space.
+      const before = spaces[space]!.get(`${kind} ${key}`) ?? spaces[other]!.get(`${kind} ${key}`);
+      const now = Object.fromEntries(Object.entries({ ...before?.fields, ...fields }).filter(([, value]) => value !== null));
+      spaces[space]!.set(`${kind} ${key}`, { fields: now, links: structuredClone(links) });
       spaces[other]!.delete(`${kind} ${key}`);
       if (space === 'me') unlink('team', `${kind} ${key}`);
     }

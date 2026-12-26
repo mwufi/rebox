@@ -109,7 +109,8 @@ export function plan(config: Config, places: Places, drafts: readonly Draft[], n
     add(v, {
       kind: 'project',
       key: p.key,
-      fields: { name: cleanLine(p.name) ?? 'Project', ...(v === 'me' ? { project_folder: cleanLine(folder, 500) } : {}) },
+      // Cleared rather than left out for the team: what is left out comes along when an entry moves there.
+      fields: { name: cleanLine(p.name) ?? 'Project', project_folder: v === 'me' ? cleanLine(folder, 500) : null },
       links: { in_repo: p.repo ? [addRepo(v, p.repo)] : [] },
     });
     return { kind: 'project', key: p.key };

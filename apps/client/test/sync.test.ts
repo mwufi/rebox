@@ -132,6 +132,8 @@ test('what stops being shared leaves the team first, and links from private sess
   share({ 'github.com/o/app': 'team' });
   await sync();
   expect(ids('me')).not.toContain(session(1));
+  // It had a folder while it was private, and the team must not learn it from the move.
+  expect(server.spaces.team.get('project github.com/o/app')!.fields).toEqual({ name: 'app' });
   expect(linked()).toEqual(['github.com/o/lib', 'github.com/o/app']);
 
   share({}, 'off');

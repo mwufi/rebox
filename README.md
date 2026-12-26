@@ -80,7 +80,6 @@ rebox-worker workers list           # who wrote what
 | Doc | What |
 | --- | --- |
 | `docs/CONTRACTS.md` | The data model, ids, normalizers, APIs, workers, provenance — the source of truth |
-| `docs/CLIENT.md` | Put your Claude Code and Codex sessions in a graph, for yourself or your team |
 | `docs/SCALE.md` | Read times on a million people, and how to measure them |
 | `docs/STATUS.md` | What's built, what's live, known gaps, what's next |
 | `docs/SOURCES.md` | Each source: what it fetches, cost, terms |
@@ -89,6 +88,7 @@ rebox-worker workers list           # who wrote what
 | `docs/MERGE.md` | Export a graph and import it into another instance |
 | `docs/COVERAGE.md` | Check a list against the graph |
 | `docs/SELF_HOSTING.md` | Install, back up, restore and upgrade your own server |
+| `docs/CLIENT.md` | Put your Claude Code and Codex sessions in a graph, for yourself or your team |
 | `docs/SOC2.md` | What Rebox does for a SOC 2 audit, and what the firm does itself |
 | `docs/RELEASING.md` | Publish a version that `./rebox upgrade` installs |
 | `docs/RUNBOOK.md` | Operating the stack (and AWS, when we get there) |
