@@ -1,0 +1,52 @@
+{
+  "description": "To write after contested.json. An invented book by the author of Last Ferry that shares no theme with it. It belongs to the author's works and to nothing about waiting.",
+  "writes": [
+    {
+      "layer": "public/catalog",
+      "claims": [
+        {
+          "subject": {
+            "mint": {
+              "id": "rbx:concept:flight",
+              "kind": "concept"
+            }
+          },
+          "predicate": "name",
+          "value": "Flight",
+          "source_ref": "catalog:rbx:concept:flight:name"
+        },
+        {
+          "subject": {
+            "mint": {
+              "id": "rbx:book:a-field-guide-to-kites",
+              "kind": "book"
+            }
+          },
+          "predicate": "name",
+          "value": "A Field Guide to Kites",
+          "source_ref": "catalog:rbx:book:a-field-guide-to-kites:name"
+        },
+        {
+          "subject": {
+            "id": "rbx:author:ines-varga"
+          },
+          "predicate": "wrote",
+          "object": {
+            "id": "rbx:book:a-field-guide-to-kites"
+          },
+          "source_ref": "catalog:rbx:author:ines-varga:wrote:rbx:book:a-field-guide-to-kites"
+        },
+        {
+          "subject": {
+            "id": "rbx:book:a-field-guide-to-kites"
+          },
+          "predicate": "explores",
+          "object": {
+            "id": "rbx:concept:flight"
+          },
+          "source_ref": "catalog:rbx:book:a-field-guide-to-kites:explores:rbx:concept:flight"
+        }
+      ]
+    }
+  ]
+}
