@@ -69,10 +69,12 @@ export function newUserToken(userId: string): { token: string; hash: string } {
 /** Assistant keys: `rbxa_<assistant id>_<32 hex>` (CONTRACTS §23). */
 const ASSISTANT_KEY_RE = /^rbxa_[0-9a-f]{12}_[0-9a-f]{32}$/;
 
-export function newAssistantKey(): { id: string; key: string; hash: string } {
-  const id = randomBytes(6).toString('hex');
-  const key = `rbxa_${id}_${randomBytes(16).toString('hex')}`;
-  return { id, key, hash: sha256Hex(key) };
+export const newAssistantId = () => randomBytes(6).toString('hex');
+
+/** `rbxa_` opens the graph; `rbxr_` only gets an assistant that signed in its next pair. */
+export function newAssistantKey(id: string, kind: 'rbxa' | 'rbxr' = 'rbxa'): { key: string; hash: string } {
+  const key = `${kind}_${id}_${randomBytes(16).toString('hex')}`;
+  return { key, hash: sha256Hex(key) };
 }
 
 /** The prefix every id an account mints must carry, so two accounts can never claim the same id. */
@@ -152,18 +154,24 @@ async function verifyUserToken(db: Db, token: string, { sessionDays, idleMinutes
   });
 }
 
+/** The refusal of a token that was good until its hour was over. */
+export const EXPIRED = 'expired_token';
+
 /** An assistant is answered as less than the account it works for, and as nobody once the account is closed. */
 async function verifyAssistantKey(db: Db, key: string): Promise<Principal | null> {
   if (!ASSISTANT_KEY_RE.test(key)) return null;
   const row = await db.withView(NO_VIEW, async (tx) => {
-    const [found] = await tx<(Assistant & { account: string; role: GraphRole; stale: boolean })[]>`
-      select s.id, s.name, s.sees, s.writes, a.id as account, a.role, coalesce(s.last_used_at, '-infinity') < now() - interval '1 minute' as stale
+    const [found] = await tx<(Assistant & { account: string; role: GraphRole; stale: boolean; expired: boolean })[]>`
+      select s.id, s.name, s.sees, s.writes, a.id as account, a.role, coalesce(s.expires_at < now(), false) as expired,
+             s.refresh_unused or coalesce(s.last_used_at, '-infinity') < now() - interval '1 minute' as stale
       from assistant s join account a on a.id = s.account_id
       where s.token_hash = ${sha256Hex(key)} and a.status = 'active'`;
-    if (found?.stale) await tx`update assistant set last_used_at = now() where id = ${found.id}`;
+    if (found?.stale && !found.expired) await tx`update assistant set last_used_at = now(), refresh_unused = false where id = ${found.id}`;
     return found;
   });
   if (!row) return null;
+  // Ordinary: it asks for the next one with its refresh token.
+  if (row.expired) throw new ApiError(401, EXPIRED, 'this token has expired; use the refresh token');
   const { id, name, sees, writes } = row;
   const assistant = { id, name, sees, writes };
   if (sees === 'everyone') return { role: 'anonymous', viewer: null, seenBy: row.account, assistant };

@@ -2,7 +2,7 @@
 import type { Context } from 'hono';
 import { matchedRoutes } from 'hono/route';
 import type { AppEnv } from './app.js';
-import type { Principal } from './auth.js';
+import { EXPIRED, type Principal } from './auth.js';
 import { callerAddress } from './address.js';
 import type { Config } from './config.js';
 import { NO_VIEW, type Db, type Tx } from './db.js';
@@ -57,6 +57,7 @@ const routeOf = (c: Context<AppEnv>) => `${c.req.method} ${matchedRoutes(c).find
 /** What a refusal is called, or null when it is an ordinary mistake in a request. */
 function refusal(c: Context<AppEnv>, err: ApiError): Action | null {
   if (c.req.path === '/v0/setup' || c.req.path.startsWith('/v0/auth/')) return err.status === 503 || err.code === 'validation' ? null : 'sign_in.refused';
+  if (err.code === EXPIRED) return null;
   if (err.status === 401) return c.req.header('authorization') ? 'token.refused' : null;
   return err.status === 403 ? 'access.refused' : null;
 }

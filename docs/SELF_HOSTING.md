@@ -108,6 +108,14 @@ Anyone on the team can connect their own calendar in **Settings > Calendar** wit
 
 The server reads each calendar every hour, straight from the internet over HTTPS. The links are stored in the database, so they are in its backups too. A person can reset their link in Google at any time.
 
+## Assistants
+
+Claude and other assistants can answer from the graph over MCP. Each person connects their own under **Settings → Assistants** and chooses what it sees: what everyone sees, the team's space too, or all that they see themselves. They can end it there at any time.
+
+- **Claude on the web, on a phone or in its app** signs in: add a custom connector with the address from that page. It calls from Anthropic's network, so the server needs an address and a certificate that work on the internet. A server on your own network only cannot be reached this way.
+- **Claude Code** connects from the person's own computer, so it also works on a private network.
+- **Anything else that speaks MCP** can use a key.
+
 ## Alerts
 
 Rebox checks itself every five minutes: did the backups work, are the bots running, is the disk filling up, is somebody trying to get in. Give it a web address to tell you:

@@ -8,7 +8,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { requestId, type RequestIdVariables } from 'hono/request-id';
-import { callerAddress } from './address.js';
+import { callerAddress, originOf } from './address.js';
 import { actorOf, createAudit, type Audit } from './audit.js';
 import { authenticate, forbidden, isMember, unauthorized, type Principal } from './auth.js';
 import type { Config } from './config.js';
@@ -24,7 +24,8 @@ import { auditRoutes } from './routes/audit.js';
 import { assistantRoutes } from './routes/assistants.js';
 import { healthRoutes } from './routes/health.js';
 import { internalRoutes } from './routes/internal.js';
-import { MCP_PATH, mcpRoutes } from './mcp/routes.js';
+import { MCP_PATH, MCP_PATHS, mcpRoutes } from './mcp/routes.js';
+import { assistantSignInRoutes, RESOURCE_PATH } from './mcp/signin.js';
 import { importRoutes } from './routes/imports.js';
 import { inviteRoutes } from './routes/invites.js';
 import { readRoutes } from './routes/read.js';
@@ -65,7 +66,7 @@ export type AppEnv = { Variables: RequestIdVariables & { principal: Principal };
 
 const API_PREFIXES = ['/v0', '/internal', '/health', MCP_PATH, '/.well-known'];
 /** What a private graph still answers without a token: its card, and the way in. */
-const isOpenPath = (path: string) => ['/health', SERVER_PATH, PROOF_PATH, '/v0/setup'].includes(path) || path.startsWith('/v0/auth/');
+const isOpenPath = (path: string) => ['/health', SERVER_PATH, PROOF_PATH, '/v0/setup'].includes(path) || path.startsWith('/v0/auth/') || path.startsWith('/.well-known/');
 const isApiPath = (path: string) => API_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
 
 /**
@@ -115,8 +116,9 @@ export function createApp(given: Deps) {
   });
   // CORS * for /v0/* (CONTRACTS §15).
   app.use('/v0/*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], exposeHeaders: ['Retry-After'], maxAge: 600 }));
-  app.use(MCP_PATH, cors({ origin: '*', allowMethods: ['POST'], exposeHeaders: ['Retry-After'], maxAge: 600 }));
-  app.use(MCP_PATH, bodyLimit({ maxSize: 128 * 1024 }));
+  app.use(`${MCP_PATH}/*`, cors({ origin: '*', allowMethods: ['POST'], exposeHeaders: ['Retry-After', 'WWW-Authenticate'], maxAge: 600 }));
+  app.use('/.well-known/oauth-*', cors({ origin: '*', allowMethods: ['GET'], maxAge: 600 }));
+  app.use(`${MCP_PATH}/*`, bodyLimit({ maxSize: 128 * 1024 }));
   app.use('/auth/*', bodyLimit({ maxSize: 16 * 1024 }));
   app.use('/internal/*', bodyLimit({ maxSize: 16 * 1024 * 1024 }));
   app.use('/v0/*', bodyLimit({ maxSize: 256 * 1024 }));
@@ -132,7 +134,7 @@ export function createApp(given: Deps) {
         deps.db,
       );
       c.set('principal', principal);
-      if (principal.assistant && !inside && c.req.path !== MCP_PATH) throw forbidden(`an assistant's key works at ${MCP_PATH} only`);
+      if (principal.assistant && !inside && !MCP_PATHS.includes(c.req.path)) throw forbidden(`an assistant's key works at ${MCP_PATH} only`);
       const wait = inside ? 0 : (limiter?.check(c, principal) ?? 0);
       if (wait > 0) {
         c.header('Retry-After', String(wait));
@@ -168,6 +170,7 @@ export function createApp(given: Deps) {
   app.route('/', crmRoutes(deps));
   app.route('/', assistantRoutes(deps));
   app.route('/', mcpRoutes(deps, (path, init, env) => app.request(path, init, env)));
+  app.route('/', assistantSignInRoutes(deps));
   app.route('/', connectRoutes(deps));
 
   const dir = deps.publicDir;
@@ -198,6 +201,10 @@ export function createApp(given: Deps) {
   app.onError(async (err, c) => {
     if (err instanceof ApiError) {
       await deps.audit.refused(c, err);
+      // How an assistant learns where to send the person to sign in.
+      if (err.status === 401 && MCP_PATHS.includes(c.req.path)) {
+        c.header('www-authenticate', `Bearer ${c.req.header('authorization') ? 'error="invalid_token", ' : ''}resource_metadata="${originOf(c, deps.config)}${RESOURCE_PATH}${c.req.path}"`);
+      }
       return c.json(err.body(), err.status);
     }
     const e = err as { status?: number; message?: string; code?: string };

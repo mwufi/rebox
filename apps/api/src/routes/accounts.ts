@@ -15,6 +15,7 @@
  *   POST /v0/me/forget   delete claims from such a layer, and private entities left with none
  *   GET  /v0/team        the accounts that share the Team space (editors and up)
  */
+import { connected } from './assistants.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, RouteDeps } from '../app.js';
@@ -100,7 +101,7 @@ export function accountRoutes(deps: RouteDeps) {
   const SESSIONS = (tx: Tx) => tx`(select count(*)::int from account_session s where s.account_id = account.id and ${liveSession(tx, config.idleMinutes)}) as sessions`;
   const accounts = (tx: Tx) => tx<(AccountRow & { sign_ins: SignIn[]; sessions: number; assistants: string[]; has_token: boolean; token_used_at: Date | null })[]>`
     select ${COLS(tx)}, ${SIGN_INS(tx)}, ${SESSIONS(tx)}, token_hash is not null as has_token, token_used_at,
-           array(select s.name from assistant s where s.account_id = account.id and s.sees <> 'everyone' order by s.created_at) as assistants
+           array(select s.name from assistant s where s.account_id = account.id and s.sees <> 'everyone' and ${connected(tx)} order by s.created_at) as assistants
     from account order by id`;
   const app = new Hono<AppEnv>();
   const json = (c: { req: { json(): Promise<unknown> } }) =>

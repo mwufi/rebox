@@ -7,9 +7,13 @@ import { BlockList, isIP, type LookupFunction } from 'node:net';
 /** Why a link cannot be read, in words for the person who gave it. Never repeats the link. */
 export class LinkError extends Error {}
 
-const MAX_BYTES = 20 * 1024 * 1024;
-const MAX_REDIRECTS = 3;
-const TIMEOUT_MS = 60_000;
+/** How much is read, how often it may point elsewhere, and how long it may take. */
+export interface Limits {
+  bytes: number;
+  redirects: number;
+  ms: number;
+}
+const CALENDAR: Limits = { bytes: 20 * 1024 * 1024, redirects: 3, ms: 60_000 };
 
 const closed = new BlockList();
 for (const range of [
@@ -47,11 +51,11 @@ export function checkLink(link: string, local = false): URL {
 }
 
 /** `local` lets a server in development read http and its own machine. */
-export async function readLink(link: string, local = false): Promise<string> {
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
+export async function readLink(link: string, local = false, limits = CALENDAR): Promise<string> {
+  const signal = AbortSignal.timeout(limits.ms);
   let url = checkLink(link, local);
-  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const answer = await request(url, local, signal);
+  for (let hop = 0; hop <= limits.redirects; hop++) {
+    const answer = await request(url, local, signal, limits.bytes);
     if (typeof answer === 'string') return answer;
     url = checkLink(answer.href, local);
   }
@@ -59,7 +63,7 @@ export async function readLink(link: string, local = false): Promise<string> {
 }
 
 /** The body, or where it says to go instead. */
-function request(url: URL, local: boolean, signal: AbortSignal): Promise<string | URL> {
+function request(url: URL, local: boolean, signal: AbortSignal, maxBytes: number): Promise<string | URL> {
   return new Promise((resolve, reject) => {
     const get = url.protocol === 'http:' ? getHttp : getHttps;
     const req = get(url, { signal, headers: { 'user-agent': 'Rebox', 'accept-encoding': 'identity' }, ...(local ? {} : { lookup: publicLookup }) }, (res) => {
@@ -77,7 +81,7 @@ function request(url: URL, local: boolean, signal: AbortSignal): Promise<string 
       let size = 0;
       res.on('data', (part: Buffer) => {
         size += part.length;
-        if (size > MAX_BYTES) res.destroy(new LinkError('This calendar is too large to read.'));
+        if (size > maxBytes) res.destroy(new LinkError('This calendar is too large to read.'));
         else parts.push(part);
       });
       res.on('end', () => resolve(Buffer.concat(parts).toString('utf8')));

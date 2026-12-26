@@ -97,6 +97,16 @@ const ROUTES: Walk[] = [
   { route: 'GET /mcp', allowed: everyone },
   { route: 'DELETE /mcp', allowed: everyone },
   { route: 'POST /mcp', allowed: ['visitor', 'seeing'] },
+  { route: 'GET /mcp/me', allowed: everyone },
+  { route: 'DELETE /mcp/me', allowed: everyone },
+  { route: 'POST /mcp/me', allowed: [] },
+  { route: 'GET /.well-known/oauth-protected-resource', allowed: everyone },
+  { route: 'GET /.well-known/oauth-protected-resource/mcp', allowed: everyone },
+  { route: 'GET /.well-known/oauth-protected-resource/mcp/me', allowed: everyone },
+  { route: 'GET /.well-known/oauth-authorization-server', allowed: everyone },
+  { route: 'POST /v0/assistant-requests', allowed: signedIn },
+  { route: 'POST /v0/assistant-requests/approve', allowed: signedIn },
+  { route: 'POST /v0/auth/assistant', allowed: everyone },
   { route: 'POST /v0/auth/start', allowed: everyone },
   { route: 'POST /v0/auth/token', allowed: everyone },
   { route: 'POST /v0/auth/invite', allowed: everyone },
@@ -180,7 +190,7 @@ const OPEN = [
   'GET /v0/server',
   'GET /v0/server/proof',
   'POST /v0/setup',
-  ...ROUTES.map((w) => w.route).filter((r) => /^\w+ (\/v0)?\/auth\/(?!sign-out)/.test(r)),
+  ...ROUTES.map((w) => w.route).filter((r) => /^\w+ (\/v0)?\/auth\/(?!sign-out)|\/\.well-known\//.test(r)),
 ];
 
 /** A real id for each CRM route that reads by id. */

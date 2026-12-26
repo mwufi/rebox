@@ -5,11 +5,14 @@
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { Hono } from 'hono';
 import type { AppEnv, RouteDeps } from '../app.js';
-import { forbidden, type Principal } from '../auth.js';
+import { forbidden, unauthorized, type Principal } from '../auth.js';
 import { badRequest } from '../errors.js';
 import { graphServer, type Ask } from './tools.js';
 
 export const MCP_PATH = '/mcp';
+/** The same, but a visitor is asked to sign in, also on a public graph. */
+export const MCP_SIGNED_IN_PATH = '/mcp/me';
+export const MCP_PATHS = [MCP_PATH, MCP_SIGNED_IN_PATH];
 
 /** A request to this app, from inside it. */
 type Inside = (path: string, init: RequestInit, env: AppEnv['Bindings']) => Response | Promise<Response>;
@@ -17,11 +20,12 @@ type Inside = (path: string, init: RequestInit, env: AppEnv['Bindings']) => Resp
 export function mcpRoutes({ config, settings, vocab }: RouteDeps, inside: Inside) {
   const app = new Hono<AppEnv>();
 
-  app.on(['GET', 'DELETE'], MCP_PATH, (c) => c.json({ error: 'http', message: 'assistants connect to this address over MCP' }, 405, { allow: 'POST' }));
+  app.on(['GET', 'DELETE'], MCP_PATHS, (c) => c.json({ error: 'http', message: 'assistants connect to this address over MCP' }, 405, { allow: 'POST' }));
 
-  app.post(MCP_PATH, async (c) => {
+  app.on('POST', MCP_PATHS, async (c) => {
     const p = c.get('principal');
     if (!p.assistant && p.role !== 'anonymous') throw forbidden('connect an assistant with a key of its own, from Settings');
+    if (!p.assistant && c.req.path === MCP_SIGNED_IN_PATH) throw unauthorized();
     const body = await c.req.json().catch(() => {
       throw badRequest('body must be JSON');
     });

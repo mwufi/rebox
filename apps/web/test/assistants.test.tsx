@@ -11,11 +11,11 @@ import { whatHappened } from '../src/pages/settings/SecurityLog';
 import { Toaster } from '../src/ui';
 import { mockFetch } from './fixtures';
 
-const CARD = (team: boolean): ServerCard => ({
+const CARD = (team: boolean, access: ServerCard['access']): ServerCard => ({
   rebox: 'v0',
   name: 'Harbor Ventures',
   description: null,
-  access: 'private',
+  access,
   kinds: ['company'],
   you: { role: 'user', can_read: true, id: 'ines', name: 'Ines', graph_role: team ? 'editor' : 'member', layers: [], can: { suggest: true, publish: team, team, review: false, vocabulary: false, manage: false, remove: false } },
 });
@@ -23,11 +23,11 @@ const OLD: Assistant = { id: 'a1', name: 'Cursor', sees: 'everyone', writes: fal
 
 beforeEach(() => clearCache());
 
-function open(team = true) {
+function open(team = true, access: ServerCard['access'] = 'private') {
   let list = [OLD];
   const sent = vi.fn();
   const m = mockFetch({
-    'GET /v0/server': () => CARD(team),
+    'GET /v0/server': () => CARD(team, access),
     'GET /v0/me/assistants': () => list,
     'POST /v0/me/assistants': (body: unknown) => {
       sent(body);
@@ -56,6 +56,7 @@ describe('Assistants', () => {
   it('starts at what everyone sees; seeing more, and adding notes, is asked for', async () => {
     const { sent, user } = open();
     await user.click(await screen.findByRole('button', { name: 'Connect an assistant' }));
+    await user.click(await screen.findByRole('button', { name: /^Make a key/ }));
     const dialog = await screen.findByRole('dialog');
     expect((within(dialog).getByRole('radio', { name: /^All members/ }) as HTMLInputElement).checked).toBe(true);
     expect(within(dialog).queryByRole('checkbox')).toBeNull();
@@ -68,9 +69,16 @@ describe('Assistants', () => {
     expect(sent).toHaveBeenCalledWith({ name: 'Claude', sees: 'team', writes: true });
   });
 
+  it('gives one that can sign in the address alone, which on a public graph is the one that asks who you are', async () => {
+    const { user } = open(true, 'public');
+    await user.click(await screen.findByRole('button', { name: 'Connect an assistant' }));
+    expect(((await screen.findByLabelText('Address')) as HTMLInputElement).value).toBe(`${window.location.origin}/mcp/me`);
+  });
+
   it('does not offer the Team space to somebody outside it', async () => {
     const { user } = open(false);
     await user.click(await screen.findByRole('button', { name: 'Connect an assistant' }));
+    await user.click(await screen.findByRole('button', { name: /^Make a key/ }));
     expect((await screen.findAllByRole('radio')).length).toBe(2);
     expect(screen.queryByRole('radio', { name: /^Team/ })).toBeNull();
   });
@@ -84,6 +92,8 @@ describe('Assistants', () => {
   it('is in the security log in plain words', () => {
     const event = { id: 1, at: '', actor: { id: 'ines', name: 'Ines' }, target: null, address: null } as never as Parameters<typeof whatHappened>[0];
     expect(whatHappened({ ...event, action: 'assistant.connected', detail: { name: 'Claude', sees: 'team', writes: true } })).toBe('connected the assistant Claude, which sees the Team space and can add notes');
+    expect(whatHappened({ ...event, action: 'assistant.connected', detail: { name: 'Claude', sees: 'team', writes: false, from: 'claude.ai' } })).toBe('connected the assistant Claude from claude.ai, which sees the Team space');
+    expect(whatHappened({ ...event, action: 'assistant.ended', detail: { name: 'Claude', reason: 'token_reused' } })).toMatch(/^lost the assistant Claude: its token was used twice/);
     expect(whatHappened({ ...event, action: 'assistant.ended', detail: { name: 'Claude' } })).toBe('ended the assistant Claude');
   });
 });

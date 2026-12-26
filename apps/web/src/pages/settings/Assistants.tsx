@@ -1,6 +1,6 @@
 /** /settings/assistants: the assistants that read this graph for you over MCP, and how much each one sees. */
 import { useId, useState, type FormEvent } from 'react';
-import type { Assistant, Reach } from '../../api';
+import type { Assistant, AssistantChoice, Reach } from '../../api';
 import { Audience } from '../../components/Audience';
 import { everyoneOn } from '../../lib/audience';
 import { relativeTime } from '../../lib/format';
@@ -20,36 +20,69 @@ function reachesOf(everyone: string, team: boolean): { sees: Reach; name: string
   ];
 }
 
-/** The commands and addresses that connect it, with its key when it needs one. */
-function Connection({ name, address, secret }: { name: string; address: string; secret?: string }) {
-  const word = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'rebox';
+/** What to call an assistant, how much it sees, and whether it may add notes. */
+export function AssistantFields({ value, onChange }: { value: AssistantChoice; onChange: (value: AssistantChoice) => void }) {
+  const { card } = useSession();
+  const group = useId();
   return (
-    <div className="invite-form">
-      <Labeled label="Claude Code">{() => <CopyLink label="Command" link={`claude mcp add --transport http ${word} ${address}${secret ? ` --header "Authorization: Bearer ${secret}"` : ''}`} />}</Labeled>
-      <Labeled label="Address, for another assistant">{() => <CopyLink quiet label="Address" link={address} />}</Labeled>
-      {secret && <Labeled label="Its key, sent as a bearer token">{() => <CopyLink quiet label="Key" link={secret} />}</Labeled>}
-    </div>
+    <>
+      <Labeled label="Name">{(id) => <Input id={id} maxLength={60} autoComplete="off" value={value.name} onChange={(e) => onChange({ ...value, name: e.target.value })} />}</Labeled>
+      <div className="labeled" role="radiogroup" aria-labelledby={group}>
+        <span className="labeled-name" id={group}>
+          What it can see
+        </span>
+        <div className="reaches">
+          {reachesOf(everyoneOn(card), Boolean(card?.you.can?.team)).map((r) => (
+            <label key={r.sees} data-space={r.sees === 'everyone' ? undefined : r.sees}>
+              <input type="radio" name={group} checked={r.sees === value.sees} onChange={() => onChange({ ...value, sees: r.sees, writes: value.writes && r.sees !== 'everyone' })} />
+              <Audience space={r.sees === 'everyone' ? null : r.sees} label={r.name} />
+              <span className="muted small">{r.says}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+      {value.sees !== 'everyone' && (
+        <label className="check-line">
+          <Checkbox label="Let it add notes" checked={value.writes} onChange={(writes) => onChange({ ...value, writes })} />
+          <span>
+            Let it add notes
+            <span className="muted small"> signed with your name and its own</span>
+          </span>
+        </label>
+      )}
+    </>
   );
 }
 
+export const FIRST_CHOICE: AssistantChoice = { name: 'Claude', sees: 'everyone', writes: false };
+export const tidy = (c: AssistantChoice): AssistantChoice => ({ ...c, name: c.name.trim() });
+
+/** The command that adds this graph to Claude Code, with a key when it has one. */
+function command(graph: string, address: string, secret?: string): string {
+  const word = graph.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'rebox';
+  return `claude mcp add --transport http ${word} ${address}${secret ? ` --header "Authorization: Bearer ${secret}"` : ''}`;
+}
+
+/** Most assistants sign in: they are given the address, and send the person to /connect. A key is for the rest. */
 function ConnectDialog({ onClose }: { onClose: (made: boolean) => void }) {
   const client = useApi();
   const { card } = useSession();
-  const [name, setName] = useState('Claude');
-  const [sees, setSees] = useState<Reach>('everyone');
-  const [writes, setWrites] = useState(false);
+  const [byKey, setByKey] = useState(false);
+  const [choice, setChoice] = useState(FIRST_CHOICE);
   const [key, setKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const group = useId();
-  const reaches = reachesOf(everyoneOn(card), Boolean(card?.you.can?.team));
+  const graph = card?.name ?? 'rebox';
+  const address = `${client.base || window.location.origin}/mcp`;
+  // A public graph answers at /mcp without asking who it is.
+  const signIn = card?.access === 'private' ? address : `${address}/me`;
 
   const connect = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      setKey((await client.connectAssistant({ name: name.trim(), sees, writes: writes && sees !== 'everyone' })).key);
+      setKey((await client.connectAssistant(tidy(choice))).key);
     } catch (err) {
       setError(sentence(err));
     }
@@ -58,44 +91,37 @@ function ConnectDialog({ onClose }: { onClose: (made: boolean) => void }) {
 
   if (key)
     return (
-      <Dialog open onOpenChange={() => onClose(true)} title={`Connect ${name.trim()}`} description="Run this where your assistant is. The key is shown only now.">
-        <Connection name={card?.name ?? 'rebox'} address={`${client.base || window.location.origin}/mcp`} secret={key} />
+      <Dialog open onOpenChange={() => onClose(true)} title={`Connect ${choice.name.trim()}`} description="Run this where your assistant is. The key is shown only now.">
+        <div className="invite-form">
+          <Labeled label="Claude Code">{() => <CopyLink label="Command" link={command(graph, address, key)} />}</Labeled>
+          <Labeled label="Address, for another assistant">{() => <CopyLink quiet label="Address" link={address} />}</Labeled>
+          <Labeled label="Its key, sent as a bearer token">{() => <CopyLink quiet label="Key" link={key} />}</Labeled>
+        </div>
+      </Dialog>
+    );
+  if (!byKey)
+    return (
+      <Dialog open onOpenChange={() => onClose(true)} title="Connect an assistant" description="It sends you back here, where you choose what it can see.">
+        <div className="invite-form">
+          <Labeled label="Claude: add a custom connector with this address">{() => <CopyLink label="Address" link={signIn} />}</Labeled>
+          <Labeled label="Claude Code: run this, then /mcp to sign in">{() => <CopyLink quiet label="Command" link={command(graph, signIn)} />}</Labeled>
+          <button type="button" className="link-btn" onClick={() => setByKey(true)}>
+            Make a key for one that cannot sign in
+          </button>
+        </div>
       </Dialog>
     );
   return (
-    <Dialog open onOpenChange={() => onClose(false)} title="Connect an assistant">
+    <Dialog open onOpenChange={() => onClose(false)} title="Make a key">
       <form className="invite-form" onSubmit={connect}>
-        <Labeled label="Name">{(id) => <Input id={id} maxLength={60} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />}</Labeled>
-        <div className="labeled" role="radiogroup" aria-labelledby={group}>
-          <span className="labeled-name" id={group}>
-            What it can see
-          </span>
-          <div className="reaches">
-            {reaches.map((r) => (
-              <label key={r.sees} data-space={r.sees === 'everyone' ? undefined : r.sees}>
-                <input type="radio" name={group} checked={r.sees === sees} onChange={() => setSees(r.sees)} />
-                <Audience space={r.sees === 'everyone' ? null : r.sees} label={r.name} />
-                <span className="muted small">{r.says}</span>
-              </label>
-            ))}
-          </div>
-        </div>
-        {sees !== 'everyone' && (
-          <label className="check-line">
-            <Checkbox label="Let it add notes" checked={writes} onChange={setWrites} />
-            <span>
-              Let it add notes
-              <span className="muted small"> signed with your name and its own</span>
-            </span>
-          </label>
-        )}
+        <AssistantFields value={choice} onChange={setChoice} />
         {error && (
           <p className="field-error" role="alert">
             {error}
           </p>
         )}
         <div className="dialog-actions">
-          <Button type="submit" variant="primary" disabled={busy || !name.trim()}>
+          <Button type="submit" variant="primary" disabled={busy || !choice.name.trim()}>
             Make a key
           </Button>
         </div>
@@ -112,7 +138,7 @@ function Row({ assistant: a, onEnded }: { assistant: Assistant; onEnded: () => v
     setBusy(true);
     try {
       await client.endAssistant(a.id);
-      toast(`${a.name} can no longer read this graph with its key`);
+      toast(`${a.name} is no longer connected`);
       onEnded();
     } catch (err) {
       toast(sentence(err), { tone: 'error' });
@@ -125,6 +151,7 @@ function Row({ assistant: a, onEnded }: { assistant: Assistant; onEnded: () => v
       <span className="grow person-name">
         <span>{a.name}</span>
         <span className="muted small">
+          {a.from && `${a.from === 'localhost' ? 'On a computer' : a.from} · `}
           {a.last_used_at ? `Used ${relativeTime(a.last_used_at)}` : 'Not used yet'}
           {a.writes && ' · can add notes'}
         </span>
@@ -145,7 +172,7 @@ export function AssistantSettings() {
   return (
     <div className="settings-body">
       <section>
-        <p className="muted">Claude and other assistants can answer from this graph. Each has a key of its own, sees only what you choose, and never changes what everyone sees.</p>
+        <p className="muted">Claude and other assistants can answer from this graph. Each sees only what you choose, and never changes what everyone sees.</p>
         {data.length > 0 && (
           <ul className="settings-list">
             {data.map((a) => (
