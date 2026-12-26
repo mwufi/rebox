@@ -1,29 +1,33 @@
 # Can an owner set up a graph without code?
 
-**Yes.** Tested on 26 December 2026 at `9cc8b875` (main, PR 146) by a reviewer who had written none of it, from the docs, the app and the API. Two empty servers got kinds, a link, a field, two questions and two page sections that Rebox had never seen. It took one JSON file each: no edit to the code, no restart, no migration.
+**Yes.** Tested on 26 December 2026 by a reviewer who had written none of it, from the docs, the app and the API. Two empty servers got kinds, a link, a field, two questions and two page sections that Rebox had never seen. It took one JSON file each: no edit to the code, no restart, no migration.
+
+The version judged is `3fdbabe` (main, PR 153). The first round was at `9cc8b875` (PR 146); its one gap worth fixing first is fixed in this version, and the round was repeated.
 
 | Decision | Verdict |
 | --- | --- |
 | The milestone: a relationship, a question and a page section from data | **Go** |
-| Upgrading a server to `9cc8b875` | **Go**, after a backup, with [the checklist](UPGRADE_REHEARSAL.md) |
-| Publishing a release | **Not yet.** GitHub's checks never finished on `9cc8b875`: the next merge cancelled all but `infra`. The others passed here, except building the bots' image, which was not tried |
-| Watching a list with the browser closed | **Go.** One ended job gave one update, 57 seconds later, and only its owner could read it |
-| Sharing a shortlist with the team (PR 147) | Not judged. It was merged after this version |
+| Upgrading a server to `3fdbabe` | **Go**, after a backup, with [the checklist](UPGRADE_REHEARSAL.md) |
+| Publishing a release | **Ready for a decision.** All five of GitHub's checks finished and passed on `3fdbabe`. Publishing is a step of its own, with the checklist below |
+| Watching a list with the browser closed | **Go.** One ended job gave one update, about a minute later, and only its owner could read it |
+| Sharing a shortlist with the team (PR 147), questions in plain English (PR 150) | Not judged by hand. Their own tests pass |
 
-Later commits, such as PRs 147 to 149, are not covered. `apps/api/test/acceptance.test.ts` goes on checking the main claim on each of them, with new made-up words at every run.
+Later commits are not covered. `apps/api/test/acceptance.test.ts` goes on checking the main claim on each of them, with new made-up words at every run.
 
 ## What to fix
 
 Nothing here blocks the milestone. In the order they matter:
 
-1. **A page section hides the filters it uses.** An input with a default is neither shown nor mentioned, so the section can look like the whole answer. Fix this before people outside the team write files. Until then, say it in the title: "Used by, since 2015".
-   - To see it: install a question about `bloom` with a `year` input whose default is 2015, and link two apiaries to Heather, from 2012 and from 2018. The page says "Foraged by 2" and, beside it, "Used by" with one. **See all** does show the year.
-   - Cause: `apps/web/src/components/EntryQuestions.tsx` offers only inputs without a default.
-2. **A template cannot be removed.** There is no route, and a file with no questions is refused. A mistake can only be replaced by a file with the same `id` and at least one question. The questions stay in everybody's Explore until then.
-3. **One bot can hide what another still says.** This is scenario `evidence-03`, on record as a known failure. It loses a fact and reveals nothing. PR 145 is about it.
-4. **Checks on main are cancelled by the next merge** (`cancel-in-progress` in `ci.yml`). Before a release, let one commit finish.
-5. **A saved question reopens as a custom query**, without its inputs. The answer is the same. `docs/GRAPH.md` says so.
-6. **The built-in searches are still code.** That is fine: installed questions do not need them.
+1. **A template cannot be removed.** There is no route, and a file with no questions is refused. A mistake can only be replaced by a file with the same `id` and at least one question. The questions stay in everybody's Explore until then.
+2. **A merge to main cancels the checks still running on the commit before it** (`cancel-in-progress` in `ci.yml`). That happened to several merges on this day, so a release candidate can go unchecked without anybody noticing. Hold other merges until its checks finish, or stop cancelling on main.
+3. **A page section tells a condition fixed in the file only through the author's title.** Filters with an input are listed with their values. A title that leaves a fixed condition out still hides it.
+4. **A saved question reopens as a custom query**, without its inputs. The answer is the same. `docs/GRAPH.md` says so.
+5. **The built-in searches are still code.** That is fine: installed questions do not need them.
+
+Fixed since the first round:
+
+- A page section applied the default of an input without showing it, so it could look like the whole answer (PR 153). The same case now says "Since: 2015 · Until: 2030 · Terrain: Meadow" above the list.
+- One bot could hide what another still said (PR 145). None of the 39 trust scenarios is a known failure any more.
 
 ## Where a new owner got stuck
 
@@ -37,16 +41,17 @@ Nothing here blocks the milestone. In the order they matter:
 | Words nobody had seen, on two Blank graphs | Installed, asked in Explore and answered on the page, on a wide screen and a phone. The second file had labels with quotes, `&` and `<b>`, and ids such as `via`, `input` and `list_kind` |
 | Export, then import on the other graph | The same file came out again. Installing it twice changes nothing |
 | Broken files | A cut-off file, another version and an unknown field are refused with the reason, before anything changes |
-| All six kinds of question on the sample, `a1f39a3` against `9cc8b875` | The same 10 answers over HTTP and for an assistant. The browser shows as many rows wherever it prints a count |
+| All six kinds of question on the sample, `a1f39a3` against `3fdbabe` | The same 10 answers over HTTP and for an assistant. The browser shows as many rows wherever it prints a count |
 | Old addresses and saved views, after `./rebox upgrade` | 8 old Explore addresses and 2 saved views give the same answers. The arrows of a path are now right. Nobody else sees the views |
 | Founders | Idris Calloway, Kofi Almeida and Tomás Reyes-Oduya, each with the job and the founding that matched |
 | Investors | Pebble Ventures and Saltmarsh Capital at Seed, each with the round and the fund |
 | Books and poems | Five works about isolation, each with its author |
+| Filters of a page section | Shown with their values, on a wide screen and a phone |
 | A private job | Its owner gets 8 colleagues for Odile, a member and a visitor 7, with no trace of the eighth. Asking for its source is a 404 |
 | A graph for members | A stranger gets 401 for the questions, the file, filling in and answers |
 | An incomplete answer | Says so in Explore, on the page, over HTTP and to an assistant |
 
-A company that 1,500 people worked at, through `POST /v0/graph`, the middle of 7 runs:
+Measured in the first round. A company that 1,500 people worked at, through `POST /v0/graph`, the middle of 7 runs:
 
 | Question | Rows | Partial | `a1f39a3` | `9cc8b875` |
 | --- | ---: | --- | ---: | ---: |
@@ -58,18 +63,16 @@ A company that 1,500 people worked at, through `POST /v0/graph`, the middle of 7
 
 ## Checks
 
-The tests and builds of `apps/` and the walk in the browser ran at `ebfa4fa`. `9cc8b875` differs from it only in `rebox`, `scripts/` and `docs/`.
-
-| Command | Result |
+| At `3fdbabe` | Result |
 | --- | --- |
-| `prove.mjs` of the brief, on `a1f39a3` and `9cc8b875` | 25 of 25 reads on both |
-| API: typecheck, test | 1,092 passed |
-| Web: typecheck, test, build | 369 passed |
-| Client: typecheck, test, build | 23 passed |
-| Worker: `ruff check`, `pytest` | 904 passed |
-| `scripts/test-selfhost.sh` | 75 passed |
-| `rehearse-upgrade.mjs --from d2d7e28 --to 9cc8b875 --people 5000` | 52 of 52, 7.8 s offline, rollback 9.5 s |
-| `rehearse-upgrade.mjs --from a1f39a3 --to 9cc8b875 --people 500` | 51 of 51, 5.3 s offline, rollback 7.8 s |
+| GitHub's checks: API, worker, images, self-host, infra | all passed |
+| Trust scenarios, matching, held people, roles and acceptance, API | 247 passed |
+| Trust scenarios, matching and held people, worker | 78 passed |
+| `rehearse-upgrade.mjs --from d2d7e28 --people 5000` | 52 of 52, 4.9 s offline, rollback 8.7 s |
+| `rehearse-upgrade.mjs --from 42253d7 --people 2000` | 51 of 51, 5.1 s offline, rollback 8.0 s |
+| `rehearse-upgrade.mjs --from 9cc8b875 --people 500` | 54 of 54, 4.0 s offline, rollback 7.1 s |
+
+The first round, at `9cc8b875`, also ran `prove.mjs` of the brief (25 of 25 reads, as on `a1f39a3`), every suite, `scripts/test-selfhost.sh` (75 passed) and the rehearsal from `a1f39a3` (51 of 51) on this machine.
 
 Images were built on a changed Node base (`psql` from the Postgres image, no Debian updates), because Debian's servers cannot be reached from the test machine.
 
