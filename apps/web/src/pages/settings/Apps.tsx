@@ -133,6 +133,72 @@ function ConnectDialog({ onClose }: { onClose: (made: boolean) => void }) {
   );
 }
 
+/** A key for another graph that follows this one, to send facts here (CONTRACTS §28). It reads and writes nothing else. */
+function GraphKeyDialog({ onClose }: { onClose: (made: boolean) => void }) {
+  const client = useApi();
+  const { card } = useSession();
+  const group = useId();
+  const [name, setName] = useState('');
+  const [edits, setEdits] = useState<'suggest' | 'publish'>('suggest');
+  const [key, setKey] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const make = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      setKey((await client.connectApp({ name: name.trim(), edits })).key);
+    } catch (err) {
+      setError(sentence(err));
+    }
+    setBusy(false);
+  };
+  if (key)
+    return (
+      <Dialog open onOpenChange={() => onClose(true)} title={`Key for ${name.trim()}`} description="An owner of that graph pastes it under Settings, Public graphs. It is shown only now.">
+        <div className="invite-form">
+          <Labeled label="Key">{() => <CopyLink label="Key" link={key} />}</Labeled>
+        </div>
+      </Dialog>
+    );
+  const choices = [
+    { value: 'suggest' as const, label: 'Suggest changes', says: 'A steward here reviews each one.' },
+    ...(card?.you.can?.publish ? [{ value: 'publish' as const, label: 'Publish changes', says: 'They count at once, under your name.' }] : []),
+  ];
+  return (
+    <Dialog open onOpenChange={() => onClose(false)} title="Key for another graph" description={`A graph that follows ${card?.name} can send facts here with it.`}>
+      <form className="invite-form" onSubmit={make}>
+        <Labeled label="Name of that graph">{(id) => <Input id={id} maxLength={60} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />}</Labeled>
+        <div className="labeled" role="radiogroup" aria-labelledby={group}>
+          <span className="labeled-name" id={group}>
+            What it may do
+          </span>
+          <div className="reaches">
+            {choices.map((c) => (
+              <label key={c.value}>
+                <input type="radio" name={group} checked={edits === c.value} onChange={() => setEdits(c.value)} />
+                <span>{c.label}</span>
+                <span className="muted small">{c.says}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+        {error && (
+          <p className="field-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="dialog-actions">
+          <Button type="submit" variant="primary" disabled={busy || !name.trim()}>
+            Make a key
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
 function Row({ app, onEnded }: { app: AppKey; onEnded: () => void }) {
   const client = useApi();
   const [busy, setBusy] = useState(false);
@@ -153,6 +219,7 @@ function Row({ app, onEnded }: { app: AppKey; onEnded: () => void }) {
         <span>{app.name}</span>
         <span className="muted small">
           {app.source && `${app.source} · `}
+          {app.edits === 'publish' ? 'Publishes changes · ' : app.edits === 'suggest' ? 'Suggests changes · ' : ''}
           {app.last_used_at ? `Used ${relativeTime(app.last_used_at)}` : 'Not used yet'}
         </span>
       </span>
@@ -166,9 +233,14 @@ function Row({ app, onEnded }: { app: AppKey; onEnded: () => void }) {
 
 export function AppSettings() {
   const { data, error, reload } = useLoad((c, signal) => c.apps({ signal }));
-  const [connecting, setConnecting] = useState(false);
+  const [connecting, setConnecting] = useState<'app' | 'graph' | null>(null);
+  const { card } = useSession();
   if (error) return <p className="settings-error">{error}</p>;
   if (!data) return null;
+  const closed = (made: boolean) => {
+    setConnecting(null);
+    if (made) void reload();
+  };
   return (
     <div className="settings-body">
       <section>
@@ -181,19 +253,14 @@ export function AppSettings() {
           </ul>
         )}
         <div className="settings-actions">
-          <Button variant={data.length ? 'default' : 'primary'} onClick={() => setConnecting(true)}>
+          <Button variant={data.length ? 'default' : 'primary'} onClick={() => setConnecting('app')}>
             Connect an app
           </Button>
+          {card?.access === 'public' && card.you.can?.suggest && <Button onClick={() => setConnecting('graph')}>Make a key for another graph</Button>}
         </div>
       </section>
-      {connecting && (
-        <ConnectDialog
-          onClose={(made) => {
-            setConnecting(false);
-            if (made) void reload();
-          }}
-        />
-      )}
+      {connecting === 'app' && <ConnectDialog onClose={closed} />}
+      {connecting === 'graph' && <GraphKeyDialog onClose={closed} />}
     </div>
   );
 }

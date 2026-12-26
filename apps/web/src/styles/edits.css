@@ -414,3 +414,76 @@ a.note {
   font-size: var(--t-sm);
   list-style: none;
 }
+
+/* What could be, or was, sent to a public graph: a tick, the fact over what is there now, and who sees it. */
+.send-rows,
+.sent-rows {
+  display: grid;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  font-size: var(--t-sm);
+  list-style: none;
+}
+
+.send-rows {
+  max-height: 340px;
+  overflow: auto;
+}
+
+.send-rows > li,
+.sent-rows > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.send-rows > li {
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+}
+
+.send-rows > li:first-child,
+.sent-rows > li:first-child {
+  border-top: 0;
+}
+
+.send-rows > li[data-off] b {
+  font-weight: 400;
+}
+
+.send-fact {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  overflow-wrap: anywhere;
+}
+
+.send-fact b {
+  font-weight: 550;
+}
+
+.sent-said {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.sent-before {
+  display: grid;
+  gap: 4px;
+  margin-top: 20px;
+}
+
+.send-warning {
+  font-size: var(--t-sm);
+}
+
+.settings-body h3,
+.sent-before h3 {
+  margin-top: 8px;
+  font-size: var(--t-sm);
+}

@@ -564,12 +564,74 @@ export interface AppKey {
   team: boolean;
   /** What it sees: its own writing and what everyone sees, the Team space as well, or all that its account sees. */
   reads: 'own' | 'team' | 'me';
+  /** What it may do to the public graph. An older server does not say, and then it is nothing. */
+  edits?: 'none' | 'suggest' | 'publish';
   created_at: string;
   last_used_at: string | null;
 }
 
 /** What a person decides about an app. */
 export type AppChoice = Pick<AppKey, 'name' | 'team' | 'reads'> & { source: string };
+
+/** A public graph this one keeps a live copy of (CONTRACTS §28). */
+export interface Upstream {
+  id: string;
+  name: string;
+  address: string;
+  layer: string;
+  state: 'copying' | 'live' | 'stuck' | 'ending';
+  copied: number;
+  heard_at: string | null;
+  /** For the team: whether facts can be sent back, and what they are there. */
+  sends?: 'suggest' | 'publish' | null;
+  /** For an owner. */
+  error?: string | null;
+  skipped?: { id: string; why: string }[];
+  key?: { name: string | null; can: 'suggest' | 'publish'; error: string | null } | null;
+}
+
+export interface SentFact {
+  /** `remove` says that a fact there is wrong. */
+  op: 'set' | 'remove';
+  predicate: string;
+  value: unknown;
+  object: EntityRef | null;
+  valid_from: string | null;
+  valid_to: string | null;
+}
+
+/** A fact that could be sent to a public graph. */
+export interface Offer extends SentFact {
+  key: string;
+  /** Where it is kept here; null for a removal. */
+  layer: string | null;
+  /** What the public graph says instead. */
+  now: Pick<SentFact, 'value' | 'valid_from' | 'valid_to'> | null;
+  why: 'no_field' | 'no_object' | null;
+  waiting: boolean;
+}
+
+export interface Offers {
+  entity: EntityRef;
+  /** The entry's page there; null when it would be new. */
+  page: string | null;
+  why: 'no_kind' | null;
+  as: 'suggest' | 'publish' | null;
+  offers: Offer[];
+}
+
+export interface SentFacts {
+  id: number;
+  entity: EntityRef;
+  facts: SentFact[];
+  note: string | null;
+  source: string | null;
+  status: 'sending' | 'waiting' | 'published' | 'accepted' | 'declined' | 'withdrawn' | 'lost';
+  reason: string | null;
+  page: string | null;
+  by: { id: string; name: string | null; avatar: string | null };
+  at: string;
+}
 
 /** A program that asks to be connected. */
 export interface AssistantRequest {
@@ -895,8 +957,16 @@ export function createClient(opts: ClientOptions = {}) {
     approveAssistant: (request: Record<string, string>, choice: AssistantChoice) => call<{ go: string }>('POST', '/v0/assistant-requests/approve', { body: { request, choice } }),
     endAssistant: (id: string) => call<{ id: string }>('DELETE', `/v0/me/assistants/${enc(id)}`),
     apps: (o: Sig = {}) => call<AppKey[]>('GET', '/v0/me/apps', o),
-    connectApp: (body: AppChoice) => call<AppKey & { key: string }>('POST', '/v0/me/apps', { body }),
+    connectApp: (body: AppChoice | { name: string; edits: 'suggest' | 'publish' }) => call<AppKey & { key: string }>('POST', '/v0/me/apps', { body }),
     endApp: (id: string) => call<{ id: string }>('DELETE', `/v0/me/apps/${enc(id)}`),
+    upstreams: (o: Sig = {}) => call<{ upstreams: Upstream[] }>('GET', '/v0/upstreams', o),
+    follow: (address: string) => call<Upstream>('POST', '/v0/upstreams', { body: { address } }),
+    unfollow: (id: string) => call<{ id: string }>('DELETE', `/v0/upstreams/${enc(id)}`),
+    setUpstreamKey: (id: string, key: string | null) => call<Upstream>('PUT', `/v0/upstreams/${enc(id)}/key`, { body: { key } }),
+    offers: (id: string, entity: string, o: Sig = {}) => call<Offers>('GET', `/v0/upstreams/${enc(id)}/offers?entity=${enc(entity)}`, o),
+    send: (id: string, body: { entity: string; keys: string[]; as: 'suggest' | 'publish'; note: string | null; source: string | null }) => call<SentFacts>('POST', `/v0/upstreams/${enc(id)}/send`, { body }),
+    sentTo: (id: string, q: { entity?: string }, o: Sig = {}) => call<{ sent: SentFacts[]; next: number | null }>('GET', `/v0/upstreams/${enc(id)}/sent${q.entity ? `?entity=${enc(q.entity)}` : ''}`, o),
+    withdrawSent: (id: string, sent: number) => call<SentFacts>('POST', `/v0/upstreams/${enc(id)}/sent/${sent}/withdraw`, { body: {} }),
     connections: (o: Sig = {}) => call<{ connections: Connection[] }>('GET', '/v0/connections', o),
     connect: (link: string, share: Share) => call<Connection>('POST', '/v0/connections', { body: { type: 'calendar', link, share } }),
     shareConnection: (id: string, share: Share) => call<Connection>('PATCH', `/v0/connections/${id}`, { body: { share } }),
