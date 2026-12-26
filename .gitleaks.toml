@@ -4,3 +4,9 @@ useDefault = true
 [[allowlists]]
 description = "Tokens of throwaway servers that no longer exist"
 paths = ['''^fixtures/selfhost/''']
+
+[[allowlists]]
+description = "Made-up keys that show rebox-client takes real ones out"
+condition = "AND"
+paths = ['''^apps/client/test/read\.test\.ts$''']
+regexes = ['''^AKIAABCDEFGHIJKLMNOP$''', '''^ghp_abcdefghijklmnopqrst0123$''']
