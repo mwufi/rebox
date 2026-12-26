@@ -35,7 +35,7 @@ One raw record per organization (`external_id = <QID>`), holding all of its bind
 
 **Identity rules.** A company's `domain` comes only from a website on the company's own host: the site root, or a page whose host matches the company name. It is not used when two in-scope items share it (Mozilla / Mozilla Corporation, GitHub / GitHub, Inc.). An X or GitHub handle shared by two in-scope items is likewise recorded as a fact but not used as an identity key. People carry their company as `context`.
 
-**source_ref.** `wikidata:<subject QID>:<property|predicate>[:<object key>]`, e.g. `wikidata:Q7624104:P112:Q7146257`, `wikidata:Q21708200:P169:Q7407093:2023-11-22`.
+**source_ref.** `wikidata:<subject QID>:<property|predicate>[:<object key>]`, e.g. `wikidata:Q7624104:P112:Q7146257`, `wikidata:Q21708200:P169:Q7407093:2023-11-22`. Dated CEO statements keep the term identifier from this reference as `value.episode` (for example, `wikidata:2023-11-22`). A new end date updates the same term. Undated statements keep the empty key. A change to the start date changes the provider reference. Review superseded references before using `replay wikidata --retract-stale`.
 
 ---
 
