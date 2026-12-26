@@ -692,7 +692,7 @@ App keys (§26) open the reads and `run`.
 - A page is saved only when all its questions can be asked. The error names the block.
 - The explorer asks again a moment after something changes, and each minute.
 
-## 28. Following a public graph (migrations 0120, 0121)
+## 28. Following a public graph (migrations 0120, 0121 and 0123)
 
 A graph can keep a live copy of a public one, such as a firm's own server of an open graph, with everything private to it on top. People then ask only their own server, so the public graph never learns what they look at, and one question can span both. `apps/api/src/upstream/` holds it.
 
@@ -709,7 +709,24 @@ A graph can keep a live copy of a public one, such as a firm's own server of an 
 - **When something goes there, it goes here,** with one exception: an entry somebody here has said something about stays, with what they said and no more, so it may have no name.
 - **Words.** Kinds and fields the other graph has are added here. A field that exists here with another shape is left out and listed under `skipped`.
 - **Who is answering.** The graph has to prove its identity (§15) when it is added, and again before each connection. Another graph at the same address is not read. The address must be https and public, except in development.
-- Only a graph that is open to everyone can be followed, and nothing about this one is sent: no key, no name.
+- Only a graph that is open to everyone can be followed. Following says nothing about this one: no key, no name.
+
+**Sending back.** A person can pick facts from here and send them to the public graph.
+
+| Method + path | Effect |
+| --- | --- |
+| `PUT /v0/upstreams/:id/key {"key"}` | owner: an app key made there with `edits` (PROTOCOL.md, "Connect"), or null to forget it. It is tried there first. For an owner the list then has `key: {name, can, error}`, and for the team `sends`: `suggest`, `publish` or null. The key itself is never shown again |
+| `GET /v0/upstreams/:id/offers?entity=` | steward: `{entity, page, as, why, offers: [{key, op, predicate, value, object, valid_from, valid_to, layer, now, why, waiting}]}` |
+| `POST /v0/upstreams/:id/send {"entity", "keys", "as", "note?", "source?"}` | steward: sends the offers with these keys → 201, as one of `sent` |
+| `GET /v0/upstreams/:id/sent?entity=&before=` | team: `{sent: [{id, entity, facts, note, source, status, reason, page, by, at}], next}` |
+| `POST /v0/upstreams/:id/sent/:n/withdraw` | steward: takes back a suggestion nobody has decided on |
+
+- **The role is the key's.** With a key that suggests, or whose account may not do more, each send is a suggestion that a steward there decides on (§19). With one that publishes, of an editor or owner there, it counts at once. `as` is what the person was told; when the key's role has changed, the answer is a 409 `other_role` and nothing is sent.
+- **Nothing leaves by itself.** Offers are what the caller sees here about one entry that the public graph does not say, or says otherwise (`now`); `layer` says who sees it today. An offer with `op: "remove"` is a fact of theirs that somebody here has said is wrong. Only the offers named in `keys` are sent, with the note and source the person typed. Who sent it and where the fact came from stay here. A `key` changes with the fact, so nobody sends what they have not seen (409 `changed`).
+- **What cannot go** has a `why`: `no_field` (the graph there has no such field, or it is private), `no_object` (the entry it links to is not there; send that first), and for the whole entry `no_kind`.
+- **An entry that is only here** goes as a new one, and then its name has to be among what is sent. Once it is there and copied, the two are one entry here, with what stayed private on top. When the graph there has it already, the two are joined at once and the answer is a 409 `exists`.
+- **Status** is `waiting`, `accepted`, `declined` (with their `reason`), `withdrawn`, `published`, `sending` (no answer came, so it may have arrived) or `lost` (the key used now cannot see that suggestion). The server asks about waiting ones as long as it follows the graph.
+- Only a person can send: not an assistant, an app or a bot. The security log records each send, without what was in it. A takedown here (§20) deletes the record of what was sent about the entry, not what is there.
 
 ## 50. Starter templates (migration 0051)
 

@@ -61,7 +61,7 @@ async function seePublic(tx: Tx): Promise<void> {
   await tx`select rebox_set_view(p.ids, p.ids) from (select array(select id from layer where scope = 'public') as ids) p`;
 }
 /** Everything there is, to leave alone what someone here still says something about. */
-async function seeAll(tx: Tx): Promise<void> {
+export async function seeAll(tx: Tx): Promise<void> {
   await tx`select rebox_set_view(p.ids, p.ids) from (select array(select id from layer) as ids) p`;
 }
 

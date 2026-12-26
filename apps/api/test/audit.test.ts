@@ -43,6 +43,8 @@ const ELSEWHERE = [
   /^POST \/v0\/(query|match|edits|suggestions|imports|sync|me\/claims|me\/forget)/,
   /^POST \/v0\/entities\/:id\/(wiki|duplicate|removal-request)$/,
   /^POST \/v0\/admin\/(merge|split|review\/:id\/dismiss)$/,
+  // Each row says what became of it.
+  /^POST \/v0\/upstreams\/:id\/sent\/:n\/withdraw$/,
   /^PATCH \/v0\/me$/,
   /^(POST|DELETE) \/mcp/,
   // Only says who asks; the yes is logged.
@@ -166,8 +168,8 @@ describe('the security log', () => {
   });
 
   it('covers every route that changes something, or says where else that is kept', () => {
-    // Tested with a provider, a setup link or a second graph of their own: signin.test.ts, mcp-signin.test.ts, the start of this file, and upstream.test.ts.
-    const others = ['POST /v0/assistant-requests/approve', 'POST /v0/auth/assistant', 'POST /v0/setup', 'POST /v0/auth/token', 'POST /v0/auth/join', 'POST /v0/admin/health/test', 'POST /v0/upstreams', 'DELETE /v0/upstreams/:id'];
+    // Tested with a provider, a setup link or a second graph of their own: signin.test.ts, mcp-signin.test.ts, the start of this file, upstream.test.ts and upstream-send.test.ts.
+    const others = ['POST /v0/assistant-requests/approve', 'POST /v0/auth/assistant', 'POST /v0/setup', 'POST /v0/auth/token', 'POST /v0/auth/join', 'POST /v0/admin/health/test', 'POST /v0/upstreams', 'DELETE /v0/upstreams/:id', 'PUT /v0/upstreams/:id/key', 'POST /v0/upstreams/:id/send'];
     const real = t.app.routes.filter((r) => r.path !== '*' && !['ALL', 'GET'].includes(r.method)).map((r) => `${r.method} ${r.path}`);
     const known = new Set([...STEPS.map(([route]) => route), ...others]);
     expect([...new Set(real)].filter((r) => !known.has(r) && !ELSEWHERE.some((e) => e.test(r)))).toEqual([]);

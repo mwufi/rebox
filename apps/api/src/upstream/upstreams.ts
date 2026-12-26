@@ -38,6 +38,13 @@ export interface UpstreamRow {
   skipped: Clash[];
   ending: boolean;
   created_at: Date;
+  /** An app key there, for sending facts back (send.ts). */
+  key: string | null;
+  key_name: string | null;
+  key_can: 'suggest' | 'publish' | null;
+  key_error: string | null;
+  kinds: string[];
+  fields: string[];
 }
 
 /** Above every bot here: it is what a whole graph agreed on. Below people, whose trust is 1. */
@@ -137,12 +144,14 @@ async function learnWords(deps: UpstreamDeps, u: UpstreamRow, remote: Remote, ca
   const { added, clashes } = await deps.db.withView(NO_VIEW, (tx) => declare(tx, names, wanted));
   if (added.kinds.length || added.predicates.length) deps.vocab.invalidate();
   const skipped = [...clashes, ...odd];
-  await deps.db.withView(NO_VIEW, (tx) => tx`update upstream set skipped = ${tx.json(skipped as never)}, name = ${card.name} where id = ${u.id}`);
+  const apart = new Set(skipped.map((s) => s.id));
+  const fields = wanted.map((p) => p.id).filter((id) => !apart.has(id));
+  await deps.db.withView(NO_VIEW, (tx) => tx`update upstream set skipped = ${tx.json(skipped as never)}, name = ${card.name}, kinds = ${kinds}, fields = ${fields} where id = ${u.id}`);
   return skipped;
 }
 
 /** Follows one graph until `signal` aborts or something goes wrong, which it throws. */
-export async function follow(deps: UpstreamDeps, u: UpstreamRow, signal: AbortSignal, heard: () => Promise<void> = async () => {}): Promise<void> {
+export async function follow(deps: UpstreamDeps, u: UpstreamRow, signal: AbortSignal, heard: (changed: boolean) => Promise<void> = async () => {}): Promise<void> {
   const remote = remoteAt(u.address, deps.local);
   const c = copyOf(u);
   const card = await remote.card(pinOf(u));
@@ -218,7 +227,7 @@ export async function follow(deps: UpstreamDeps, u: UpstreamRow, signal: AbortSi
       u.cursor = e.cursor;
     }
     await deps.db.withView(NO_VIEW, (tx) => save(tx, { cursor: u.cursor }));
-    if (e.event === 'changes') await heard();
+    await heard(e.event === 'changes');
   }
 }
 
@@ -265,7 +274,7 @@ const LEASE_S = 30;
 const RETRY_MS = [5_000, 15_000, 60_000, 300_000];
 
 /** Follows every graph in the list, each from one process at a time. */
-export function watchUpstreams(deps: UpstreamDeps, log: (line: Record<string, unknown>) => void, { everyMs = 5_000, heard = async (_: UpstreamRow) => {} } = {}): () => Promise<void> {
+export function watchUpstreams(deps: UpstreamDeps, log: (line: Record<string, unknown>) => void, { everyMs = 5_000, heard = async (_u: UpstreamRow, _changed: boolean) => {} } = {}): () => Promise<void> {
   const me = randomBytes(8).toString('hex');
   const running = new Map<string, { stop: AbortController; ending: boolean; done: Promise<void> }>();
   const waiting = new Map<string, { until: number; tries: number }>();
@@ -274,7 +283,7 @@ export function watchUpstreams(deps: UpstreamDeps, log: (line: Record<string, un
   async function run(u: UpstreamRow, signal: AbortSignal) {
     const started = Date.now();
     try {
-      await (u.ending ? takeOut(deps, u, signal) : follow(deps, u, signal, () => heard(u)));
+      await (u.ending ? takeOut(deps, u, signal) : follow(deps, u, signal, (changed) => heard(u, changed)));
       waiting.delete(u.id);
     } catch (err) {
       if (signal.aborted) return;

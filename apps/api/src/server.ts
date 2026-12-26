@@ -11,6 +11,7 @@ import { watchHealth } from './health.js';
 import { createLive } from './live.js';
 import { upstreamDeps } from './routes/upstreams.js';
 import { createSettings } from './settings.js';
+import { settler } from './upstream/send.js';
 import { watchUpstreams } from './upstream/upstreams.js';
 import { createVocabCache } from './vocab.js';
 import { wikiSettingsFromEnv } from './wiki/model.js';
@@ -34,7 +35,9 @@ const settings = createSettings(db, config);
 const stopWatching = watchHealth({ db, config, name: async () => (await settings.get()).name, log: (line) => console.log(JSON.stringify(line)) });
 
 const stopReading = watchConnections(connectDeps({ config, db, vocab, writer }), (line) => console.log(JSON.stringify(line)));
-const stopFollowing = watchUpstreams(upstreamDeps({ config, db, vocab }), (line) => console.log(JSON.stringify(line)));
+const following = upstreamDeps({ config, db, vocab });
+const logLine = (line: Record<string, unknown>) => console.log(JSON.stringify(line));
+const stopFollowing = watchUpstreams(following, logLine, { heard: settler(following, logLine) });
 
 let stopping = false;
 function shutdown(signal: string) {
