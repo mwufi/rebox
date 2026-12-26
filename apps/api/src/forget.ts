@@ -12,8 +12,8 @@ export interface Forget {
   episode?: string;
 }
 
-/** Deletes the facts each item matches; what an item leaves out matches anything. Entries left with nothing go too. */
-export async function forgetClaims(tx: Tx, layer: Pick<ParsedLayer, 'id' | 'scope'>, actor: string, items: readonly Forget[], meta: EditMeta = {}): Promise<{ deleted: number; entities: number }> {
+/** Deletes the facts each item matches; what an item leaves out matches anything. Entries left with nothing go too. `meta` null: a program's own upkeep, not an edit. */
+export async function forgetClaims(tx: Tx, layer: Pick<ParsedLayer, 'id' | 'scope'>, actor: string, items: readonly Forget[], meta: EditMeta | null = {}): Promise<{ deleted: number; entities: number }> {
   const rows = items.map((i) => ({ subject: i.subject, predicate: i.predicate ?? null, object: i.object ?? null, value: i.value ?? null, source_ref: i.source_ref ?? null, episode: i.episode ?? null }));
   const keys = await tx<ClaimKey[]>`
     select distinct c.source_ref, c.subject, c.predicate, c.object_id, c.value
@@ -27,7 +27,7 @@ export async function forgetClaims(tx: Tx, layer: Pick<ParsedLayer, 'id' | 'scop
      and (x.source_ref is null or c.source_ref = x.source_ref)
     where c.layer_id = ${layer.id}`;
   const gone = await claimStates(tx, layer.id, keys);
-  if (layer.scope !== 'user') await recordEdits(tx, layer.id, actor, gone, [], meta);
+  if (layer.scope !== 'user' && meta) await recordEdits(tx, layer.id, actor, gone, [], meta);
   const result = await tx`delete from claim where id = any(${gone.map((g) => g.claim_id)}::bigint[])`;
   const entities = await tx`
     delete from entity e

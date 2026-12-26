@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { GraphAnswer, GraphQuestion } from '../api';
 import { SkelRows } from '../components/bits';
@@ -55,6 +55,17 @@ function useRefresh(monitor: boolean) {
     };
   }, [monitor]);
   return { turn, refresh };
+}
+
+/** The last answer to a question, until the next one says something else. A monitor also shows when it last looked. */
+function useSteady(question: string | null, answer: GraphAnswer | undefined, monitor: boolean) {
+  const last = useRef<{ question: string | null; answer: GraphAnswer; text: string }>();
+  if (last.current?.question !== question) last.current = undefined;
+  if (answer && answer !== last.current?.answer) {
+    const text = JSON.stringify({ ...answer, as_of: undefined, next: Boolean(answer.next) });
+    if (monitor || last.current?.text !== text) last.current = { question, answer, text };
+  }
+  return last.current?.answer;
 }
 
 /** Own the later pages for exactly one query under exactly one viewer. */
@@ -162,9 +173,10 @@ export default function ExplorePage() {
   const raw = question && JSON.stringify(question);
   const input = useDebounced(raw, 180);
   const waiting = input !== raw;
-  const request = useAsync(ready && input && !waiting ? `graph:${turn}:${input}` : null, (signal) => client.graph(question!, { signal }), {
+  const asked = useAsync(ready && input && !waiting ? `graph:${turn}:${input}` : null, (signal) => client.graph(question!, { signal }), {
     cache: false,
   });
+  const request = { ...asked, data: useSteady((!waiting && input) || null, asked.data, monitor) };
   const open = findView(store.views, params.get('view'));
   const saved = open?.kind === GRAPH_VIEW && !open.shared ? open : undefined;
   const next = parameters(p);

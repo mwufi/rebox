@@ -36,6 +36,8 @@ export interface GLink {
 export interface Graph {
   nodes: GNode[];
   links: GLink[];
+  /** Has no centre: entries without a `from` find their own place. */
+  loose?: boolean;
 }
 
 /** New entries drawn per kind of link at first, and per click on "+N". */

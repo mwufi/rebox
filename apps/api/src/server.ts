@@ -8,6 +8,7 @@ import { watchConnections } from './connect/connections.js';
 import { connectDeps } from './connect/routes.js';
 import { createDb } from './db.js';
 import { watchHealth } from './health.js';
+import { createLive } from './live.js';
 import { createSettings } from './settings.js';
 import { createVocabCache } from './vocab.js';
 import { wikiSettingsFromEnv } from './wiki/model.js';
@@ -21,7 +22,8 @@ const writer = createWriter(db, vocab);
 // public/ sits next to dist/ (and src/), independent of the working directory.
 const publicDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
-const app = createApp({ config, db, vocab, writer, publicDir, wiki: wikiSettingsFromEnv() });
+const live = createLive(db);
+const app = createApp({ config, db, vocab, writer, live, publicDir, wiki: wikiSettingsFromEnv() });
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(JSON.stringify({ at: new Date().toISOString(), level: 'info', msg: 'listening', port: info.port, env: config.env }));
 });
@@ -38,6 +40,7 @@ function shutdown(signal: string) {
   console.log(JSON.stringify({ at: new Date().toISOString(), level: 'info', msg: 'shutting down', signal }));
   stopWatching();
   stopReading();
+  live.stop();
   const force = setTimeout(() => process.exit(1), 10_000);
   force.unref();
   server.close(() => {
