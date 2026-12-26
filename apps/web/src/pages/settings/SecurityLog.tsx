@@ -13,7 +13,7 @@ const GROUPS = [
   { value: 'sign_in,sign_in.connected,sign_out', label: 'Sign-ins' },
   { value: 'sign_in.refused,token.refused,access.refused', label: 'Refused' },
   { value: 'account.made,account.changed,account.token_made,account.token_ended,account.link_made,invite.made,invite.cancelled,assistant.connected,assistant.ended', label: 'People' },
-  { value: 'settings.changed,template.added,sample.removed,vocabulary.changed,alert.tested,bot.made,bot.changed,bot.token_made,app.connected,app.ended,upstream.added,upstream.key_changed,upstream.removed', label: 'Settings, bots and apps' },
+  { value: 'settings.changed,template.added,question_template.installed,sample.removed,vocabulary.changed,alert.tested,bot.made,bot.changed,bot.token_made,app.connected,app.ended,upstream.added,upstream.key_changed,upstream.removed', label: 'Settings, bots and apps' },
   { value: 'list.shared,list.revoked,team.exported,team.deleted,log.exported,people.exported,entry.removed,removal.dismissed,removal.lifted,removal.kept_out,upstream.sent', label: 'Data taken out or deleted' },
 ];
 
@@ -81,6 +81,8 @@ export function whatHappened({ action, actor, target, detail: d }: SecurityEvent
       return `changed ${list(Object.keys(d).map((k) => FIELDS[k] ?? k))}`;
     case 'template.added':
       return `added the ${target?.id} template`;
+    case 'question_template.installed':
+      return `${d.changed ? 'changed' : 'added'} the questions of ${target?.id}`;
     case 'sample.removed':
       return 'removed the sample entries';
     case 'vocabulary.changed':

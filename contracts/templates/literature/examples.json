@@ -1,0 +1,233 @@
+{
+  "description": "Questions in ordinary words, the question of catalog.json each one means, the body of POST /v0/graph it becomes, and the names in the answer on the sample of Authors and books. `names` is sorted, not ranked.",
+  "examples": [
+    {
+      "ask": "Which works explore isolation?",
+      "question": "works_by_theme",
+      "values": {
+        "theme": "rbx:concept:sample-isolation"
+      },
+      "request": {
+        "op": "discover",
+        "from": "rbx:concept:sample-isolation",
+        "paths": [
+          [
+            {
+              "dir": "in",
+              "predicates": [
+                "explores"
+              ]
+            }
+          ]
+        ],
+        "include": [
+          {
+            "dir": "in",
+            "predicates": [
+              "wrote",
+              "composed"
+            ]
+          }
+        ],
+        "kinds": [
+          "book",
+          "poem"
+        ],
+        "limit": 100
+      },
+      "names": [
+        "Frankenstein",
+        "Jane Eyre",
+        "The Last Man",
+        "The Narrative of Arthur Gordon Pym of Nantucket",
+        "The Raven"
+      ]
+    },
+    {
+      "ask": "Show me books and poems about loss.",
+      "question": "works_by_theme",
+      "values": {
+        "theme": "rbx:concept:sample-loss"
+      },
+      "request": {
+        "op": "discover",
+        "from": "rbx:concept:sample-loss",
+        "paths": [
+          [
+            {
+              "dir": "in",
+              "predicates": [
+                "explores"
+              ]
+            }
+          ]
+        ],
+        "include": [
+          {
+            "dir": "in",
+            "predicates": [
+              "wrote",
+              "composed"
+            ]
+          }
+        ],
+        "kinds": [
+          "book",
+          "poem"
+        ],
+        "limit": 100
+      },
+      "names": [
+        "Annabel Lee",
+        "The Last Man",
+        "The Raven",
+        "Wuthering Heights"
+      ]
+    },
+    {
+      "ask": "What did Edgar Allan Poe write?",
+      "question": "works_by_author",
+      "values": {
+        "author": "rbx:author:sample-edgar-allan-poe"
+      },
+      "request": {
+        "op": "discover",
+        "from": "rbx:author:sample-edgar-allan-poe",
+        "paths": [
+          [
+            {
+              "dir": "out",
+              "predicates": [
+                "wrote",
+                "composed"
+              ]
+            }
+          ]
+        ],
+        "include": [
+          {
+            "dir": "out",
+            "predicates": [
+              "explores"
+            ]
+          }
+        ],
+        "kinds": [
+          "book",
+          "poem"
+        ],
+        "limit": 100
+      },
+      "names": [
+        "Annabel Lee",
+        "The Narrative of Arthur Gordon Pym of Nantucket",
+        "The Raven"
+      ]
+    },
+    {
+      "ask": "Everything by Mary Shelley, with its themes.",
+      "question": "works_by_author",
+      "values": {
+        "author": "rbx:author:sample-mary-shelley"
+      },
+      "request": {
+        "op": "discover",
+        "from": "rbx:author:sample-mary-shelley",
+        "paths": [
+          [
+            {
+              "dir": "out",
+              "predicates": [
+                "wrote",
+                "composed"
+              ]
+            }
+          ]
+        ],
+        "include": [
+          {
+            "dir": "out",
+            "predicates": [
+              "explores"
+            ]
+          }
+        ],
+        "kinds": [
+          "book",
+          "poem"
+        ],
+        "limit": 100
+      },
+      "names": [
+        "Frankenstein",
+        "The Last Man"
+      ]
+    },
+    {
+      "ask": "What should I read after The Raven?",
+      "question": "related_works",
+      "values": {
+        "work": "rbx:poem:sample-the-raven"
+      },
+      "request": {
+        "op": "similar",
+        "from": "rbx:poem:sample-the-raven",
+        "predicates": [
+          "explores"
+        ],
+        "kinds": [
+          "book",
+          "poem"
+        ]
+      },
+      "names": [
+        "Annabel Lee",
+        "Frankenstein",
+        "Jane Eyre",
+        "The Last Man",
+        "The Narrative of Arthur Gordon Pym of Nantucket",
+        "Wuthering Heights"
+      ]
+    },
+    {
+      "ask": "What connects The Raven and Frankenstein?",
+      "question": "theme_between_works",
+      "values": {
+        "from": "rbx:poem:sample-the-raven",
+        "to": "rbx:book:sample-frankenstein"
+      },
+      "request": {
+        "op": "path",
+        "from": "rbx:poem:sample-the-raven",
+        "to": "rbx:book:sample-frankenstein",
+        "predicates": [
+          "explores"
+        ],
+        "depth": 4
+      },
+      "names": [
+        "Frankenstein"
+      ]
+    },
+    {
+      "ask": "Is there a theme that leads from Pride and Prejudice to The Raven?",
+      "question": "theme_between_works",
+      "values": {
+        "from": "rbx:book:sample-pride-and-prejudice",
+        "to": "rbx:poem:sample-the-raven"
+      },
+      "request": {
+        "op": "path",
+        "from": "rbx:book:sample-pride-and-prejudice",
+        "to": "rbx:poem:sample-the-raven",
+        "predicates": [
+          "explores"
+        ],
+        "depth": 4
+      },
+      "names": [
+        "The Raven"
+      ]
+    }
+  ]
+}

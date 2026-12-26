@@ -2,7 +2,7 @@
 
 A template file holds questions that people fill in, and the kinds, fields and links those questions need. It is data: one JSON file that works on any graph, with no change to Rebox. This is version 1 of the format.
 
-**What works today:** the format, its checks and the filling in, as functions in `apps/api/src/templates/`. **Proposed, not built:** installing a file on a graph, its routes, and drawing the inputs in the explorer. The starter templates (CONTRACTS §50) are something else, and stay as they are.
+**What works today:** the format, its checks, installing a file on a running graph, filling questions in, and taking a file to another graph, all over HTTP. **Proposed, not built:** drawing the inputs in the explorer. The starter templates (CONTRACTS §50) are something else, and stay as they are.
 
 ## An example
 
@@ -68,7 +68,7 @@ A reusable question is a `connections` block with places left open. Filled in, i
 
 | | What it is | Where it is kept |
 | --- | --- | --- |
-| Reusable question | a block with places left open, and its inputs | a template file |
+| Reusable question | a block with places left open, and its inputs | a template file, and table `question_template` of each graph it is installed on |
 | Filled-in question | a body of `POST /v0/graph` | nowhere, until somebody saves it |
 | Saved question | the filled-in body | a block of a view (CONTRACTS §27), or an `@graph` view (§16) |
 
@@ -106,7 +106,46 @@ A path is keys and positions from the top of the file. For a value somebody gave
 - **Questions that can have no answer**: a link that does not exist or does not go that way, a step that cannot follow the one before, a result of a kind the links do not lead to. Each kind of an `entry` input and each option of a `choice` is tried.
 - **Values** that are missing, of another type or kind, out of bounds, or for no input.
 
-The functions read no database. They cannot say whether an entry exists, and they grant nothing: whoever sends the filled-in question to `POST /v0/graph` is answered with what they may see.
+The functions `parseTemplate`, `checkTemplate` and `bindQuestion` read no database. They cannot say whether an entry exists, and they grant nothing: whoever sends the filled-in question to `POST /v0/graph` is answered with what they may see.
+
+## Install
+
+| Method + path | Effect |
+| --- | --- |
+| `POST /v0/admin/question-templates/preview {"template"}` | steward: what installing this file would do, and a `basis`. Writes nothing |
+| `POST /v0/admin/question-templates {"template", "basis"}` | steward: does it → `{state}` |
+| `GET /v0/questions` | anyone who can read: the installed templates and their questions, each with its `revision` |
+| `POST /v0/questions/fill {"template", "question", "revision", "values"}` | anyone who can read: `{request, block}`, a body of `POST /v0/graph` and a block for `POST /v0/views` |
+| `GET /v0/question-templates/:id` | anyone who can read: the file, for another graph |
+
+[`contracts/templates/install.json`](../contracts/templates/install.json) has a request and the exact answer for each, errors included. The tests run it.
+
+By hand, with `jq` and a steward's token in `$TOKEN`:
+
+```sh
+post() { curl -sS "$REBOX/v0/admin/question-templates$1" -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' -d @-; }
+jq '{template: .}' my.json | post /preview | tee preview.json      # read it
+jq --slurpfile p preview.json '{template: ., basis: $p[0].basis}' my.json | post ''
+```
+
+- **Who.** Kinds and fields are a steward's to add (CONTRACTS §17), and so are the questions about them. App keys and assistants cannot install.
+- **A preview uses the checks of the installation.** `state` is `new`, `changed` or `installed`. It lists the kinds and fields that are added, those that get more kinds (`widens`) and those the graph has; which questions are new or changed, and the kinds of page that show them (`pages`); and the questions this version no longer has (`removes`).
+- **What was shown is what is done.** `basis` stands for the preview. When the graph or the installed version has changed in a way that matters, the answer is a 409 `stale_preview` with a new `preview`, and nothing is written.
+- **All or nothing.** The words, the questions and the lines in the security log are one transaction. No build or restart is needed.
+- **It only adds words.** What the graph has keeps its name, settings and records. A field of another type is a conflict (400 `invalid_template`, with `issues`). Who can read and write, pipelines and entries are not touched. Dropping a question from a file never deletes a kind or a field.
+- **Again is nothing.** The same file twice, or a file exported here, answers `{"state": "installed"}` and writes nothing, whatever `basis` it names.
+- **One version at a time.** A file replaces the installed one with the same `id`, whole. Saved views hold their whole question, so they stay as they are.
+- **A `revision` is that of one question.** It changes when the question does, not when its neighbours do. `fill` answers 409 `other_revision` for any but the installed one, so a kept address never takes a new meaning.
+- **A question can stop working** when somebody changes a field it needs. It stays listed, with `issues` that say why; their paths start at the question.
+- **Filling in reads no entries.** It cannot tell whether one exists. `POST /v0/graph` answers as it does everyone.
+
+There is no route to remove a template yet.
+
+## Export
+
+`GET /v0/question-templates/:id` gives the installed questions with every kind, field and link they name, as this graph has them now, so a Blank graph can take the file even when the questions used the words of a starter template. A question that names no links means whatever links a graph has; the file cannot bring those.
+
+It holds words and questions only: no entries, ids, samples, accounts, keys, access or pipelines. Of a field that every kind has, such as `description`, it names only the kinds of this template.
 
 ## Building on it
 
@@ -122,6 +161,8 @@ asBlock(question, filled.request);                               // a block for 
 - `founders.json` uses the words of People and companies and Funds and rounds, and `works.json` those of Authors and books. Between them they use every type of input.
 - `filled.json`: values, and the exact request each gives.
 - `invalid.json`: what is refused, and the paths named.
+
+[`contracts/templates/venture/`](../contracts/templates/venture/) holds the questions about founders and investors, with their expected answers. They are the ones to install; `core/founders.json` is only an example.
 
 ## Versions
 

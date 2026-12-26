@@ -1,0 +1,124 @@
+{
+  "description": "Invented works and critics. Two reviews agree that Last Ferry explores waiting and read it differently. The Station Clock has no known author. Each write is a body of POST /internal/claims without its worker.",
+  "writes": [
+    {
+      "layer": "public/catalog",
+      "claims": [
+        {
+          "subject": {
+            "mint": {
+              "id": "rbx:concept:waiting",
+              "kind": "concept"
+            }
+          },
+          "predicate": "name",
+          "value": "Waiting",
+          "source_ref": "catalog:rbx:concept:waiting:name"
+        },
+        {
+          "subject": {
+            "mint": {
+              "id": "rbx:author:ines-varga",
+              "kind": "author"
+            }
+          },
+          "predicate": "name",
+          "value": "Ines Varga",
+          "source_ref": "catalog:rbx:author:ines-varga:name"
+        },
+        {
+          "subject": {
+            "mint": {
+              "id": "rbx:poem:last-ferry",
+              "kind": "poem"
+            }
+          },
+          "predicate": "name",
+          "value": "Last Ferry",
+          "source_ref": "catalog:rbx:poem:last-ferry:name"
+        },
+        {
+          "subject": {
+            "mint": {
+              "id": "rbx:book:station-clock",
+              "kind": "book"
+            }
+          },
+          "predicate": "name",
+          "value": "The Station Clock",
+          "source_ref": "catalog:rbx:book:station-clock:name"
+        },
+        {
+          "subject": {
+            "id": "rbx:author:ines-varga"
+          },
+          "predicate": "composed",
+          "object": {
+            "id": "rbx:poem:last-ferry"
+          },
+          "source_ref": "catalog:rbx:author:ines-varga:composed:rbx:poem:last-ferry"
+        },
+        {
+          "subject": {
+            "id": "rbx:book:station-clock"
+          },
+          "predicate": "explores",
+          "object": {
+            "id": "rbx:concept:waiting"
+          },
+          "source_ref": "catalog:rbx:book:station-clock:explores:rbx:concept:waiting"
+        }
+      ]
+    },
+    {
+      "layer": "public/harborreview",
+      "claims": [
+        {
+          "subject": {
+            "id": "rbx:poem:last-ferry"
+          },
+          "predicate": "explores",
+          "object": {
+            "id": "rbx:concept:waiting"
+          },
+          "value": {
+            "reading": "Waiting as devotion"
+          },
+          "evidence": [
+            {
+              "url": "https://harbor-review.example/last-ferry",
+              "author": "A. Moreau",
+              "quote": "She keeps the lamp lit because she chooses to."
+            }
+          ],
+          "source_ref": "review:rbx:poem:last-ferry:explores:rbx:concept:waiting"
+        }
+      ]
+    },
+    {
+      "layer": "public/tidequarterly",
+      "claims": [
+        {
+          "subject": {
+            "id": "rbx:poem:last-ferry"
+          },
+          "predicate": "explores",
+          "object": {
+            "id": "rbx:concept:waiting"
+          },
+          "value": {
+            "reading": "Waiting as paralysis"
+          },
+          "evidence": [
+            {
+              "url": "https://tide-quarterly.example/on-last-ferry",
+              "author": "J. Okafor",
+              "quote": "The lamp is an excuse never to leave the pier."
+            }
+          ],
+          "source_ref": "essay:rbx:poem:last-ferry:explores:rbx:concept:waiting"
+        }
+      ]
+    }
+  ]
+}

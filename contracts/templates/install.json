@@ -1,0 +1,44 @@
+{
+ "description": "docs/TEMPLATES.md, \"Install\": requests and exact answers, in this order, on a Blank graph. `template: {file}` stands for the content of that file of core/, with `set` replaced; {basis} is that of the last preview, {revision} that of the question as listed.",
+ "steps": [
+  {"name": "a preview of something new", "request": ["POST", "/v0/admin/question-templates/preview", {"template": {"file": "ventures.json"}}], "status": 200, "body": {
+   "id": "ventures", "name": "Startups and backers", "state": "new",
+   "kinds": {"adds": [{"id": "startup", "one": "Startup", "many": "Startups"}, {"id": "backer", "one": "Backer", "many": "Backers"}], "has": []},
+   "fields": {"adds": [{"id": "backed_by", "label": "Backed by", "subject_kinds": ["startup"], "object_kind": "backer"}], "widens": [], "has": []},
+   "questions": [{"id": "shared_backers", "title": "Which backers do two startups share?", "state": "new", "pages": ["startup"]}],
+   "removes": [], "basis": "{basis}"}},
+  {"name": "a preview of a file with mistakes", "request": ["POST", "/v0/admin/question-templates/preview", {"template": {"file": "ventures.json", "set": {"at": "questions.0.question.predicates.0", "value": "funded_by"}}}], "status": 400, "body": {
+   "error": "invalid_template", "message": "questions.0.question.predicates.0: unknown or unavailable relationship \"funded_by\"",
+   "issues": [{"path": "questions.0.question.predicates.0", "message": "unknown or unavailable relationship \"funded_by\""}]}},
+  {"name": "installing it", "request": ["POST", "/v0/admin/question-templates", {"template": {"file": "ventures.json"}, "basis": "{basis}"}], "status": 200, "body": {"state": "new"}},
+  {"name": "installing it again", "request": ["POST", "/v0/admin/question-templates", {"template": {"file": "ventures.json"}, "basis": "{basis}"}], "status": 200, "body": {"state": "installed"}},
+  {"name": "installing a changed file that nobody previewed", "request": ["POST", "/v0/admin/question-templates", {"template": {"file": "ventures.json", "set": {"at": "questions.0.title", "value": "Who backs both?"}}, "basis": "{basis}"}], "status": 409, "body": {
+   "error": "stale_preview", "message": "this is not what the preview showed; look at the new one",
+   "preview": {
+    "id": "ventures", "name": "Startups and backers", "state": "changed",
+    "kinds": {"adds": [], "has": ["startup", "backer"]},
+    "fields": {"adds": [], "widens": [], "has": ["backed_by"]},
+    "questions": [{"id": "shared_backers", "title": "Who backs both?", "state": "changed", "pages": ["startup"]}],
+    "removes": [], "basis": "{other}"}}},
+  {"name": "a file whose link is a field here", "request": ["POST", "/v0/admin/question-templates/preview", {"template": {"file": "ventures.json", "set": {"at": "vocabulary.predicates.0", "value": {"id": "website", "subject_kinds": ["startup"], "object_kind": "backer", "cardinality": "many"}}}}], "status": 400, "body": {
+   "error": "invalid_template", "message": "vocabulary.predicates.0: website is a field here",
+   "issues": [{"path": "vocabulary.predicates.0", "message": "website is a field here"}]}},
+  {"name": "the installed questions", "request": ["GET", "/v0/questions"], "status": 200, "body": {"templates": [{
+   "id": "ventures", "name": "Startups and backers", "description": "Who backs which startup.",
+   "questions": [{
+    "revision": "{revision}", "id": "shared_backers", "show": "connections", "title": "Which backers do two startups share?", "note": "A backer counts when both startups name it.",
+    "question": {"op": "shared", "from": {"input": "left"}, "to": {"input": "right"}, "predicates": ["backed_by"]},
+    "inputs": [{"type": "entry", "id": "left", "label": "Startup", "kinds": ["startup"]}, {"type": "entry", "id": "right", "label": "Compare with", "kinds": ["startup"]}],
+    "profile": {"input": "left", "title": "Shared backers"}}]}]}},
+  {"name": "filling one in", "request": ["POST", "/v0/questions/fill", {"template": "ventures", "question": "shared_backers", "revision": "{revision}", "values": {"left": "rbx:startup:bracken", "right": "rbx:startup:linden"}}], "status": 200, "body": {
+   "request": {"op": "shared", "from": "rbx:startup:bracken", "to": "rbx:startup:linden", "predicates": ["backed_by"]},
+   "block": {"show": "connections", "title": "Which backers do two startups share?", "note": "A backer counts when both startups name it.", "question": {"op": "shared", "from": "rbx:startup:bracken", "to": "rbx:startup:linden", "predicates": ["backed_by"]}}}},
+  {"name": "filling one in with wrong values", "request": ["POST", "/v0/questions/fill", {"template": "ventures", "question": "shared_backers", "revision": "{revision}", "values": {"left": "rbx:backer:juniper-seed"}}], "status": 400, "body": {
+   "error": "invalid_values", "message": "values.left: must be a startup, not a backer; values.right: is needed",
+   "issues": [{"path": "values.left", "message": "must be a startup, not a backer"}, {"path": "values.right", "message": "is needed"}]}},
+  {"name": "filling in another version of it", "request": ["POST", "/v0/questions/fill", {"template": "ventures", "question": "shared_backers", "revision": "0", "values": {}}], "status": 409, "body": {
+   "error": "other_revision", "message": "this question has changed since", "revision": "{revision}"}},
+  {"name": "filling in a question that is not there", "request": ["POST", "/v0/questions/fill", {"template": "ventures", "question": "none", "revision": "0", "values": {}}], "status": 404, "body": {
+   "error": "not_found", "message": "this graph does not have that question"}}
+ ]
+}

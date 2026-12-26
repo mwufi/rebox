@@ -40,6 +40,8 @@ beforeAll(async () => {
 /** Changes that are not in this log. Each has its own history, with who made it, or changes nothing that lasts. */
 const ELSEWHERE = [
   /^POST \/v0\/(resolve|graph|evidence|shared-list|copy)$/,
+  // They write nothing.
+  /^POST \/v0\/(questions\/fill|admin\/question-templates\/preview)$/,
   /^POST \/v0\/(query|match|edits|suggestions|imports|sync|me\/claims|me\/forget)/,
   /^POST \/v0\/entities\/:id\/(wiki|duplicate|removal-request)$/,
   /^POST \/v0\/admin\/(merge|split|review\/:id\/dismiss)$/,
@@ -54,6 +56,8 @@ const ELSEWHERE = [
   /^(POST|PUT|DELETE) \/v0\/views/,
   // Someone's own connection is nobody else's business.
   /^\w+ \/v0\/connections/,
+  // What someone has the server watch for them, too.
+  /^\w+ \/v0\/me\/monitors/,
   /^\w+ \/internal\//,
   /^(GET|POST) \/auth\//,
   /^POST \/v0\/auth\/(start|invite)$/,
@@ -107,6 +111,12 @@ const STEPS: Step[] = [
   ['POST /v0/admin/invites/:id/cancel', 'invite.cancelled', () => t.post(`/v0/admin/invites/${kept.invite}/cancel`, {}, owner), () => kept.invite!],
   ['PATCH /v0/settings', 'settings.changed', () => t.patch('/v0/settings', { access: 'private' }, owner)],
   ['POST /v0/admin/template', 'template.added', () => t.post('/v0/admin/template', { id: 'people', sample: true }, owner), () => 'people'],
+  ['POST /v0/admin/question-templates', 'question_template.installed', async () => {
+    const link = { op: 'similar', from: { input: 'who' }, predicates: ['worked_at'] };
+    const template = { version: 1, id: 'colleagues', name: 'Colleagues', questions: [{ id: 'like', show: 'connections', title: 'Who is like them?', question: link, inputs: [{ id: 'who', type: 'entry', label: 'Person', kinds: ['person'] }] }] };
+    const { basis } = (await t.post('/v0/admin/question-templates/preview', { template }, owner)).body;
+    return t.post('/v0/admin/question-templates', { template, basis }, owner);
+  }, () => 'colleagues'],
   ['DELETE /v0/admin/sample', 'sample.removed', () => t.del('/v0/admin/sample', owner)],
   ['POST /v0/admin/kinds', 'vocabulary.changed', () => t.post('/v0/admin/kinds', { id: 'fund', one: 'Fund', many: 'Funds' }, owner)],
   ['POST /v0/admin/predicates', 'vocabulary.changed', () => t.post('/v0/admin/predicates', { predicates: [{ id: 'nickname', subject_kinds: ['person'], object_kind: null, cardinality: 'one', meta: { label: 'Nickname' } }] }, owner)],

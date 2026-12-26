@@ -25,18 +25,13 @@ export function clash(has: Predicate, want: PredicateIn): string | null {
   return has.object_kind === null && a !== b ? `is of type ${a} here` : null;
 }
 
-/** Adds what is missing. Predicates that exist with another shape are left alone and named in `clashes`. `check` runs before anything is written, and can refuse. */
-export async function declare(
-  tx: Tx,
-  kinds: readonly { id: string; one: string; many: string }[],
-  predicates: readonly PredicateIn[],
-  check: (missing: Added, clashes: Clash[]) => void = () => {},
-): Promise<{ added: Added; clashes: Clash[] }> {
-  await tx`select pg_advisory_xact_lock(hashtextextended('rebox.vocabulary', 0))`;
-  const rows = await tx<Predicate[]>`select id, subject_kinds, object_kind, cardinality, meta from predicate for update`;
+type KindIn = { id: string; one: string; many: string };
+
+/** What a graph with the predicates `rows` lacks of the words declared, or null when it has no vocabulary to add to. */
+export function missingWords(rows: readonly Predicate[], kinds: readonly KindIn[], predicates: readonly PredicateIn[]) {
   const has = new Map(rows.map((r) => [r.id, r]));
   const name = has.get('name');
-  if (!name) throw new ApiError(409, 'needs_template', 'the owner has to pick a template first');
+  if (!name) return null;
   const newKinds = kinds.filter((k) => !covers(name, k.id));
   const coming = new Set(newKinds.map((k) => k.id));
 
@@ -46,8 +41,7 @@ export async function declare(
       if (kind && kind !== '*' && !coming.has(kind) && !covers(name, kind)) details.push({ index, message: `${w.id}: list the kind ${kind} under kinds` });
     }
   });
-  if (details.length) throw validation(details);
-  const clashes = predicates.flatMap((w) => {
+  const clashes: Clash[] = predicates.flatMap((w) => {
     const why = has.has(w.id) ? clash(has.get(w.id)!, w) : null;
     return why ? [{ id: w.id, why }] : [];
   });
@@ -59,6 +53,29 @@ export async function declare(
     const more = now ? w.subject_kinds.filter((k) => !covers(now, k)) : [];
     return more.length ? [{ id: w.id, more }] : [];
   });
+  return { newKinds, fresh, wider, clashes, details };
+}
+
+export const needsTemplateFirst = () => new ApiError(409, 'needs_template', 'the owner has to pick a template first');
+
+/** Until the transaction ends, nobody else adds words or changes the ones there are. */
+export async function lockVocabulary(tx: Tx): Promise<void> {
+  await tx`select pg_advisory_xact_lock(hashtextextended('rebox.vocabulary', 0))`;
+  await tx`select 1 from predicate for update`;
+}
+
+/** Adds what is missing. Predicates that exist with another shape are left alone and named in `clashes`. `check` runs before anything is written, and can refuse. */
+export async function declare(
+  tx: Tx,
+  kinds: readonly KindIn[],
+  predicates: readonly PredicateIn[],
+  check: (missing: Added, clashes: Clash[]) => void = () => {},
+): Promise<{ added: Added; clashes: Clash[] }> {
+  await lockVocabulary(tx);
+  const missing = missingWords(await tx<Predicate[]>`select id, subject_kinds, object_kind, cardinality, meta from predicate`, kinds, predicates);
+  if (!missing) throw needsTemplateFirst();
+  const { newKinds, fresh, wider, clashes, details } = missing;
+  if (details.length) throw validation(details);
   const added = { kinds: newKinds.map((k) => k.id), predicates: [...fresh, ...wider].map((w) => w.id) };
   check(added, clashes);
 
