@@ -21,7 +21,7 @@ const SEARCH = new Set(['GET /v0/search', 'POST /v0/query', 'POST /v0/match', 'P
 
 function kindOf(method: string, path: string): Kind | null {
   if (path === '/v0/setup' || path.startsWith('/v0/auth/')) return 'signIn';
-  if (SEARCH.has(`${method} ${path}`)) return 'search';
+  if (SEARCH.has(`${method} ${path}`) || (method === 'GET' && (path === '/v0/me/monitors' || path.startsWith('/v0/me/monitors/')))) return 'search';
   return method === 'GET' || method === 'HEAD' || method === 'OPTIONS' ? null : 'write';
 }
 

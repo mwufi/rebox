@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "id": "literary_catalog",
+  "name": "Literary catalog",
+  "description": "Books and poems, who wrote them and which themes they share. A theme is somebody's reading of a work, not a fact about it.",
+  "vocabulary": {
+    "kinds": [
+      { "id": "author", "one": "Author", "many": "Authors" },
+      { "id": "book", "one": "Book", "many": "Books" },
+      { "id": "poem", "one": "Poem", "many": "Poems" },
+      { "id": "concept", "one": "Concept", "many": "Concepts" }
+    ],
+    "predicates": [
+      {
+        "id": "wrote",
+        "subject_kinds": ["author"],
+        "object_kind": "book",
+        "cardinality": "many",
+        "meta": { "label": "Wrote", "inverse": "Written by", "filterable": true }
+      },
+      {
+        "id": "composed",
+        "subject_kinds": ["author"],
+        "object_kind": "poem",
+        "cardinality": "many",
+        "meta": { "label": "Wrote poem", "inverse": "Written by", "filterable": true }
+      },
+      {
+        "id": "explores",
+        "subject_kinds": ["book", "poem"],
+        "object_kind": "concept",
+        "cardinality": "many",
+        "meta": { "label": "Explores", "inverse": "Explored in", "props": { "reading": "text" }, "filterable": true }
+      }
+    ]
+  },
+  "questions": [
+    {
+      "id": "works_by_theme",
+      "show": "connections",
+      "title": "Which works explore a theme?",
+      "note": "A theme is a reading of a work. Open the sources of a result to see who reads it that way, and where they differ.",
+      "question": {
+        "op": "discover",
+        "from": { "input": "theme" },
+        "paths": [[{ "dir": "in", "predicates": ["explores"] }]],
+        "include": [{ "dir": "in", "predicates": ["wrote", "composed"] }],
+        "kinds": ["book", "poem"],
+        "limit": 100
+      },
+      "inputs": [{ "id": "theme", "type": "entry", "label": "Theme", "kinds": ["concept"] }],
+      "profile": { "input": "theme", "title": "Works that explore this" }
+    },
+    {
+      "id": "works_by_author",
+      "show": "connections",
+      "title": "What did an author write?",
+      "note": "Books and poems, with the themes that somebody has read in them.",
+      "question": {
+        "op": "discover",
+        "from": { "input": "author" },
+        "paths": [[{ "dir": "out", "predicates": ["wrote", "composed"] }]],
+        "include": [{ "dir": "out", "predicates": ["explores"] }],
+        "kinds": ["book", "poem"],
+        "limit": 100
+      },
+      "inputs": [{ "id": "author", "type": "entry", "label": "Author", "kinds": ["author"] }],
+      "profile": { "input": "author", "title": "Books and poems" }
+    },
+    {
+      "id": "related_works",
+      "show": "connections",
+      "title": "Which works share themes with this one?",
+      "note": "The more of their themes two works share, the higher they rank. Each result names the shared themes, which are readings and can be disputed.",
+      "question": {
+        "op": "similar",
+        "from": { "input": "work" },
+        "predicates": ["explores"],
+        "kinds": ["book", "poem"]
+      },
+      "inputs": [{ "id": "work", "type": "entry", "label": "Work", "kinds": ["book", "poem"] }],
+      "profile": { "input": "work", "title": "Related works" }
+    },
+    {
+      "id": "theme_between_works",
+      "show": "connections",
+      "title": "How do themes connect two works?",
+      "note": "The shortest way from one work to the other through themes. There may be others.",
+      "question": {
+        "op": "path",
+        "from": { "input": "from" },
+        "to": { "input": "to" },
+        "predicates": ["explores"],
+        "depth": 4
+      },
+      "inputs": [
+        { "id": "from", "type": "entry", "label": "From", "kinds": ["book", "poem"] },
+        { "id": "to", "type": "entry", "label": "To", "kinds": ["book", "poem"] }
+      ]
+    }
+  ]
+}
