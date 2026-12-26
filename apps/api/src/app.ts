@@ -42,6 +42,7 @@ import { settingsRoutes } from './routes/settings.js';
 import { signInRoutes } from './routes/signin.js';
 import { templateRoutes } from './routes/templates.js';
 import { timelineRoutes } from './routes/timeline.js';
+import { upstreamRoutes } from './routes/upstreams.js';
 import { vocabularyRoutes } from './routes/vocabulary.js';
 import { wikiRoutes } from './routes/wiki.js';
 import { workerRoutes } from './routes/workers.js';
@@ -188,6 +189,7 @@ export function createApp(given: Deps) {
   app.route('/', syncRoutes(deps));
   app.route('/', liveRoutes(deps));
   app.route('/', copyRoutes(deps));
+  app.route('/', upstreamRoutes(deps));
   app.route('/', mcpRoutes(deps, (path, init, env) => app.request(path, init, env)));
   app.route('/', assistantSignInRoutes(deps));
   app.route('/', connectRoutes(deps));

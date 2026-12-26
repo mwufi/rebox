@@ -166,8 +166,8 @@ describe('the security log', () => {
   });
 
   it('covers every route that changes something, or says where else that is kept', () => {
-    // Tested with a provider or a setup link of their own: signin.test.ts, mcp-signin.test.ts, and the start of this file.
-    const others = ['POST /v0/assistant-requests/approve', 'POST /v0/auth/assistant', 'POST /v0/setup', 'POST /v0/auth/token', 'POST /v0/auth/join', 'POST /v0/admin/health/test'];
+    // Tested with a provider, a setup link or a second graph of their own: signin.test.ts, mcp-signin.test.ts, the start of this file, and upstream.test.ts.
+    const others = ['POST /v0/assistant-requests/approve', 'POST /v0/auth/assistant', 'POST /v0/setup', 'POST /v0/auth/token', 'POST /v0/auth/join', 'POST /v0/admin/health/test', 'POST /v0/upstreams', 'DELETE /v0/upstreams/:id'];
     const real = t.app.routes.filter((r) => r.path !== '*' && !['ALL', 'GET'].includes(r.method)).map((r) => `${r.method} ${r.path}`);
     const known = new Set([...STEPS.map(([route]) => route), ...others]);
     expect([...new Set(real)].filter((r) => !known.has(r) && !ELSEWHERE.some((e) => e.test(r)))).toEqual([]);

@@ -14,6 +14,7 @@ export const ACTIONS = [
   'settings.changed', 'template.added', 'sample.removed', 'vocabulary.changed', 'alert.tested',
   'bot.made', 'bot.changed', 'bot.token_made',
   'assistant.connected', 'assistant.ended', 'app.connected', 'app.ended',
+  'upstream.added', 'upstream.removed',
   'entry.removed', 'removal.dismissed', 'removal.lifted', 'removal.kept_out',
   'list.shared', 'list.revoked', 'team.exported', 'team.deleted', 'log.exported', 'people.exported',
 ] as const;

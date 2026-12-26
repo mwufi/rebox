@@ -31,6 +31,8 @@ const meta = z
     props: z.record(z.string().regex(/^[a-z][a-z0-9_]*$/), z.string().max(30)).optional(),
   })
   .strict();
+/** What this version knows to say about a field. */
+export const META = Object.keys(meta.shape);
 const NUMBERS = ['int', 'number'];
 const FORMATTED: Record<Format, string[]> = { percent: NUMBERS, rating: NUMBERS, currency: NUMBERS, email: ['text'], phone: ['text'] };
 export const predicate = z
