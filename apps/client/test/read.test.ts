@@ -1,5 +1,6 @@
 import { appendFileSync, rmSync, writeFileSync } from 'node:fs';
 import { beforeEach, expect, test } from 'vitest';
+import { command } from '../src/command.js';
 import { loadConfig } from '../src/config.js';
 import { Logs } from '../src/logs.js';
 import { parseRemote } from '../src/projects.js';
@@ -137,4 +138,11 @@ test('secrets are taken out before a line is cut', () => {
   const started = Date.now();
   cleanLine('x'.repeat(5_000_000));
   expect(Date.now() - started).toBeLessThan(500);
+});
+
+test('a command it prints can be pasted as it is', () => {
+  const at = (script: string) => command('start', script, '/Users/zen');
+  expect(at('/Users/zen/.local/share/rebox-client/rebox-client.mjs')).toBe('node ~/.local/share/rebox-client/rebox-client.mjs start');
+  expect(at('/opt/homebrew/bin/rebox-client')).toBe('rebox-client start');
+  expect(at("/Users/zen/Zen's apps/rebox-client.mjs")).toBe("node '/Users/zen/Zen'\\''s apps/rebox-client.mjs' start");
 });

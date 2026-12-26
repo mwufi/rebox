@@ -3,6 +3,7 @@ import { existsSync, statSync, watch, type FSWatcher } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { Api, ApiError, serverUrl, SOURCE, Unavailable, type Card } from './api.js';
+import { command } from './command.js';
 import { configPath, loadConfig, type Config } from './config.js';
 import { Logs, roots } from './logs.js';
 import { plan, type Entry } from './plan.js';
@@ -14,7 +15,7 @@ export const machineName = () => hostname().replace(/\.(local|lan|home)$/, '');
 export function apiOf(config: Config, signal?: AbortSignal): Api {
   // The environment wins, for a container or a script. It is never written to the settings.
   const [server, key] = [process.env.REBOX_URL ?? config.server, process.env.REBOX_KEY ?? config.key];
-  if (!server || !key) throw new Error('not connected yet. Run: rebox-client connect <address of your server>');
+  if (!server || !key) throw new Error(`not connected yet. Run: ${command('connect <address of your server>')}`);
   return new Api(serverUrl(server, config.insecure), key, signal);
 }
 
@@ -25,7 +26,7 @@ export function checkCard(card: Card, config: Config): void {
   if (!card.you?.id) throw new Error('the server does not know this key. Make a new one and connect again');
   if (card.you.app && card.you.app.source !== SOURCE) throw new Error(`this key is for ${card.you.app.source ?? 'reading only'}. Make one with the source "${SOURCE}"`);
   if (wantsTeam(config) && !mayShare(card)) {
-    throw new Error('this key cannot write for your team. Connect again with --team, or run: rebox-client share --default me');
+    throw new Error(`this key cannot write for your team. Connect again with --team, or keep everything to yourself: ${command('share --default me')}`);
   }
 }
 export const wantsTeam = (config: Config) => config.share.default === 'team' || Object.values(config.share.rules).includes('team');
