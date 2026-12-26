@@ -47,6 +47,7 @@ const ROUTES: Walk[] = [
   { route: 'GET /v0/templates', allowed: everyone },
   { route: 'GET /v0/questions', allowed: everyone },
   { route: 'POST /v0/questions/fill', allowed: everyone },
+  { route: 'POST /v0/questions/draft', allowed: everyone, body: { text: `Founders who used to work at ${TEAM_WORD}` } },
   { route: 'GET /v0/question-templates/:id', allowed: everyone },
   { route: 'POST /v0/admin/question-templates/preview', allowed: stewards },
   { route: 'POST /v0/admin/question-templates', allowed: stewards },

@@ -813,7 +813,7 @@ In production every caller has a budget a minute. It refills evenly, so a short 
 
 | What | Visitor, by address | Account or external bot |
 | --- | --- | --- |
-| `GET /v0/search`, `GET /v0/me/monitors…`, `POST /v0/{query,match,graph,resolve,evidence,shared-list,views/run}`, `POST /mcp`, `POST /mcp/me` | 120 | 300 |
+| `GET /v0/search`, `GET /v0/me/monitors…`, `POST /v0/{query,match,graph,resolve,evidence,shared-list,views/run,questions/draft}`, `POST /mcp`, `POST /mcp/me` | 120 | 300 |
 | any other call under `/v0` that is not a GET | 60 | 300 |
 | `/v0/auth/*`, `/v0/setup` | 30 | 30, by address |
 

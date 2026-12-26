@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "id": "connections",
+  "name": "What two people share",
+  "description": "Companies that two people have in common. Uses the words of the template People and companies.",
+  "questions": [
+    {
+      "id": "shared_companies",
+      "show": "connections",
+      "title": "Which companies do two people share?",
+      "note": "A company counts when each of them has worked there or founded it, at any time. It does not say that they were there together.",
+      "question": {
+        "op": "shared",
+        "from": { "input": "left" },
+        "to": { "input": "right" },
+        "predicates": ["worked_at", "founded"],
+        "kinds": ["company"],
+        "limit": 100
+      },
+      "inputs": [
+        { "id": "left", "type": "entry", "label": "Person", "kinds": ["person"] },
+        { "id": "right", "type": "entry", "label": "And", "kinds": ["person"] }
+      ]
+    }
+  ]
+}

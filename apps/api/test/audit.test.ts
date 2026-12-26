@@ -41,7 +41,7 @@ beforeAll(async () => {
 const ELSEWHERE = [
   /^POST \/v0\/(resolve|graph|evidence|shared-list|copy)$/,
   // They write nothing.
-  /^POST \/v0\/(questions\/fill|admin\/question-templates\/preview)$/,
+  /^POST \/v0\/(questions\/(fill|draft)|admin\/question-templates\/preview)$/,
   /^POST \/v0\/(query|match|edits|suggestions|imports|sync|me\/claims|me\/forget)/,
   /^POST \/v0\/entities\/:id\/(wiki|duplicate|removal-request)$/,
   /^POST \/v0\/admin\/(merge|split|review\/:id\/dismiss)$/,
