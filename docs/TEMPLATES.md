@@ -116,6 +116,7 @@ The functions `parseTemplate`, `checkTemplate` and `bindQuestion` read no databa
 | `POST /v0/admin/question-templates {"template", "basis"}` | steward: does it → `{state}` |
 | `GET /v0/questions` | anyone who can read: the installed templates and their questions, each with its `revision` |
 | `POST /v0/questions/fill {"template", "question", "revision", "values"}` | anyone who can read: `{request, block}`, a body of `POST /v0/graph` and a block for `POST /v0/views` |
+| `POST /v0/questions/draft {"text"}` | anyone who can read: which installed question a sentence means, or why none (below) |
 | `GET /v0/question-templates/:id` | anyone who can read: the file, for another graph |
 
 [`contracts/templates/install.json`](../contracts/templates/install.json) has a request and the exact answer for each, errors included. The tests run it.
@@ -142,6 +143,23 @@ jq --slurpfile p preview.json '{template: ., basis: $p[0].basis}' my.json | post
 There is no route to remove a template yet.
 
 The address of a question in the explorer is `/explore?op=ask&q=<template>.<question>&v=<revision>&in.<input>=<value>`. Without `v` it is the installed question. An input that is left out takes its default.
+
+## In ordinary words
+
+`POST /v0/questions/draft` reads a sentence of at most 300 characters and answers with a question to look at. It runs nothing and writes nothing, and names are looked up under the caller's own view. No model is called and no text leaves the server.
+
+| `state` | Also has | Meaning |
+| --- | --- | --- |
+| `proposed` | `template`, `question`, `revision`, `values`, `assumptions`, `request` | the whole sentence was understood. `request` is what `fill` gives for `values` |
+| `clarify` | `message`, `needs: [{input, message, options?}]`, `try`, and the question with the `values` it has so far | an input is unclear, with the entries it could be; or, without a question, `try` has clearer wordings |
+| `unsupported` | `reason`, `message`, `try` | `action`, `sequence`, `sort`, `count`, `exclude`, `not_installed` or `unknown` |
+
+- **Every word counts.** A sentence with a word left over gives no draft, so a wish is never dropped in silence. "Founded a company after leaving" is refused, because the question behind it checks the job and the founding apart.
+- **No guessed entries.** A name is taken when exactly one entry the caller can see has it, or, failing that, when exactly one has all its words; `assumptions` then says which. Otherwise the input stays open. A hidden entry is answered like one that does not exist.
+- **It only reads.** "Email them" or "delete" is an `action`, which does nothing.
+- **It knows a few questions,** eight of [`venture/`](../contracts/templates/venture/), `works_by_theme` and `theme_between_works` of [`literature/`](../contracts/templates/literature/), and [`drafts/connections.json`](../contracts/templates/drafts/connections.json). It uses one only where the installed question asks exactly the same, whatever its title. The phrases are in `apps/api/src/drafts/phrases.ts`.
+
+[`contracts/templates/drafts/`](../contracts/templates/drafts/) has the labelled prompts and [what Rebox makes of each](../contracts/templates/drafts/RESULTS.md). Wordings that nobody planned for are mostly refused.
 
 ## Export
 
