@@ -139,9 +139,9 @@ export function EntityPage() {
   useEffect(() => {
     if (r.data && isRedirect(r.data)) {
       primeCache(`entity:${r.data.redirect}`, r.data.entity);
-      navigate(`/e/${encodeURIComponent(r.data.redirect)}`, { replace: true, state: { from: id } });
+      navigate({ pathname: `/e/${encodeURIComponent(r.data.redirect)}`, search: location.search, hash: location.hash }, { replace: true, state: { from: id } });
     }
-  }, [r.data, id, navigate]);
+  }, [r.data, id, navigate, location.search, location.hash]);
 
   if (r.error instanceof ApiError && r.error.status === 404) return lens !== 'me' ? <HiddenEntry /> : <NotFound what={`No entry with id ${id}.`} />;
 

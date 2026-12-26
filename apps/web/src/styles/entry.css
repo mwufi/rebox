@@ -54,6 +54,27 @@
   gap: 8px;
 }
 
+.entry-json-name {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.entry-json {
+  margin: 0;
+  min-width: 0;
+  max-height: min(56dvh, 640px);
+  overflow: auto;
+  padding: 14px 16px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper-2);
+  font: var(--t-sm) / 1.55 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .entry-tabs {
   display: flex;
   align-items: center;

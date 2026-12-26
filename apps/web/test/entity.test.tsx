@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { createClient, type EntityView } from '../src/api';
+import { createClient, type ClientOptions, type EntityView } from '../src/api';
 import { edgeTotal, groupFacts, sourcesOf } from '../src/lib/facts';
 import { buildGraph, withoutKinds } from '../src/lib/graph';
 import { ApiContext, clearCache } from '../src/lib/hooks';
@@ -96,13 +96,13 @@ describe('groupFacts', () => {
 
 function Where() {
   const l = useLocation();
-  return <span data-testid="where">{l.pathname}</span>;
+  return <span data-testid="where">{l.pathname + l.search + l.hash}</span>;
 }
 
-function renderEntity(path: string, routes: Parameters<typeof mockFetch>[0]) {
+function renderEntity(path: string, routes: Parameters<typeof mockFetch>[0], options: ClientOptions = {}) {
   clearCache();
   const m = mockFetch({ 'GET /v0/predicates': () => PREDICATES, ...routes });
-  const client = createClient({ fetch: m.fetch });
+  const client = createClient({ ...options, fetch: m.fetch });
   render(
     <ApiContext.Provider value={client}>
       <MemoryRouter initialEntries={[path]}>
@@ -117,6 +117,51 @@ function renderEntity(path: string, routes: Parameters<typeof mockFetch>[0]) {
 }
 
 describe('EntityPage', () => {
+  it('shows and copies the signed-in view of a private session without another request', async () => {
+    const user = userEvent.setup();
+    const session = ref('local:session:udemo-release', 'Prepare release notes');
+    const view: EntityView = {
+      ...session,
+      merged_from: [],
+      facts: [fact({ subject: session, predicate: 'name', value: session.name, layer: 'user/demo/sessions' })],
+      incoming: [],
+    };
+    const id = encodeURIComponent(session.id);
+    const m = renderEntity(`/e/${id}`, { [`GET /v0/entities/${id}`]: () => view }, { token: 'demo-token' });
+    await user.click(await screen.findByRole('button', { name: 'More' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'View JSON' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Entry JSON' });
+    const json = JSON.stringify(view, null, 2);
+    expect(within(dialog).getByLabelText('JSON').textContent).toBe(json);
+    expect(screen.getByTestId('where').textContent).toBe(`/e/${id}#json`);
+    await user.click(within(dialog).getByRole('button', { name: 'Copy JSON' }));
+    expect(await navigator.clipboard.readText()).toBe(json);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByTestId('where').textContent).toBe(`/e/${id}`);
+    expect(m.calls.filter((c) => c.url === `/v0/entities/${id}`)).toMatchObject([{ headers: { authorization: 'Bearer demo-token' } }]);
+  });
+
+  it('keeps a JSON link and the current lens through a merge redirect', async () => {
+    const m = renderEntity(
+      '/e/rbx%3Aperson%3Aodile-hn?from=search#json',
+      { 'GET /v0/entities/rbx%3Aperson%3Aodile-hn': () => ({ redirect: ODILE.id, entity: ODILE }) },
+      { token: 'demo-token', see: 'team' },
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Entry JSON' });
+    expect(within(dialog).getByLabelText('JSON').textContent).toBe(JSON.stringify(ODILE, null, 2));
+    expect(m.calls.find((c) => c.url.startsWith('/v0/entities/'))?.headers['x-rebox-see']).toBe('team');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.getByTestId('where').textContent).toBe('/e/rbx%3Aperson%3Aodile?from=search');
+    expect(screen.getByText(/was merged into this entry/)).toBeTruthy();
+  });
+
+  it('keeps an inaccessible entry hidden on a direct JSON link', async () => {
+    renderEntity('/e/local%3Asession%3Audemo-release#json', {});
+    expect(await screen.findByText('Not in the graph')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('lists each tied entry once with its roles and dates, and names every source', async () => {
     renderEntity('/e/rbx%3Aperson%3Aodile', { 'GET /v0/entities/rbx%3Aperson%3Aodile': () => ODILE });
     expect(screen.getByLabelText('Loading entry')).toBeTruthy();

@@ -23,6 +23,7 @@ function open(id: string, search = '') {
     [`${at(HUB)}/edges*`]: () => ({ edges: firms.slice(0, 24), next: null }),
     [at(QUILLWORK)]: () => QUILLWORK,
     [at(ODILE)]: () => ODILE,
+    [at({ id: 'rbx:person:odile-hn' })]: () => ({ redirect: ODILE.id, entity: ODILE }),
     [at(HUB)]: () => HUB,
   });
   render(
@@ -58,6 +59,16 @@ describe('the graph', () => {
   it('starts from what the address says is open', async () => {
     open(QUILLWORK.id, `?open=${encodeURIComponent(ODILE.id)}`);
     expect(await screen.findByRole('button', { name: /Halyard Data/ })).toBeTruthy();
+  });
+
+  it('keeps expanded links when viewing the JSON of a merged entry', async () => {
+    const search = `?open=${encodeURIComponent(QUILLWORK.id)}`;
+    open('rbx:person:odile-hn', search + '#json');
+    const dialog = await screen.findByRole('dialog', { name: 'Entry JSON' });
+    expect(within(dialog).getByLabelText('JSON').textContent).toBe(JSON.stringify(ODILE, null, 2));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.getByTestId('where').textContent).toBe(search);
+    expect(await screen.findByRole('group', { name: 'Links of Odile Fernsby' })).toBeTruthy();
   });
 
   it('draws more of a hub on request', async () => {
