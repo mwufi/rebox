@@ -42,11 +42,15 @@ export interface Stage {
 }
 export type StageInput = Omit<Stage, 'id'> & { id?: string };
 
+export type Layout = 'board' | 'list';
+
 export interface Pipeline {
   id: string;
   name: string;
   kind: string;
   position: number;
+  /** `list`: a shortlist, with each entry on it once. An older server does not say. */
+  layout?: Layout;
   stages: Stage[];
   cards: number;
 }
@@ -79,6 +83,8 @@ export interface Card {
   last_touch_at: string | null;
   next_task: { id: string; title: string; due_on: string | null } | null;
   values: Values;
+  /** Changes when a person changes the card. An older server does not say. */
+  revision?: string;
 }
 
 export type Values = Record<string, unknown>;
@@ -236,13 +242,14 @@ export function crmClient(client: Client, space: SpaceId) {
     updateField: (id: string, patch: { name?: string; options?: (Omit<FieldOption, 'id'> & { id?: string })[]; inverse_name?: string | null; position?: number }) => send<Field>('PATCH', `/fields/${id}`, patch),
     removeField: (id: string) => send('DELETE', `/fields/${id}`),
     addPipeline: (pipeline: { name: string; kind: string; stages?: StageInput[] }) => send<Pipeline>('POST', '/pipelines', pipeline),
-    updatePipeline: (id: string, patch: { name?: string; stages?: StageInput[]; position?: number }) => send<Pipeline>('PATCH', `/pipelines/${id}`, patch),
+    addShortlist: (list: { name: string; kind: string; entities?: string[] }) => send<{ pipeline: Pipeline; added: number }>('POST', '/shortlists', list),
+    updatePipeline: (id: string, patch: { name?: string; layout?: Layout; stages?: StageInput[]; position?: number }) => send<Pipeline>('PATCH', `/pipelines/${id}`, patch),
     removePipeline: (id: string) => send('DELETE', `/pipelines/${id}`),
 
     board: (pipeline: string, p: { owner?: string; stage?: string; after?: string; limit?: number } = {}, signal?: AbortSignal) => get<Board>(`/pipelines/${pipeline}/cards${qs(p)}`, signal),
     addCard: (pipeline: string, card: { entity: string; stage?: string; title?: string; value?: number; owner?: string | null; values?: Values }) => send<Card>('POST', `/pipelines/${pipeline}/cards`, card),
     addCards: (pipeline: string, entities: string[]) => send<{ added: number; already: number }>('POST', `/pipelines/${pipeline}/cards/many`, { entities }),
-    updateCards: (ids: string[], patch: CardPatch) => send<{ cards: Card[] }>('PATCH', '/cards', { ids, patch }),
+    updateCards: (ids: string[], patch: CardPatch, revisions?: Record<string, string>) => send<{ cards: Card[] }>('PATCH', '/cards', { ids, patch, ...(revisions && { revisions }) }),
     removeCards: (ids: string[]) => send('POST', '/cards/remove', { ids }),
 
     addEntry: (entry: NewEntry) => send<{ id: string; created: boolean; added: boolean }>('POST', '/entries', entry),

@@ -1,10 +1,11 @@
 /** Your lists, from every graph you are signed in to (CONTRACTS §16), and one list opened. */
-import { ChevronLeft, Download, Ellipsis, ListPlus, ListX, Plus, Table2, Trash2 } from 'lucide-react';
+import { ChevronLeft, Download, Ellipsis, ListPlus, ListX, Plus, Table2, Trash2, Users } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { createClient, type EntityRef } from '../api';
 import { MissedShelves } from '../components/Notices';
 import { SkelRows, entityPath } from '../components/bits';
+import { CopyToTeam, useSpaces } from '../crm';
 import { ShareList } from './SharedList';
 import { NewList } from '../components/SaveToList';
 import { downloadCsv, toCsv } from '../lib/csv';
@@ -154,6 +155,8 @@ function OneList({ list, onRemove, onDelete }: { list: MyList; onRemove: (items:
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [sort, setSort] = useState<{ id: string; order: 'asc' | 'desc' } | null>(null);
   const [asking, setAsking] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const team = useSpaces().includes('team');
   const nameOf = (key: string) => {
     const s = servers.find((e) => e.key === key);
     return s?.name ?? (s ? hostLabel(s, window.location.host) : key === HOME ? window.location.host : key);
@@ -211,6 +214,7 @@ function OneList({ list, onRemove, onDelete }: { list: MyList; onRemove: (items:
                   icon: <Download size={15} />,
                   onSelect: () => downloadCsv(`${list.name}.csv`, toCsv([['Name', ...columns.map((c) => c.label), 'Id'], ...sorted.map((r) => [displayName(r.entity), ...columns.map((c) => cellText(c, r.values[c.id])), r.entity.id])])),
                 },
+                ...(here && team && list.items.length ? [{ label: 'Copy to your team', icon: <Users size={15} />, onSelect: () => setCopying(true) }] : []),
                 { label: 'Delete list', icon: <Trash2 size={15} />, danger: true, onSelect: () => setAsking(true) },
               ]}
             />
@@ -249,6 +253,7 @@ function OneList({ list, onRemove, onDelete }: { list: MyList; onRemove: (items:
         )}
         empty={<EmptyState title="Nothing here yet">Press Save on any entry to add it.</EmptyState>}
       />
+      {copying && <CopyToTeam list={list} onClose={() => setCopying(false)} />}
       <Dialog
         open={asking}
         onOpenChange={setAsking}

@@ -21,11 +21,13 @@ export function Property({ label, children }: { label: string; children: ReactNo
   );
 }
 
-export function StagePicker({ card, onMoved }: { card: Card; onMoved?: () => void }) {
+/** `onPick` for a page that saves the change itself. */
+export function StagePicker({ card, onMoved, onPick }: { card: Card; onMoved?: () => void; onPick?: (stage: string) => void }) {
   const { crm, pipelines } = useCrm();
   const stages = pipelines.find((p) => p.id === card.pipeline_id)?.stages ?? [];
   const stage = stages.find((s) => s.id === card.stage_id);
   const move = async (to: string) => {
+    if (onPick) return onPick(to);
     if (await attempt(() => crm.updateCards([card.id], { stage: to }))) onMoved?.();
   };
   return (

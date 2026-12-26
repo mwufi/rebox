@@ -5,6 +5,7 @@ import { kindLabel } from '../lib/format';
 import { useTitle } from '../lib/hooks';
 import { useKinds } from '../lib/session';
 import { Button, ButtonLink, EmptyState, Input, Select, SpaceIcon } from '../ui';
+import type { Layout } from './client';
 import { attempt, spacePath, useCrm } from './space';
 
 export function StartPage() {
@@ -13,6 +14,7 @@ export function StartPage() {
   const navigate = useNavigate();
   const [name, setName] = useState('');
   const [kind, setKind] = useState(kinds.includes('company') ? 'company' : (kinds[0] ?? ''));
+  const [layout, setLayout] = useState<Layout>('board');
   const [busy, setBusy] = useState(false);
   useTitle('Start a pipeline');
 
@@ -30,7 +32,7 @@ export function StartPage() {
     });
   const blank = (e: FormEvent) => {
     e.preventDefault();
-    if (name.trim()) void use(() => crm.addPipeline({ name, kind }));
+    if (name.trim()) void use(async () => (layout === 'list' ? (await crm.addShortlist({ name, kind })).pipeline : crm.addPipeline({ name, kind })));
   };
 
   const own = space === 'team' && (
@@ -65,6 +67,7 @@ export function StartPage() {
       <form className="crm-blank" onSubmit={blank}>
         <Input aria-label="Pipeline name" placeholder="Or name your own" value={name} onChange={(e) => setName(e.target.value)} />
         <Select label="What goes through it" value={kind} onChange={setKind} options={kinds.map((k) => ({ value: k, label: kindLabel(k) }))} />
+        <Select label="Shown as" value={layout} onChange={(v) => setLayout(v as Layout)} options={[{ value: 'board', label: 'Board' }, { value: 'list', label: 'Shortlist' }]} />
         <Button type="submit" disabled={busy || !name.trim()}>
           Create
         </Button>

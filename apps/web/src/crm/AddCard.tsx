@@ -16,7 +16,7 @@ export function AddCard({ pipeline: id, stage: startStage, entity: given, onClos
   onClose: () => void;
   onAdded?: (card: string) => void;
 }) {
-  const { crm, pipelines, people, space } = useCrm();
+  const { crm, pipelines, people, space, fields } = useCrm();
   const me = useMe();
   const pipeline = pipelines.find((p) => p.id === id)!;
   const [entity, setEntity] = useState<EntityRef | null>(given ?? null);
@@ -31,6 +31,9 @@ export function AddCard({ pipeline: id, stage: startStage, entity: given, onClos
   const known = useLoaded(entity && `${space}:entry:${entity.id}`, (signal) => crm.entry(entity!.id, signal)).data;
   /** Its card here already: a second one is for another round, not a mistake. */
   const there = known?.cards.find((c) => c.pipeline_id === id);
+  /** On a shortlist an entry is there once, and the first note is the one everybody sees in its row. */
+  const list = pipeline.layout === 'list';
+  const noteField = list ? fields.find((f) => f.pipeline_id === id && f.type === 'text') : undefined;
   const amount = value.trim() ? parseAmount(value) : undefined;
 
   const add = async () => {
@@ -41,14 +44,14 @@ export function AddCard({ pipeline: id, stage: startStage, entity: given, onClos
       if (card) return setEntity(card.entity);
       target = entry.id;
     }
-    const card = await crm.addCard(id, { entity: target, stage, owner, ...(amount ? { value: amount } : {}) });
-    if (note.trim()) await crm.addNote({ body: note, entries: [target] });
+    const card = await crm.addCard(id, { entity: target, stage, owner, ...(amount ? { value: amount } : {}), ...(noteField && note.trim() ? { values: { [noteField.id]: note.trim() } } : {}) });
+    if (note.trim() && !noteField) await crm.addNote({ body: note, entries: [target] });
     if (remind) await crm.addTask({ title: `Follow up with ${displayName(card.entity)}`, due_on: remind, entries: [target] });
     return card;
   };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!chosen || amount === null) return;
+    if (!chosen || amount === null || (there && list)) return;
     setBusy(true);
     const card = await attempt(add);
     setBusy(false);
@@ -95,15 +98,15 @@ export function AddCard({ pipeline: id, stage: startStage, entity: given, onClos
               </div>
             )}
             <div className="crm-form-row">
-              <Labeled label="Stage">{(fid) => <Select id={fid} label="Stage" value={stage} onChange={setStage} options={pipeline.stages.map((s) => ({ value: s.id, label: s.name }))} />}</Labeled>
+              <Labeled label={list ? 'Status' : 'Stage'}>{(fid) => <Select id={fid} label={list ? 'Status' : 'Stage'} value={stage} onChange={setStage} options={pipeline.stages.map((s) => ({ value: s.id, label: s.name }))} />}</Labeled>
               {space === 'team' && (
-                <Labeled label="Owner">{(fid) => <Select id={fid} label="Owner" value={owner} onChange={setOwner} options={people.map((p) => ({ value: p.id, label: personName(p, p.id) }))} />}</Labeled>
+                <Labeled label={list ? 'Assignee' : 'Owner'}>{(fid) => <Select id={fid} label={list ? 'Assignee' : 'Owner'} value={owner} onChange={setOwner} options={people.map((p) => ({ value: p.id, label: personName(p, p.id) }))} />}</Labeled>
               )}
               <Labeled label="Value" error={amount === null && 'Not an amount'}>
                 {(fid) => <Input id={fid} placeholder="1.5M" value={value} onChange={(e) => setValue(e.target.value)} />}
               </Labeled>
             </div>
-            <Labeled label="Note">{(fid) => <TextArea id={fid} rows={3} value={note} onChange={(e) => setNote(e.target.value)} autoFocus />}</Labeled>
+            <Labeled label={noteField?.name ?? 'Note'}>{(fid) => <TextArea id={fid} rows={3} value={note} onChange={(e) => setNote(e.target.value)} autoFocus />}</Labeled>
             <div className="crm-remind">
               <span>{remind ? 'Remind me' : 'Remind me to follow up'}</span>
               <DuePicker value={remind} onChange={setRemind} />
@@ -112,8 +115,8 @@ export function AddCard({ pipeline: id, stage: startStage, entity: given, onClos
               <Button variant="ghost" onClick={onClose}>
                 Cancel
               </Button>
-              <Button type="submit" variant="primary" disabled={busy || amount === null}>
-                {there ? 'Add another' : 'Add'}
+              <Button type="submit" variant="primary" disabled={busy || amount === null || (list && Boolean(there))}>
+                {there && !list ? 'Add another' : 'Add'}
               </Button>
             </div>
           </>
