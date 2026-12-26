@@ -673,7 +673,11 @@ def _launch_url(url: object) -> str | None:
 
 
 class HttpGiveUp(RuntimeError):
-    pass
+    """``status``: the last answer, or None when the server could not be reached."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 def retry_after_s(resp: httpx.Response) -> float | None:
@@ -719,7 +723,7 @@ def get_json(
     requested wait longer than ``max_wait_s`` raises ``HttpGiveUp`` (the job is retried later
     by the queue's backoff). Other 4xx raise ``httpx.HTTPStatusError`` immediately.
     """
-    error = ""
+    error, status = "", None
     for attempt in range(max_retries + 1):
         sleep(min_interval_s)
         try:
@@ -728,18 +732,21 @@ def get_json(
             else:
                 resp = client.get(url, params=params, headers=headers)
         except httpx.TransportError as e:
-            error, wait = repr(e), None
+            error, status, wait = repr(e), None, None
         else:
             if resp.status_code == 200:
                 return resp.json()
             if resp.status_code < 500 and resp.status_code not in retry_statuses:
                 resp.raise_for_status()
-            error, wait = f"HTTP {resp.status_code}", retry_after_s(resp)
+            status = resp.status_code
+            error, wait = f"HTTP {status}", retry_after_s(resp)
             if wait is not None and wait > max_wait_s:
-                raise HttpGiveUp(f"{url}: {error}, server asks to wait {wait:.0f}s (> {max_wait_s:.0f}s)")
+                raise HttpGiveUp(
+                    f"{url}: {error}, server asks to wait {wait:.0f}s (> {max_wait_s:.0f}s)", status
+                )
         if attempt == max_retries:
             break
         delay = wait if wait is not None else min(60.0, 2.0 * 2**attempt)
         log.warning("%s: %s; retry %d/%d in %.0fs", url, error, attempt + 1, max_retries, delay)
         sleep(delay)
-    raise HttpGiveUp(f"{url}: giving up after {max_retries + 1} attempts: {error}")
+    raise HttpGiveUp(f"{url}: giving up after {max_retries + 1} attempts: {error}", status)

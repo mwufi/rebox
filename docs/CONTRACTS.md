@@ -22,6 +22,7 @@ Schema: `db/migrations/0001_core.sql` (+ `0004_rls_indexes.sql`, see §2a). Oper
 
 - Layer ids: `public/<source>` (e.g. `public/wikidata`), `firm/<source>` (the Team space, §17), `team/<team>/<source>` (reserved, unused), `user/<user>/<source>`.
 - Precedence for the fold (narrowest wins): `user` > `team` > `firm` > `public`; ties within a scope break by worker trust, newest `updated_at`, directness and claim ID.
+- **Who can hide a fact.** A claim with `retract` from a bot replaces that bot's own statement (same `source_ref`, §5) and takes no other part in the fold: what other sources say stands. One from a person (`people-external-000000`, or no worker in a private layer) competes like any claim, and hides the fact for whoever sees it while it wins. `standing` in `apps/api/src/fold.ts` is the rule; every query that picks a winner applies it.
 - **Database access always goes through role `rebox_app`** (RLS applies; superusers bypass it). Owner/superuser URLs are only for migrations and test setup.
 - **Every transaction must first call** `select rebox_set_view(visible text[], writable text[])`. With nothing set, a session sees and writes nothing.
 - v0 viewers:
@@ -115,7 +116,7 @@ All responses are JSON. Entity references in responses are `{"id","kind","name"}
 | `POST /v0/query` | Query (below) |
 | `POST /v0/graph` | Explore links and monitor events (§25) |
 | `POST /v0/resolve` | Resolve visible identity keys or suggest candidates |
-| `POST /v0/evidence` | Inspect sources of a visible fact |
+| `POST /v0/evidence` | Inspect sources of a visible fact: `{sources: [{fact, verdict, trust, difference, checked_at, superseded, refresh}], next}`. [GRAPH.md](GRAPH.md) explains the words |
 | `POST /v0/shared-list` | Read a reviewed list snapshot with its secret link (§25) |
 | `GET /v0/live?after=` | The same as it happens, as server-sent events (§26) |
 | `GET /v0/copy?after=&limit=`, `POST /v0/copy {"ids"}` | The public graph for a server that keeps a copy (PROTOCOL.md, "Copy") |
@@ -237,6 +238,8 @@ Every decision writes `resolution_log`. Batch-local cache so one batch resolves 
 - People held in a private layer wait there. Stewards do not see that layer, so nobody can settle them through the API yet.
 
 **Jobs**: table `job`, claimed with `FOR UPDATE SKIP LOCKED`; kinds `sync` (`{"source"}`), `held` (above) and `replay` (`{"source"}`: re-extract from raw store, no fetch). `connector_state` holds cursor and schedule.
+
+**Rechecks** (migrations 0092 and 0150). `raw_record.checked_at` is the last time a source confirmed the stored version, `attempted_at` reserves a record for a day, and `failed_at` with `failure` (`missing`, `limited`, `unavailable`) says that an attempt failed. A connector that reads each record again has `recheck_days(ctx) -> int`. The scheduler keeps the answer in `connector_state.recheck_days`: 0 is off, null is a source that promises nothing per record. `freshness.Rechecks` reserves and settles a batch; its run counts are `recheck_due`, `recheck_attempted`, `recheck_checked`, `recheck_missing`, `recheck_limited`, `recheck_unavailable` and `recheck_deferred`.
 
 ## 9. Environment variables
 

@@ -13,6 +13,7 @@ rebox-worker workers show <id>     one worker and its recent runs
 rebox-worker coverage FILE.csv     which rows of a list Rebox knows (S14)
 rebox-worker export --layers L,... --out FILE    write layers to a bundle (.rebox.jsonl.gz)
 rebox-worker import FILE [--dry-run]             merge a bundle in through the resolver
+rebox-worker freshness [<source>]  how old each source's checks are, and what its last run rechecked
 rebox-worker raw reindex <source>  index raw files a crashed run left out of raw_record (S16)
 """
 
@@ -29,7 +30,7 @@ from collections.abc import Sequence
 from contextlib import contextmanager
 from typing import Any
 
-from . import __version__, coverage, exchange, identity, jobs, rawstore
+from . import __version__, coverage, exchange, freshness, identity, jobs, rawstore
 from .client import ClaimsClient
 from .config import ConfigError, Settings
 from .connectors import REGISTRY, Ctx, UnknownConnector, get_connector
@@ -452,6 +453,7 @@ def build_parser() -> argparse.ArgumentParser:
     im.set_defaults(func=cmd_import)
 
     add_dedupe_parser(sub)  # rebox-worker dedupe [--dry-run] (S15)
+    freshness.add_parser(sub)
     rawstore.add_parser(sub)  # rebox-worker raw reindex SOURCE [--dry-run] (S16)
     return p
 

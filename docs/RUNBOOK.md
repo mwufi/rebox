@@ -71,6 +71,7 @@ docker compose exec worker rebox-worker enqueue wikidata   # queue it; the worke
 docker compose exec worker rebox-worker replay hn          # re-extract from the raw store, no fetch
 docker compose exec worker rebox-worker schedule-due       # what the scheduler does every 900s
 docker compose exec worker rebox-worker status             # connector_state table
+docker compose exec worker rebox-worker freshness          # how old the checks of each source are
 ```
 If the worker container is not running, use `docker compose run --rm worker <cmd>` instead of `exec worker rebox-worker <cmd>`.
 

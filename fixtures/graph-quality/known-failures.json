@@ -1,8 +1,1 @@
-{
-  "evidence-03": {
-    "fails": ["step 2 check 1", "step 3 check 1", "step 3 status"],
-    "what": "When one bot takes back its own statement, a fact that another source still states disappears, with its evidence.",
-    "where": "apps/api/src/fold.ts, winnerOrder: the newest claim wins, and a withdrawal counts as a claim. docs/GRAPH.md says so, so this is a question about the contract first: should a bot's withdrawal hide what others say?",
-    "for": ["11"]
-  }
-}
+{}

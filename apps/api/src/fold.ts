@@ -10,6 +10,8 @@
  *   worker's trust (CONTRACTS §12; claims with no worker count as 0.5 — only a fallback since migration 0008 attributes legacy claims), then
  *   newest updated_at, then a claim made on the root itself over one inherited from a
  *   merged-away entity, then highest id (deterministic). Winners with retract = true are dropped.
+ * - A person's removal competes with every other claim, and hides the fact while it wins. A bot's
+ *   withdrawal takes back that bot's own statement and competes with nothing (`standing`).
  * - support = distinct (layer, source_ref) among the non-retracted candidates for the same key
  *   (and, for `one` attributes, the same value as the winner): how many sources corroborate the
  *   fact. It is computed from the candidate rows the fold already reads, so it adds no scan.
@@ -27,6 +29,7 @@
  * (test/fold-paged.test.ts).
  */
 import type { Frag, Tx } from './db.js';
+import { PEOPLE_WORKER } from './edits.js';
 
 export type Dir = 'out' | 'in';
 
@@ -99,6 +102,14 @@ export const rankCols = (tx: Tx, direct: Frag) =>
   tx`l.scope, coalesce(wk.trust, ${UNATTRIBUTED_TRUST}::real) as trust, c.updated_at, (${direct}) as direct, c.id`;
 
 /**
+ * Whether a claim (`c`, in layer `l`) says something about its key. A withdrawal by a bot does not: the
+ * statement it replaces is gone, and what others say stands. A person's removal does. People write as
+ * PEOPLE_WORKER, and with no worker in their own space (a public claim with none is an old bot's).
+ */
+export const standing = (tx: Tx, c = 'c', l = 'l') =>
+  tx`(not ${tx(c)}.retract or ${tx(c)}.worker_id = ${PEOPLE_WORKER} or (${tx(c)}.worker_id is null and ${tx(l)}.scope <> 'public'))`;
+
+/**
  * CTE prelude: roots, and grp(root, member) = each root's merge group, from the stored merge map
  * (`entity_merge`, migration 0011: member -> the end of its merged_into chain). A single root is a
  * plain parameter rather than `unnest($1)`, so generic plans estimate one root as custom plans do
@@ -147,7 +158,8 @@ function candidates(tx: Tx, dir: Dir, from: Frag, root: Frag, direct: Frag) {
     join layer l on l.id = c.layer_id
     join predicate p on p.id = c.predicate
     left join worker wk on wk.id = c.worker_id
-    left join entity_merge oc on oc.member = ${otherCol}`;
+    left join entity_merge oc on oc.member = ${otherCol}
+    where ${standing(tx)}`;
 }
 
 /**
@@ -439,16 +451,16 @@ async function countEdges(tx: Tx, group: readonly string[], dir: Dir, predicates
       select k.predicate, count(*)::int as n
       from keys k
       where ((select v.all_entities from vis v) or exists (select 1 from entity e where e.id = k.other offset 0))
-        and (not k.any_retract or not (
+        and (not k.any_retract or not coalesce((
           select x.retract from (
             select c.retract, ${rankCols(tx, tx`${anchorCol} = ${group[0]!}::text`)}
             from claim c
             join layer l on l.id = c.layer_id
             left join worker wk on wk.id = c.worker_id
-            where c.id = any(k.ids)
+            where c.id = any(k.ids) and ${standing(tx)}
           ) x
           order by ${winnerOrder(tx)}
-          limit 1))
+          limit 1), true))
       group by k.predicate`;
     for (const r of rows) {
       totals[r.predicate] = Math.min(r.n, MAX_EDGE_COUNT);

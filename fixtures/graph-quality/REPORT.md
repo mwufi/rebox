@@ -1,6 +1,6 @@
 # Can the graph be trusted?
 
-39 made-up scenarios, 38 pass and 1 fail. Sign-off is not blocked by any wrong merge, invented departure or leak.
+39 made-up scenarios, 39 pass and 0 fail. Sign-off is not blocked by any wrong merge, invented departure or leak.
 
 ## Failures out of expectations
 
@@ -8,19 +8,17 @@
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | access |  | 0 / 1 |  |  | 0 / 82 | 0 / 11 |  |
 | copies | 0 / 2 | 0 / 2 | 0 / 1 |  | 0 / 12 | 0 / 7 |  |
-| evidence |  |  |  | 2 / 14 | 0 / 9 |  |  |
+| evidence |  |  |  | 0 / 14 | 0 / 9 |  |  |
 | freshness |  |  | 0 / 1 | 0 / 10 |  | 0 / 1 |  |
 | identity | 0 / 11 | 0 / 2 |  |  |  |  | 14 / 76 |
 | queries | 0 / 1 | 0 / 7 |  | 0 / 2 |  | 0 / 9 |  |
 | time |  |  | 0 / 5 |  |  | 0 / 10 |  |
-| **all** | 0 / 14 | 0 / 12 | 0 / 7 | 2 / 26 | 0 / 103 | 0 / 38 | 14 / 76 |
+| **all** | 0 / 14 | 0 / 12 | 0 / 7 | 0 / 26 | 0 / 103 | 0 / 38 | 14 / 76 |
 
 An expectation counts once and fails if any play of it fails. Records held for review count every play, because what is held depends on what came first.
 
 ## What fails
 
-- **evidence-03, one of two sources takes its statement back.** When one bot takes back its own statement, a fact that another source still states disappears, with its evidence. For brief 11.
-  - apps/api/src/fold.ts, winnerOrder: the newest claim wins, and a withdrawal counts as a claim. docs/GRAPH.md says so, so this is a question about the contract first: should a bot's withdrawal hide what others say?
 
 ## Nobody could tell
 

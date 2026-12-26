@@ -162,7 +162,8 @@ class RawStore(ABC):
                    values (%s, %s, %s, %s, %s)
                    on conflict (layer_id, source, external_id) do update
                      set content_hash = excluded.content_hash, store_key = excluded.store_key,
-                         fetched_at = excluded.fetched_at, checked_at = null, attempted_at = null""",
+                         fetched_at = excluded.fetched_at, checked_at = null, attempted_at = null,
+                         failed_at = null, failure = null""",
                 (rec.source, rec.external_id, rec.content_hash, key, rec.fetched_at),
             )
 
@@ -251,7 +252,8 @@ class RawStore(ABC):
                            values (%s, %s, %s, %s, %s)
                            on conflict (layer_id, source, external_id) do update
                              set content_hash = excluded.content_hash, store_key = excluded.store_key,
-                                 fetched_at = excluded.fetched_at, checked_at = null, attempted_at = null
+                                 fetched_at = excluded.fetched_at, checked_at = null, attempted_at = null,
+                                 failed_at = null, failure = null
                            where raw_record.fetched_at < excluded.fetched_at""",
                         [(source, ext, v.content_hash, v.key, v.fetched_at) for ext, v in todo],
                     )

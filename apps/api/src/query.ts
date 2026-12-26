@@ -44,7 +44,7 @@ import {
   type Sort,
   type SortKey,
 } from './query-columns.js';
-import { UNATTRIBUTED_TRUST } from './fold.js';
+import { standing, UNATTRIBUTED_TRUST } from './fold.js';
 import { canWalk, foldedOver, isNumeric, NAME, restPage, SORT_MAX, WALK_MIN, WALK_MIN_NAMED, walkPage, type Walk } from './query-set.js';
 import { likeEscape, privateVisibleLayers } from './sqlfrag.js';
 import { isEdge, type Predicate, type Vocab } from './vocab.js';
@@ -308,7 +308,7 @@ function filterSource(tx: Tx, cf: ClaimFilter, anchorExpr: Frag) {
       and ${matchCondition(tx, cf)}
       and not exists (
         select 1 from ${anchoredClaims(tx, dir)} c2 join layer l2 on l2.id = c2.layer_id
-        where c2.anchor = c.anchor and c2.predicate = c.predicate ${sameKey}
+        where c2.anchor = c.anchor and c2.predicate = c.predicate ${sameKey} and ${standing(tx, 'c2', 'l2')}
           and (l2.scope, ${trustOf(tx, tx`c2.worker_id`)}, c2.updated_at, c2.direct, c2.id) > (l.scope, ${trustOf(tx, tx`c.worker_id`)}, c.updated_at, c.direct, c.id)
       )`;
 }
