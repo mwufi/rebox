@@ -120,6 +120,7 @@ export const ENDPOINTS: { title: string; list: Endpoint[] }[] = [
       { method: 'POST', path: '/v0/admin/merge', title: 'Merge one entry into another', more: 'Both must be of the same kind. Add review_id to close the pair it came from.', needs: 'steward', body: () => ({ from: 'ID_TO_FOLD_IN', into: 'ID_TO_KEEP' }) },
       { method: 'POST', path: '/v0/admin/split', title: 'Undo a merge', more: 'Takes the id that was merged away.', needs: 'steward', body: () => ({ id: 'ID_THAT_WAS_MERGED' }) },
       { method: 'POST', path: '/v0/admin/review/:id/dismiss', title: 'Say a pair is not the same', more: 'The pair leaves the queue.', needs: 'steward', try: () => '/v0/admin/review/REVIEW_ID/dismiss' },
+      { method: 'POST', path: '/v0/admin/held/:id', title: 'Say who a held person is', more: 'Takes the id of a candidate, or null for somebody new. The held people are listed with the pairs.', needs: 'steward', try: () => '/v0/admin/held/HELD_ID', body: () => ({ entity: null }) },
     ],
   },
 ];
