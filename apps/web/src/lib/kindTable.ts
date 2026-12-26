@@ -24,6 +24,8 @@ export interface Field {
 export const MAX_FIELDS = 20;
 const SHOWN = 8;
 const PAGE = 100;
+/** Rows read again at once when something changed. */
+const MOST_AGAIN = 1000;
 /** Pictures show in the first column; the rest are not readable in a cell. */
 const isShown = (p: Predicate) => p.id !== 'name' && p.id !== 'avatar' && !p.meta.private && !p.meta.hidden && (p.meta.value_type as string) !== 'json';
 
@@ -166,6 +168,8 @@ export function useRows(query: Query | null): Rows {
     return hit ? { key, ...hit, loading: false } : { key: null, rows: [], next: null, loading: true };
   });
   const more = useRef(false);
+  const held = useRef(0);
+  held.current = state.key === key ? state.rows.length : 0;
   const reloads = useSyncExternalStore(onStale, () => stale.times);
 
   useEffect(() => {
@@ -176,7 +180,16 @@ export function useRows(query: Query | null): Rows {
     else setState((s) => ({ ...s, loading: true, error: undefined }));
     const ctl = new AbortController();
     client.query({ ...query, count: true }, { signal: ctl.signal }).then(
-      (r) => {
+      async (first) => {
+        // What was already read down the page stays on it when it is read again.
+        const want = hit ? 0 : Math.min(held.current, MOST_AGAIN);
+        let r = first;
+        while (r.next && r.results.length < want && !ctl.signal.aborted) {
+          const next = await client.query({ ...query, cursor: r.next }, { signal: ctl.signal }).catch(() => null);
+          if (!next) break;
+          const known = new Set(r.results.map((x) => x.id));
+          r = { ...r, results: [...r.results, ...next.results.filter((x) => !known.has(x.id))], next: next.next };
+        }
         if (ctl.signal.aborted) return;
         // Coming back to a table keeps the pages already read, unless there is only one left.
         const page = hit && r.next && hit.rows.length > r.results.length ? hit : { rows: r.results, next: r.next, count: r.count };

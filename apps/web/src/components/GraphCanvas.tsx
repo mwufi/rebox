@@ -40,6 +40,7 @@ export function GraphCanvas({
   opened,
   selected,
   busy,
+  fresh,
   covered,
   preds,
   onPick,
@@ -52,6 +53,8 @@ export function GraphCanvas({
   selected: string | null;
   /** Entries whose links are on their way. */
   busy: ReadonlySet<string>;
+  /** Entries that changed a moment ago. */
+  fresh?: ReadonlySet<string>;
   /** Space a panel takes from the canvas. */
   covered: { right: number; bottom: number };
   preds?: PredicateIndex;
@@ -101,19 +104,25 @@ export function GraphCanvas({
   );
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
-  const drawn = useRef<Graph | null>(null);
+  /** The person moved the picture and has asked for nothing since, so it is not moved from under them. */
+  const moved = useRef(false);
+  const drawn = useRef('');
+  const shape = useMemo(() => JSON.stringify([graph.nodes.map((n) => n.id), graph.links.map((l) => l.id)]), [graph]);
   useLayoutEffect(() => {
-    if (drawn.current !== graph) {
+    const grown = drawn.current !== '' && drawn.current !== shape;
+    if (drawn.current !== shape) {
       goal.current = settle(graph, goal.current, size.w / size.h);
-      drawn.current = graph;
+      drawn.current = shape;
     }
-    go(goal.current, fit(goal.current, size, covered), new Map(graph.nodes.map((n) => [n.id, n.from])));
-  }, [graph, size.w, size.h, covered.right, covered.bottom, go]);
+    const cam = grown && moved.current && now.current ? now.current.cam : fit(goal.current, size, covered);
+    go(goal.current, cam, new Map(graph.nodes.map((n) => [n.id, n.from])));
+  }, [shape, size.w, size.h, covered.right, covered.bottom, go]);
 
   const zoom = useCallback(
     (by: number, x?: number, y?: number) => {
       const s = now.current;
       if (!s) return;
+      moved.current = true;
       cancelAnimationFrame(frame.current);
       const [cx, cy] = [x ?? size.w / 2, y ?? size.h / 2];
       const k = clamp(s.cam.k * by);
@@ -126,6 +135,7 @@ export function GraphCanvas({
     (dx: number, dy: number) => {
       const s = now.current;
       if (!s) return;
+      moved.current = true;
       cancelAnimationFrame(frame.current);
       put({ at: goal.current, cam: { ...s.cam, x: s.cam.x + dx, y: s.cam.y + dy } });
     },
@@ -208,8 +218,10 @@ export function GraphCanvas({
       className="graph-canvas"
       data-in-page={inPage || undefined}
       data-dim={near ? '' : undefined}
+      data-loose={graph.loose || undefined}
       data-far={cam.k < 0.6 ? '' : undefined}
       style={{ '--inv': 1 / Math.min(1, cam.k) } as CSSProperties}
+      onClickCapture={(e) => !held.current.moved && (e.target as Element).closest('button') && (moved.current = false)}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
@@ -240,7 +252,8 @@ export function GraphCanvas({
               const p = place(n.id);
               if (!p) return null;
               const rest = n.more ? `+${(n.more.total - n.more.shown).toLocaleString('en-US')}${n.more.capped ? '+' : ''}` : '';
-              const size = n.from === null ? 60 : opened.has(n.id) ? 44 : 34;
+              const centre = !graph.loose && n.from === null;
+              const size = centre ? 60 : opened.has(n.id) ? 44 : 34;
               return (
                 <button
                   key={n.id}
@@ -249,7 +262,8 @@ export function GraphCanvas({
                   data-node={n.id}
                   data-more={n.more ? '' : undefined}
                   data-near={near?.has(n.id) || undefined}
-                  data-main={n.from === null || opened.has(n.id) || undefined}
+                  data-main={centre || opened.has(n.id) || undefined}
+                  data-fresh={fresh?.has(n.id) || undefined}
                   data-selected={selected === n.id || undefined}
                   aria-busy={busy.has(n.more?.key ?? n.id) || undefined}
                   aria-expanded={n.more || inPage ? undefined : opened.has(n.id)}

@@ -142,18 +142,22 @@ describe('sync', () => {
     expect(await factsOf(people.zen, id)).toBeNull();
   });
 
-  it('an entry sent to the team moves there with all it had, and links to it follow', async () => {
+  it('an entry sent to the team shows what the request says and nothing else, and links to it follow', async () => {
     const mine = await sync(people.zen, 'me', [project('mv', 'Moving'), session('mv-a', ['mv'], { session_file: ['x'] }), session('mv-b', ['mv'])]);
     const [p, a, b] = mine.body.entries.map((e: any) => e.id);
     const refused = await sync(people.zen, 'team', [session('mv-a', ['mv'])]);
     expect(refused.body.details[0].message).toContain('only you can see project "mv"');
 
-    const shared = await sync(people.zen, 'team', [{ kind: 'project', key: 'mv' }, { kind: 'session', key: 'mv-a' }]);
+    // A name is asked for again too: nothing goes to the team unsaid.
+    expect((await sync(people.zen, 'team', [{ kind: 'project', key: 'mv' }])).body.details[0].message).toBe('needs a name');
+    expect((await factsOf(people.zen, p)).name).toBe('Moving');
+
+    const shared = await sync(people.zen, 'team', [project('mv', 'Moving'), session('mv-a', ['mv'])]);
     expect(shared.status).toBe(200);
     const [p2, a2] = shared.body.entries.map((e: any) => e.id);
     expect([await factsOf(people.zen, p), await factsOf(people.zen, a)]).toEqual([null, null]);
     const seen = await factsOf(people.ana, a2);
-    expect([seen.name, values(seen, 'session_file'), values(seen, 'worked_on')]).toEqual(['mv-a', ['x'], [p2]]);
+    expect([seen.name, values(seen, 'session_file'), values(seen, 'worked_on')]).toEqual(['mv-a', [], [p2]]);
     expect(values(await factsOf(people.zen, b), 'worked_on')).toEqual([p2]);
     expect((await factsOf(people.ana, p2)).incoming).toHaveLength(1);
 

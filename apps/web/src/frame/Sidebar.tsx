@@ -1,4 +1,4 @@
-import { House, Inbox, LayoutDashboard, List, Plus, Search, Users } from 'lucide-react';
+import { Activity, House, Inbox, LayoutDashboard, List, Plus, Search, Users } from 'lucide-react';
 import { useState } from 'react';
 import { Link, NavLink, useMatch, useSearchParams } from 'react-router-dom';
 import { AccessIcon, accessName } from '../components/Audience';
@@ -76,6 +76,10 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
           <NavLink to="/explore" className={({ isActive }) => `side-item${isActive && !params.get('view') ? ' active' : ''}`}>
             <ExploreIcon />
             Explore
+          </NavLink>
+          <NavLink to="/live" className="side-item">
+            <Activity size={16} aria-hidden />
+            Live
           </NavLink>
           <div className="side-group">
             {kinds.map(({ kind, count: n }) => (

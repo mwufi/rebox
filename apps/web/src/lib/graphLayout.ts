@@ -21,9 +21,16 @@ export function settle(graph: Graph, now: Places, aspect: number): Map<string, P
   const degree = new Map<string, number>();
   for (const l of graph.links) for (const id of [l.source, l.target]) degree.set(id, (degree.get(id) ?? 0) + 1);
   const at = new Map<string, Point>();
+  let alone = now.size;
+  const centre = (n: { from: string | null }) => !graph.loose && !n.from;
   const bodies: Body[] = graph.nodes.map((n) => {
     let p = now.get(n.id);
-    if (!p && !n.from) p = { x: 0, y: 0 };
+    if (!p && centre(n)) p = { x: 0, y: 0 };
+    if (!p && !n.from) {
+      const r = 95 * Math.sqrt(alone);
+      p = { x: Math.cos(alone * 2.4) * r, y: Math.sin(alone * 2.4) * r };
+      alone++;
+    }
     if (!p) {
       const from = at.get(n.from!) ?? { x: 0, y: 0 };
       const i = seeded.get(n.from!) ?? 0;
@@ -34,7 +41,7 @@ export function settle(graph: Graph, now: Places, aspect: number): Map<string, P
       p = { x: from.x + Math.cos(a) * r, y: from.y + Math.sin(a) * r };
     }
     at.set(n.id, p);
-    return { id: n.id, size: n.from ? (degree.get(n.id)! > 2 ? 58 : 50) : 66, x: p.x, y: p.y, ...(n.from ? {} : { fx: 0, fy: 0 }) };
+    return { id: n.id, size: centre(n) ? 66 : (degree.get(n.id) ?? 0) > 2 ? 58 : 50, x: p.x, y: p.y, ...(centre(n) ? { fx: 0, fy: 0 } : {}) };
   });
   const kept = graph.nodes.filter((n) => now.has(n.id)).length;
   const wide = Math.min(2.2, Math.max(0.5, aspect));

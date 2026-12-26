@@ -11,14 +11,19 @@ import { HOME } from '../src/lib/servers';
 import { ServerProvider } from '../src/lib/session';
 import { PREDICATES, fact, mockFetch, ref } from './fixtures';
 
-const live = vi.hoisted(() => ({ tell: new Set<(changes: unknown[]) => void>() }));
-vi.mock('../src/lib/live', async () => {
+const live = vi.hoisted(() => ({ tell: new Set<(changes: unknown[]) => void>(), lost: new Set<() => void>() }));
+vi.mock('../src/lib/live', async (original) => {
   const { useEffect } = await import('react');
   return {
-    useLive: (fn: (changes: unknown[]) => void) =>
+    ...(await original<typeof import('../src/lib/live')>()),
+    useLive: (fn: (changes: unknown[]) => void, lost: () => void = () => {}) =>
       useEffect(() => {
         live.tell.add(fn);
-        return () => void live.tell.delete(fn);
+        live.lost.add(lost);
+        return () => {
+          live.tell.delete(fn);
+          live.lost.delete(lost);
+        };
       }),
   };
 });
@@ -93,6 +98,14 @@ describe('a view made of blocks', () => {
     it.rename('People we know');
     act(() => live.tell.forEach((fn) => fn([{ subject: 'local:view:u1-p', predicate: 'view_params' }])));
     expect(await screen.findByRole('heading', { name: 'People we know' })).toBeTruthy();
+    expect(await main().findByText('4', {}, { timeout: 4000 })).toBeTruthy();
+  });
+
+  it('asks its questions again when changes were missed', async () => {
+    const it = open();
+    await main().findByText('3');
+    it.hire();
+    act(() => live.lost.forEach((fn) => fn()));
     expect(await main().findByText('4', {}, { timeout: 4000 })).toBeTruthy();
   });
 

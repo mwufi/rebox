@@ -43,7 +43,7 @@ function useTurn(blocks: number, onChange: (subjects: ReadonlySet<string | null>
   useLive((changes) => {
     onChange(new Set(changes.map((c) => c.subject)));
     again();
-  });
+  }, again);
   const minute = useRef(again);
   minute.current = again;
   useEffect(() => {
