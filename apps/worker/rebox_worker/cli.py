@@ -163,7 +163,7 @@ def cmd_run(args: argparse.Namespace, settings: Settings) -> int:
 def cmd_sync(args: argparse.Namespace, settings: Settings) -> int:
     connector = get_connector(args.source)
     with open_deps(settings, limit=args.limit) as deps:
-        stats = run_sync(connector, deps)
+        stats = run_sync(connector, deps, withdraw_all=args.withdraw_all)
     print(f"sync {args.source}: " + json.dumps(stats.as_dict()))
     return 0
 
@@ -386,6 +386,11 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("sync", help="run a connector now (inline)")
     s.add_argument("source")
     s.add_argument("--limit", type=int, help="stop after N raw records")
+    s.add_argument(
+        "--withdraw-all",
+        action="store_true",
+        help="let go of everything the source dropped, however much (after a sync that refused to)",
+    )
     s.set_defaults(func=cmd_sync)
 
     rp = sub.add_parser("replay", help="re-extract a source from the raw store (no fetch)")

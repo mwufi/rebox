@@ -241,6 +241,13 @@ Every decision writes `resolution_log`. Batch-local cache so one batch resolves 
 
 **Rechecks** (migrations 0092 and 0150). `raw_record.checked_at` is the last time a source confirmed the stored version, `attempted_at` reserves a record for a day, and `failed_at` with `failure` (`missing`, `limited`, `unavailable`) says that an attempt failed. A connector that reads each record again has `recheck_days(ctx) -> int`. The scheduler keeps the answer in `connector_state.recheck_days`: 0 is off, null is a source that promises nothing per record. `freshness.Rechecks` reserves and settles a batch; its run counts are `recheck_due`, `recheck_attempted`, `recheck_checked`, `recheck_missing`, `recheck_limited`, `recheck_unavailable` and `recheck_deferred`.
 
+**Withdrawals** (migration 0190). A connector with `withdraws = True` takes back what its source no longer says. Each of its `source_ref`s begins with the record's own id, so that two records never share a claim.
+- After each full sync the pipeline looks for the connector's claims whose record (`claim_origin`) has a newer version or is gone, and retracts those that `extract` does not make of the record now. It reads this from the tables, so a sync that broke off leaves nothing behind. A sync with `--limit` withdraws nothing.
+- `fetch` yields `Gone(external_id)` for a record that the source no longer has. The connector decides when that is certain. `raw_record.gone_at` keeps a replay from reading it again; a new version of the record clears it.
+- An entry about which others still say something keeps its last name, as with `replay --retract-stale`.
+- **It stops when too much would go:** more than 50 facts and more than 5% of what the source says. Then nothing is withdrawn, the sync fails with `WithdrawalsRefused`, and so does the next one, until someone has looked and runs `rebox-worker sync <source> --withdraw-all`.
+- The stored files of a record that is gone stay in the raw store.
+
 ## 9. Environment variables
 
 | Var | Used by | Example |

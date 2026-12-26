@@ -86,6 +86,17 @@ class CursorUpdate(BaseModel):
     cursor: dict[str, Any]
 
 
+class Gone(BaseModel):
+    """Yielded by ``fetch``: the source no longer has this record, so what it said is withdrawn.
+
+    Only for a connector with ``withdraws`` (see ``Connector``).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    external_id: str
+
+
 # ── extract side (before resolution) ──────────────────────────────────────
 
 
