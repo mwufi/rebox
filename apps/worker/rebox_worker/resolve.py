@@ -192,10 +192,18 @@ class ReviewRow:
 
 @dataclass
 class Resolution:
-    claims: list[ClaimWrite] = field(default_factory=list)
+    # Keep the originating input even for generated names and repeated source refs.
+    writes: list[tuple[str, ClaimWrite]] = field(default_factory=list)
     logs: list[LogRow] = field(default_factory=list)
     reviews: list[ReviewRow] = field(default_factory=list)
     rejected: list[tuple[str, str]] = field(default_factory=list)  # (source_ref, reason)
+
+    @property
+    def claims(self) -> list[ClaimWrite]:
+        return [claim for _, claim in self.writes]
+
+    def add(self, record: str, claim: ClaimWrite) -> None:
+        self.writes.append((record, claim))
 
     def count(self, decision: Decision) -> int:
         return sum(1 for r in self.logs if r.decision == decision)
@@ -203,7 +211,7 @@ class Resolution:
     @property
     def stats(self) -> dict[str, int]:
         return {
-            "claims": len(self.claims),
+            "claims": len(self.writes),
             "matched": self.count("matched"),
             "minted": self.count("minted"),
             "review": self.count("review"),
@@ -330,7 +338,7 @@ class Resolver:
             self._prefetch(batch, (c for _, c in pairs))
             for record, claim in pairs:
                 try:
-                    batch.res.claims.append(self._resolve_claim(batch, record, claim))
+                    batch.res.add(record, self._resolve_claim(batch, record, claim))
                 except RejectedClaim as e:
                     batch.res.rejected.append((claim.source_ref, str(e)))
                     log.warning("rejected claim %s: %s", claim.source_ref, e)
@@ -449,7 +457,8 @@ class Resolver:
         """
         for entity_id, (record, ref, evidence) in batch.minted.items():
             if ref.name and (record, entity_id) not in batch.named:
-                batch.res.claims.append(
+                batch.res.add(
+                    record,
                     ClaimWrite(
                         subject=Resolved(entity_id, minted=True).ref,
                         predicate="name",
@@ -458,7 +467,7 @@ class Resolver:
                         # The name comes from the claim that minted the entity, so it cites the
                         # same evidence (parser/enricher workers must cite evidence on every claim).
                         evidence=evidence,
-                    )
+                    ),
                 )
 
     # ── entities: the three passes ──

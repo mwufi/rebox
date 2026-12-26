@@ -494,14 +494,14 @@ def test_origin_never_attaches_to_a_different_version(deps, owner, monkeypatch, 
     from rebox_worker import pipeline
     from rebox_worker.freshness import remember_origins
 
-    def change_then_record(db, layer, worker, records, items, accepted):
+    def change_then_record(db, layer, worker, records, accepted):
         # A second write between the writer's commit and the source annotation.
         owner.execute(
             f"update claim set {edit}, updated_at = clock_timestamp() "
             "where layer_id = %s and predicate = 'name'",
             (layer,),
         )
-        remember_origins(db, layer, worker, records, items, accepted)
+        remember_origins(db, layer, worker, records, accepted)
 
     monkeypatch.setattr(pipeline, "remember_origins", change_then_record)
     run_sync(get_connector("example"), deps)
@@ -511,3 +511,32 @@ def test_origin_never_attaches_to_a_different_version(deps, owner, monkeypatch, 
              from claim_origin o join claim c on c.id = o.claim_id and c.updated_at = o.version_at"""
     ).fetchone()
     assert counts["ok"] > 0 and counts["mismatched"] == 0
+
+
+def test_source_ref_reused_in_two_records_keeps_the_right_origins(deps, owner):
+    from rebox_worker.models import ClaimInput, EntityRef, RawRecord
+
+    class Profiles:
+        name, layer, interval_s = "profiles", "public/profiles", 60
+
+        def fetch(self, ctx, cursor):
+            for name in ["Ada", "Lin"]:
+                yield RawRecord.new(self.name, name, {"name": name})
+
+        def extract(self, rec):
+            person = EntityRef(kind="person", name=rec.payload["name"], identity={"github": rec.external_id})
+            company = EntityRef(kind="company", name="Lab", identity={"domain": "lab.example"})
+            return [
+                ClaimInput(subject=person, predicate="worked_at", object=company, source_ref="profiles:lab")
+            ]
+
+    run_sync(Profiles(), deps)
+    rows = owner.execute(
+        """select n.value_text as person, c.predicate, o.external_id from claim c
+             join claim n on n.subject = c.subject and n.predicate = 'name'
+             join claim_origin o on o.claim_id = c.id and o.version_at = c.updated_at
+            where n.value_text in ('Ada','Lin')"""
+    ).fetchall()
+    assert {(r["person"], r["predicate"], r["external_id"]) for r in rows} == {
+        (name, field, name) for name in ["Ada", "Lin"] for field in ["worked_at", "name"]
+    }

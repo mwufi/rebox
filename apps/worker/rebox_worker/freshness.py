@@ -10,7 +10,7 @@ from psycopg.types.json import Jsonb
 if TYPE_CHECKING:
     from .connectors.base import Ctx
     from .db import Db
-    from .models import ClaimInput, ClaimWrite, RawRecord
+    from .models import ClaimWrite, RawRecord
 
 
 def stale_records(ctx: Ctx, source: str, *, limit: int = 25) -> list[str]:
@@ -42,25 +42,21 @@ def remember_origins(
     layer: str,
     worker: str,
     records: Sequence[RawRecord],
-    items: Sequence[tuple[str, ClaimInput]],
-    accepted: Sequence[ClaimWrite],
+    accepted: Sequence[tuple[str, ClaimWrite]],
 ) -> None:
-    """Tie a claim to its input without modifying the graph or the worker's raw data.
-
-    A shared source_ref (e.g. an org in many user profiles) is not enough to infer the
-    document. Skip ambiguous refs and any versions changed since the write was accepted.
-    Never expose private storage paths or API URLs.
-    """
-    refs: dict[str, set[str]] = {}
-    for external_id, c in items:
-        refs.setdefault(c.source_ref, set()).add(external_id)
-    by_id = {r.external_id: r for r in records}
+    """Tie each accepted claim to its exact input. Check its contents again in SQL in
+    case another writer has changed the fact. Never expose private paths or API URLs."""
+    by_id: dict[str, RawRecord] = {}
+    ambiguous: set[str] = set()
+    for r in records:
+        prior = by_id.setdefault(r.external_id, r)
+        if prior.content_hash != r.content_hash:
+            ambiguous.add(r.external_id)
     rows = []
-    for claim in accepted:
-        keys = refs.get(claim.source_ref)
-        if not keys or len(keys) != 1 or claim.retract:
+    for key, claim in accepted:
+        if claim.retract or key in ambiguous:
             continue
-        rec = by_id[next(iter(keys))]
+        rec = by_id[key]
         url = rec.url if rec.source in {"github", "wikidata", "hn"} else None
         rows.append(
             {

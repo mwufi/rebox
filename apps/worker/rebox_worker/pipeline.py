@@ -228,12 +228,11 @@ def _write_records(
             connector.layer,
             active.worker_id,
             records,
-            items,
-            [c for c in res.claims if id(c) not in refused],
+            [(key, c) for key, c in res.writes if id(c) not in refused],
         )
         resolver.commit(res)  # resolution_log + review items, after the writer accepted the claims
         batch.batches = 1
-        batch.claims = len(res.claims)
+        batch.claims = len(res.writes)
         batch.written = result.written
         batch.minted = res.count("minted")
         if result.rejected:  # an entity whose every claim was refused was not minted after all
