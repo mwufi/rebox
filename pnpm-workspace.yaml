@@ -1,5 +1,6 @@
 packages:
   - "apps/api"
+  - "apps/client"
   - "apps/web"
 
 # Until @babel/core asks for a fixed one (GHSA-rfgr-cjwv-66j6).

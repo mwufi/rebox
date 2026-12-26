@@ -23,6 +23,7 @@ RUN --mount=type=secret,id=extra_ca,required=false \
 COPY apps/api/package.json apps/api/
 # apps/web may not exist yet; the glob makes this copy optional.
 COPY apps/web/package.jso[n] apps/web/
+COPY apps/client/package.json apps/client/
 
 # Install everything (dev deps included) for the build.
 FROM base AS build
@@ -32,8 +33,11 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; else pnpm install --no-frozen-lockfile; fi
 COPY apps/api/ apps/api/
 COPY apps/we[b]/ apps/web/
+COPY apps/client/ apps/client/
 # The web build writes into apps/api/public. Skipped when apps/web or its build script is absent.
 RUN if [ -f apps/web/package.json ]; then pnpm --filter @rebox/web run --if-present build; fi \
+ && pnpm --filter @rebox/client run build \
+ && mkdir -p apps/api/public && cp apps/client/dist/rebox-client.mjs apps/api/public/ \
  && pnpm --filter @rebox/api run build \
  && test -f apps/api/dist/server.js
 
