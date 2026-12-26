@@ -1,6 +1,6 @@
 /** An entry's links as a picture. Opening an entry adds its links to the same picture. */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, isRedirect, type EntityView, type Fact } from '../api';
 import { KindGlyph, entityPath, graphPath } from '../components/bits';
 import { EntryHeader } from '../components/EntryHeader';
@@ -66,6 +66,7 @@ export default function GraphPage() {
   const { id = '' } = useParams();
   const client = useApi();
   const navigate = useNavigate();
+  const { search, hash } = useLocation();
   const phone = usePhone();
   const preds = usePredicates();
   const [params, setParams] = useSearchParams();
@@ -77,9 +78,9 @@ export default function GraphPage() {
   useEffect(() => {
     if (r.data && isRedirect(r.data)) {
       primeCache(`entity:${r.data.redirect}`, r.data.entity);
-      navigate(graphPath(r.data.redirect), { replace: true });
+      navigate({ pathname: graphPath(r.data.redirect), search, hash }, { replace: true });
     }
-  }, [r.data, navigate]);
+  }, [r.data, navigate, search, hash]);
 
   const setOpen = useCallback((ids: string[]) => setParams(ids.map((x) => ['open', x] as [string, string]), { replace: true }), [setParams]);
   const { views, loading } = useOpened(openIds, (failed) => {
