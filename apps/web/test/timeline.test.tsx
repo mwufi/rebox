@@ -180,7 +180,7 @@ describe('EntityPage timeline and wiki', () => {
 });
 
 describe('Avatar', () => {
-  it('shows the image for http(s) avatars and initials otherwise', async () => {
+  it('allows http(s) portraits and distinguishes namesakes with stable local artwork', async () => {
     const { Avatar } = await import('../src/ui');
     const { container, rerender } = render(<Avatar entity={{ id: 'rbx:person:a', kind: 'person', name: 'Ada Lovelace', avatar: 'https://img.example/a.png' }} />);
     const img = container.querySelector('img')!;
@@ -188,7 +188,12 @@ describe('Avatar', () => {
     expect(img.getAttribute('referrerpolicy')).toBe('no-referrer');
     rerender(<Avatar entity={{ id: 'rbx:person:a', kind: 'person', name: 'Ada Lovelace', avatar: 'javascript:alert(1)' }} />);
     expect(container.querySelector('img')).toBeNull();
-    expect(container.textContent).toBe('AL');
+    const artwork = container.querySelector('svg')?.innerHTML;
+    expect(artwork).toBeTruthy();
+    rerender(<Avatar entity={{ id: 'rbx:person:a', kind: 'person', name: 'Ada' }} />);
+    expect(container.querySelector('svg')?.innerHTML).toEqual(artwork);
+    rerender(<Avatar entity={{ id: 'rbx:person:b', kind: 'person', name: 'Ada Lovelace' }} />);
+    expect(container.querySelector('svg')?.innerHTML).not.toEqual(artwork);
   });
 });
 

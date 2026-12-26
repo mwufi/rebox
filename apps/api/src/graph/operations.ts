@@ -290,7 +290,7 @@ async function monitor(g: Neighborhood, q: Request<'monitor'>, now: number): Pro
     matches.push({ entity: link.at, event_at: asIso(at), noticed_at: asIso(noticed), links: [link] });
   }
   return g.cap(
-    matches.sort((a, b) => cmp(b.noticed_at!, a.noticed_at!) || cmp(b.event_at!, a.event_at!) || cmp(a.entity, b.entity)),
+    matches.sort((a, b) => cmp(b.event_at!, a.event_at!) || cmp(b.noticed_at!, a.noticed_at!) || cmp(a.entity, b.entity)),
     q.limit,
   );
 }

@@ -231,6 +231,17 @@
   flex: none;
   max-width: 46%;
 }
+@media (min-width: 1171px) {
+  .explore-filters[data-op='monitor'] .explore-field {
+    flex-basis: clamp(146px, calc((100% - 74px) / 7), 188px);
+  }
+}
+@media (min-width: 1171px) and (max-width: 1450px) {
+  .explore-filters[data-op='monitor'] {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
 @media (max-width: 1170px) {
   .explore-layout {
     display: block;

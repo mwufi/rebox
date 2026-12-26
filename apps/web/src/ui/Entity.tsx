@@ -1,3 +1,4 @@
+import { EntryMark } from './EntryMark';
 import { User, Users } from 'lucide-react';
 import { useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
@@ -10,15 +11,17 @@ type Pictured = Pick<EntityRef, 'id' | 'kind' | 'name'> & { avatar?: string | nu
 /** Some hosts answer with a single empty pixel when they have no picture. */
 export const isBlank = (img: HTMLImageElement) => img.naturalWidth === 1 && img.naturalHeight === 1;
 
-/** An entry's picture, or its initials until one loads. A cover keeps its own shape. */
+/** An entry's picture, with a stable local fallback for people and works. */
 export function Avatar({ entity, size = 24, className }: { entity: Pictured; size?: number; className?: string }) {
   const src = avatarOf(entity);
   const [broken, setBroken] = useState(false);
   const [shape, setShape] = useState<'square' | 'tall' | null>(null);
+  const cover = entity.kind === 'book' || entity.kind === 'poem';
+  const portrait = entity.kind === 'person' || entity.kind === 'author';
   const style = { width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.4)) } as CSSProperties;
   return (
     <span className={`avatar${shape === 'tall' ? ' tall' : ''} ${className ?? ''}`} data-kind={entity.kind} data-empty={!src || broken || !shape || undefined} style={style} aria-hidden="true">
-      {!shape && initials(displayName(entity))}
+      {!shape && (portrait || cover ? <EntryMark id={entity.id} cover={cover} /> : initials(displayName(entity)))}
       {src && !broken && (
         <img
           src={src}

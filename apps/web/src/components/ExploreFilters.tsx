@@ -81,7 +81,7 @@ export function ExploreFilters({ p, v, change }: Props) {
   const works = [all('Books and poems'), ...v.books.map(optionOfKind)];
   if (preset === 'themes' && v.writing.length) works.push(option('author', 'Authors'));
   return (
-    <div className="explore-filters" role="group" aria-label="Graph filters">
+    <div className="explore-filters" data-op={op} role="group" aria-label="Graph filters">
       {op === 'discover' && (
         <>
           <Field label="Find">
