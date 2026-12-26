@@ -5,11 +5,14 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { entityPath } from '../components/bits';
 import { displayName } from '../lib/format';
 import { useTitle } from '../lib/hooks';
-import { Avatar, Button, ButtonLink, EmptyState, IconButton, Menu, OptionTag, PageHeader, PrivateMark, Select, SidePanel, Tooltip, toast } from '../ui';
+import { Avatar, Button, ButtonLink, EmptyState, IconButton, Menu, OptionTag, PageHeader, PrivateMark, Select, SidePanel, SpaceIcon, Tooltip, toast } from '../ui';
 import { AddCard } from './AddCard';
-import type { Board, Card, CardPatch, Pipeline, Stage } from './client';
+import type { Board, Card, Pipeline, Stage } from './client';
+import { CopyToMine } from './CopyEntries';
 import { EntryProperties, EntrySections, Property, StagePicker, usePanel } from './Entry';
 import { ageText, dayText, isOverdue, moneyText } from './format';
+import { useSaveCard, type CardWas, type SaveCard } from './saveCard';
+import { ShortlistTable } from './Shortlist';
 import { attempt, fieldsOf, personName, spacePath, useCrm, useLoaded, useMe, usePeople } from './space';
 import { EditMoney, EditText, FieldEditor, PersonPic, PersonPicker } from './values';
 
@@ -101,15 +104,12 @@ function CardTile({ card, currency, tags, open, onOpen, onDragStart, onDragEnd, 
   );
 }
 
-function CardDetails({ card, pipeline, onClose, setBoard }: { card: Card; pipeline: Pipeline; onClose: () => void; setBoard: (change: (b: Board) => Board) => void }) {
+function CardDetails({ card, pipeline, onClose, onSave }: { card: Card; pipeline: Pipeline; onClose: () => void; onSave: SaveCard }) {
   const space = useCrm();
   const { crm } = space;
   const { data: panel, setData: setPanel } = usePanel(space.space, crm, card.entity.id);
-  const save = (patch: CardPatch) => {
-    const { values, stage: _stage, before: _before, ...rest } = patch;
-    setBoard((b) => ({ ...b, cards: b.cards.map((c) => (c.id === card.id ? { ...c, ...rest, values: { ...c.values, ...values } } : c)) }));
-    void attempt(() => crm.updateCards([card.id], patch));
-  };
+  const list = pipeline.layout === 'list';
+  const save = (patch: CardWas, was?: CardWas) => void onSave(card, patch, was);
   const remove = async () => {
     if (!(await attempt(() => crm.removeCards([card.id])))) return;
     onClose();
@@ -141,23 +141,23 @@ function CardDetails({ card, pipeline, onClose, setBoard }: { card: Card; pipeli
       }
     >
       <dl className="crm-properties">
-        <Property label="Stage">
-          <StagePicker card={card} />
+        <Property label={list ? 'Status' : 'Stage'}>
+          <StagePicker card={card} onPick={(stage) => save({ stage })} />
         </Property>
         <Property label="Value">
-          <EditMoney label="Value" value={card.value} onSave={(value) => save({ value })} />
+          <EditMoney label="Value" value={card.value} onSave={(value, was) => save({ value }, { value: was })} />
         </Property>
         {space.space === 'team' && (
-          <Property label="Owner">
-            <PersonPicker label="Owner" value={card.owner} onChange={(owner) => save({ owner })} />
+          <Property label={list ? 'Assignee' : 'Owner'}>
+            <PersonPicker label={list ? 'Assignee' : 'Owner'} value={card.owner} onChange={(owner) => save({ owner })} />
           </Property>
         )}
         <Property label="Title">
-          <EditText label="Title" value={card.title ?? ''} onSave={(title) => save({ title: title || null })} />
+          <EditText label="Title" value={card.title ?? ''} onSave={(title, was) => save({ title: title || null }, { title: was || null })} />
         </Property>
         {fieldsOf(space, { pipeline: pipeline.id }).map((f) => (
           <Property key={f.id} label={f.name}>
-            <FieldEditor field={f} value={card.values[f.id]} onSave={(v) => save({ values: { [f.id]: v } })} />
+            <FieldEditor field={f} value={card.values[f.id]} onSave={(v, was) => save({ values: { [f.id]: v } }, was === undefined ? undefined : { values: { [f.id]: was } })} />
           </Property>
         ))}
       </dl>
@@ -187,9 +187,13 @@ export function PipelinePage() {
   const [adding, setAdding] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ card: string; over: string | null; before: string | null } | null>(null);
   const [more, setMore] = useState(false);
-  const limit = more ? 1000 : OPEN_CARDS;
+  const [copying, setCopying] = useState<Card[] | null>(null);
+  const known = space.pipelines.find((p) => p.id === id);
+  const list = known?.layout === 'list';
+  const limit = more || list ? 1000 : OPEN_CARDS;
   const board = useLoaded(`${space.space}:board:${id}:${owner}:${limit}`, (signal) => crm.board(id, { owner: owner ?? undefined, limit }, signal));
-  const pipeline = board.data?.pipeline ?? space.pipelines.find((p) => p.id === id);
+  const pipeline = board.data?.pipeline ?? known;
+  const { save, conflict } = useSaveCard(pipeline, board.setData);
   useTitle(pipeline?.name);
 
   const set = (key: string, value: string | null) =>
@@ -205,10 +209,11 @@ export function PipelinePage() {
 
   const drop = (stage: string, before: string | null) => {
     if (!drag) return;
-    const card = drag.card;
+    const card = cards.find((c) => c.id === drag.card);
     setDrag(null);
-    board.setData((b) => moveCard(b, card, stage, before));
-    void attempt(() => crm.updateCards([card], { stage, before }));
+    if (!card) return;
+    board.setData((b) => moveCard(b, card.id, stage, before));
+    void save(card, { stage, before });
   };
   // People who left still own cards until someone takes them over.
   const owners = [...space.people, ...space.former_people]
@@ -231,8 +236,10 @@ export function PipelinePage() {
               align="end"
               trigger={<IconButton label="Pipeline actions" icon={<MoreHorizontal size={16} />} tooltip={false} />}
               items={[
+                ...(space.space === 'team' ? [{ label: 'Copy to a list of my own', disabled: !cards.length, onSelect: () => setCopying(cards) }] : []),
                 { label: 'Import a CSV', to: spacePath(space.space, `/import?pipeline=${id}`) },
                 { label: 'Export as CSV', onSelect: () => void saveFile(() => crm.exportCsv({ pipeline: id }), `${pipeline.name}.csv`) },
+                ...(can_manage ? [{ label: list ? 'Show as a board' : 'Show as a list', onSelect: () => void attempt(() => crm.updatePipeline(id, { layout: list ? 'board' : 'list' })) }] : []),
                 ...(can_manage ? [{ label: 'Edit stages and fields', to: spacePath(space.space, `/settings?pipeline=${id}`) }] : []),
               ]}
             />
@@ -242,6 +249,24 @@ export function PipelinePage() {
           </>
         }
       />
+      {list && space.space === 'team' && (
+        <p className="crm-who crm-list-who">
+          <SpaceIcon space="team" />
+          Only your team can see and change this list.
+        </p>
+      )}
+      {list && (cards.length > 0 || !board.data || owner) && (
+        <ShortlistTable
+          key={id}
+          pipeline={pipeline}
+          cards={cards}
+          board={board.data}
+          save={save}
+          onOpen={(c) => set('card', c === open ? null : c)}
+          onCopy={space.space === 'team' ? setCopying : undefined}
+        />
+      )}
+      {!list && (
       <div className="crm-board" data-panel={opened ? '' : undefined}>
         {pipeline.stages.map((stage) => {
           const mine = cards.filter((c) => c.stage_id === stage.id);
@@ -288,6 +313,7 @@ export function PipelinePage() {
           );
         })}
       </div>
+      )}
       {board.data && cards.length === 0 && !owner && (
         <div className="crm-board-empty">
           <EmptyState
@@ -303,7 +329,9 @@ export function PipelinePage() {
           />
         </div>
       )}
-      {opened && <CardDetails key={opened.id} card={opened} pipeline={pipeline} setBoard={board.setData} onClose={() => set('card', null)} />}
+      {opened && <CardDetails key={opened.id} card={opened} pipeline={pipeline} onSave={save} onClose={() => set('card', null)} />}
+      {copying && <CopyToMine cards={copying} onClose={() => setCopying(null)} />}
+      {conflict}
       {adding && <AddCard pipeline={id} stage={adding} onClose={() => setAdding(null)} onAdded={(c) => set('card', c)} />}
     </div>
   );

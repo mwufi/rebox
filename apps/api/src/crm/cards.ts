@@ -1,8 +1,9 @@
 /** Cards on a pipeline: one entry's pass through its stages. */
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Tx } from '../db.js';
 import type { EntityRef } from '../entities.js';
-import { badRequest, notFound } from '../errors.js';
+import { ApiError, badRequest, conflict, notFound } from '../errors.js';
 import type { Space } from './access.js';
 import { refsWithLabels, track } from './entries.js';
 import { getPipeline, loadFields, peopleIndex, spacePeople, type Stage } from './settings.js';
@@ -24,7 +25,15 @@ export interface Card {
   /** The earliest open task about the entry. */
   next_task: { id: string; title: string; due_on: string | null } | null;
   values: Record<string, unknown>;
+  /** Of what people set on the card: stage, title, value, owner and fields. Send it back with a change to be told when someone else was first. */
+  revision: string;
 }
+
+const revisionOf = (c: Omit<Card, 'revision'>): string =>
+  createHash('sha256')
+    .update(JSON.stringify([c.stage_id, c.title, c.value, c.owner, Object.entries(c.values).sort(([a], [b]) => (a < b ? -1 : 1))]))
+    .digest('hex')
+    .slice(0, 16);
 
 interface CardRow {
   id: string;
@@ -75,7 +84,7 @@ export async function loadCards(tx: Tx, s: Space, f: CardFilter): Promise<Card[]
     ${f.perStage ? tx`where c.rn <= ${f.perStage}` : tx``}
     order by c.stage_position, c.position, c.id`;
   const [refs, values] = await Promise.all([refsWithLabels(tx, s, rows.map((r) => r.entity_id)), loadValues(tx, s, rows.map((r) => r.id))]);
-  return rows.map((r) => ({
+  const cards = rows.map((r) => ({
     id: r.id,
     pipeline_id: r.pipeline_id,
     stage_id: r.stage_id,
@@ -90,6 +99,7 @@ export async function loadCards(tx: Tx, s: Space, f: CardFilter): Promise<Card[]
     next_task: r.next_task,
     values: values.get(r.id)!,
   }));
+  return cards.map((c) => ({ ...c, revision: revisionOf(c) }));
 }
 
 const boardQuery = z.object({
@@ -143,6 +153,11 @@ export async function addCard(tx: Tx, s: Space, pipelineId: string, body: unknow
   if (input.owner && !people.has(input.owner)) throw badRequest('owner: is not someone in this space');
   const [entity] = await track(tx, s, [input.entity]);
   if (entity!.split(':')[1] !== pipeline.kind) throw badRequest(`entity: ${pipeline.name} is a pipeline of ${pipeline.kind} entries`);
+  if (pipeline.layout === 'list') {
+    await lockPipeline(tx, pipelineId);
+    const [there] = await tx`select 1 from crm_card where pipeline_id = ${pipelineId} and entity_id = ${entity!} limit 1`;
+    if (there) throw conflict(`it is already on ${pipeline.name}`);
+  }
   const id = newId();
   await tx`
     insert into crm_card (id, layer_id, pipeline_id, stage_id, entity_id, title, value, owner, position, created_by)
@@ -155,6 +170,9 @@ export async function addCard(tx: Tx, s: Space, pipelineId: string, body: unknow
   return (await loadCards(tx, s, { ids: [id] }))[0]!;
 }
 
+/** Two people adding the same entry at once wait for each other, so that it is there once. */
+const lockPipeline = (tx: Tx, id: string) => tx`select 1 from crm_pipeline where id = ${id} for update`;
+
 const manyInput = z.object({ entities: z.array(entityIdParam).min(1).max(500), stage: idParam.optional() }).strict();
 
 /** One card for each entry that has none on the pipeline yet, first in the stage, owned by the caller. */
@@ -164,6 +182,7 @@ export async function addCards(tx: Tx, s: Space, pipelineId: string, body: unkno
   const stage = stageOf(pipeline.stages, input.stage);
   const entities = [...new Set(await track(tx, s, input.entities))];
   if (entities.some((e) => e.split(':')[1] !== pipeline.kind)) throw badRequest(`entities: ${pipeline.name} is a pipeline of ${pipeline.kind} entries`);
+  await lockPipeline(tx, pipelineId);
   const there = await tx<{ entity_id: string }[]>`select distinct entity_id from crm_card where pipeline_id = ${pipelineId} and entity_id = any(${entities}::text[])`;
   const has = new Set(there.map((r) => r.entity_id));
   const cards = entities.filter((e) => !has.has(e)).map((entity) => ({ id: newId(), entity }));
@@ -187,14 +206,24 @@ const cardPatch = z
     values: z.record(z.string(), z.unknown()).default({}),
   })
   .strict();
-const bulkPatch = z.object({ ids: z.array(idParam).min(1).max(500), patch: cardPatch }).strict();
+const bulkPatch = z
+  .object({
+    ids: z.array(idParam).min(1).max(500),
+    patch: cardPatch,
+    /** By card id: the revision the change was made from. Nothing changes when a card has moved on since. */
+    revisions: z.record(z.string(), z.string().max(64)).default({}),
+  })
+  .strict();
 
 export async function updateCards(tx: Tx, s: Space, body: unknown): Promise<Card[]> {
-  const { ids, patch } = parse(bulkPatch, body);
+  const { ids, patch, revisions } = parse(bulkPatch, body);
   const rows = await tx<{ id: string; pipeline_id: string; stage_id: string; entity_id: string; title: string | null; value: string | null; owner: string | null }[]>`
     select id, pipeline_id, stage_id, entity_id, title, value, owner from crm_card
     where layer_id = ${s.layer} and id = any(${ids}::text[]) order by id for update`;
   if (rows.length !== new Set(ids).size) throw notFound('no such card');
+  // Read after the lock: whoever else is changing these cards has finished.
+  const stale = (Object.keys(revisions).length ? await loadCards(tx, s, { ids }) : []).filter((c) => revisions[c.id] !== undefined && revisions[c.id] !== c.revision);
+  if (stale.length) throw new ApiError(409, 'stale', 'This changed since you opened it.', undefined, { cards: stale });
   const pipelineId = rows[0]!.pipeline_id;
   if (rows.some((r) => r.pipeline_id !== pipelineId)) throw badRequest('ids: cards of one pipeline at a time');
   const pipeline = await getPipeline(tx, s, pipelineId);

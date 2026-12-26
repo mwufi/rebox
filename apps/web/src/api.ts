@@ -500,6 +500,8 @@ export interface ErrorBody {
   issues?: Issue[];
   /** `stale_preview`: what adding the file would do now. */
   preview?: TemplatePreview;
+  /** `stale` (§21): the cards as they are now. */
+  cards?: unknown[];
   /** `exists` (§19): what is already on the graph, by the key it had in the request. */
   entities?: Record<string, EntityRef>;
 }

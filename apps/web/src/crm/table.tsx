@@ -22,7 +22,7 @@ export interface SpaceTable {
   save: (id: string, key: string, value: unknown) => Promise<unknown>;
 }
 
-const TYPES: Record<FieldType, CellType> = {
+export const TYPES: Record<FieldType, CellType> = {
   text: 'text', number: 'number', currency: 'currency', percent: 'percent', rating: 'rating', date: 'date', checkbox: 'checkbox', select: 'select', multi_select: 'multi-select',
   member: 'member', entry: 'record', entries: 'record', url: 'url', email: 'email', phone: 'phone',
 };
