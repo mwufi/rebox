@@ -81,6 +81,11 @@ interface Inspection {
 }
 
 const stable = ['wikidata', 'open_library', 'x_id'];
+/** A person's own accounts, and the addresses that people share. Two people with one address and
+ * different accounts are not joined without asking (the worker's ACCOUNT_KEYS and WEAK_KEYS). */
+const accounts = ['github', 'linkedin', 'x_handle', 'hn_user'];
+const shareable = ['email'];
+const people = ['person', 'author'];
 
 /** Retrieve possible holders via the text index, then check the effective facts. A withdrawn
  * identifier, a name alone or a key shared by many entries can never decide a match. */
@@ -114,7 +119,7 @@ export async function inspectKeys(tx: Tx, wanted: readonly Wanted[], publicOnly 
   });
   const roots = [...new Set(hits.map((h) => h.id))];
   const values = new Map<string, Set<string>>();
-  const predicates = [...new Set([...stable, ...rows.map((k) => k.predicate)])];
+  const predicates = [...new Set([...stable, ...accounts, ...rows.map((k) => k.predicate)])];
   for (const f of await foldFacts(tx, { roots, dir: 'out', attributesOnly: true, predicates })) {
     if (typeof f.value !== 'string') continue;
     const k = `${f.root} ${f.predicate}`;
@@ -139,6 +144,15 @@ export async function inspectKeys(tx: Tx, wanted: readonly Wanted[], publicOnly 
   }
   for (const [i, out] of result.entries()) {
     const w = wanted[i]!;
+    if (people.includes(w.kind)) {
+      const doubtful = out.candidates.filter((c) => {
+        if (c.conflicts.length || !c.matched.every((p) => shareable.includes(p))) return false;
+        c.conflicts = accounts.filter((p) => w.keys.some((k) => k.predicate === p) && values.has(`${c.id} ${p}`));
+        return c.conflicts.length > 0;
+      });
+      // An account of their own says who it is, whoever else has the address.
+      if (out.candidates.some((c) => !c.conflicts.length && c.matched.some((p) => accounts.includes(p)))) out.candidates = out.candidates.filter((c) => !doubtful.includes(c));
+    }
     const ambiguous = stable.filter(
       (p) => (p !== 'x_id' || w.kind === 'person') && new Set(w.keys.filter((k) => k.predicate === p).map((k) => k.value)).size > 1,
     );

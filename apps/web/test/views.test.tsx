@@ -40,7 +40,7 @@ function open(you: ServerCard['you'], path: string, kept: Record<string, Record<
       </MemoryRouter>
     </ServerProvider>,
   );
-  return { kept, layers: () => m.calls.filter((c) => c.url.startsWith('/v0/me/')).map((c) => `${c.url} ${(c.body as { layer: string }).layer}`) };
+  return { kept, layers: () => m.calls.filter((c) => c.method === 'POST' && c.url.startsWith('/v0/me/')).map((c) => `${c.url} ${(c.body as { layer: string }).layer}`) };
 }
 
 beforeEach(() => {
