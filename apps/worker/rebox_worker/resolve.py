@@ -140,6 +140,7 @@ MAX_MERGE_DEPTH = 20
 
 # Identity pairs: (predicate, normalized value).
 Pair = tuple[str, str]
+NameKey = tuple[str, str, str, tuple[str, ...]]
 
 
 class RejectedClaim(ValueError):
@@ -246,7 +247,7 @@ class _Batch:
     strong: dict[tuple[str, str], set[str]] = field(default_factory=dict)
     # Batch-local cache: decisions already made in this batch.
     by_pair: dict[tuple[str, str, str], set[Resolved]] = field(default_factory=dict)  # (kind, pred, value)
-    by_name: dict[tuple[str, str, str, tuple[str, ...]], Resolved] = field(default_factory=dict)
+    by_name: dict[NameKey, Resolved] = field(default_factory=dict)
     # id -> (record that minted it, its ref, evidence of the claim that minted it), for the
     # generated name claim.
     minted: dict[str, tuple[str, EntityRef, list[Evidence] | None]] = field(default_factory=dict)
@@ -782,10 +783,14 @@ class Resolver:
 
     # ── batch cache ──
 
+    def _name_key(self, r: _Ref, context_ids: tuple[str, ...], record: str) -> NameKey | None:
+        return (record, r.kind, r.name_key, context_ids) if r.name_key else None
+
     def _cached(self, batch: _Batch, r: _Ref, context_ids: tuple[str, ...], record: str) -> Resolved | None:
         """Only a complete, unambiguous set of keys can bypass the hard-key check."""
         if not r.pairs:
-            return batch.by_name.get((record, r.kind, r.name_key, context_ids)) if r.name_key else None
+            key = self._name_key(r, context_ids, record)
+            return batch.by_name.get(key) if key else None
         hit: Resolved | None = None
         for p, v in r.pairs:
             local = batch.by_pair.get((r.kind, p, v))
@@ -809,8 +814,8 @@ class Resolver:
                 holders.add(resolved)
             if p in STRONG_FACTS:
                 batch.strong.setdefault((resolved.id, p), set()).add(v)
-        if not r.pairs and r.name_key:
-            batch.by_name.setdefault((record, r.kind, r.name_key, context_ids), resolved)
+        if not r.pairs and (key := self._name_key(r, context_ids, record)):
+            batch.by_name.setdefault(key, resolved)
 
     # ── identity values ──
 

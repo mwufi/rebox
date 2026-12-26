@@ -85,6 +85,7 @@ from .predicates import Predicate, load_predicates
 from .resolve import (
     AMBIGUOUS_CONFIDENCE,
     LogRow,
+    NameKey,
     Pair,
     Resolved,
     Resolver,
@@ -456,18 +457,11 @@ class ImportResolver(Resolver):
             self.on_decision(origin, ref, batch.res.logs[n])
         return resolved
 
-    # Identity-less refs are cached by origin, not by (kind, name): two different
-    # nameless-key entities with the same name stay two entities.
-    def _cached(self, batch: _Batch, r: _Ref, context_ids: tuple[str, ...]) -> Resolved | None:
-        if not r.pairs and self._origin:
-            return batch.__dict__.get("by_origin", {}).get(self._origin)
-        return super()._cached(batch, r, context_ids)
-
-    def _remember(self, batch: _Batch, r: _Ref, context_ids: tuple[str, ...], resolved: Resolved) -> None:
-        if not r.pairs and self._origin:
-            batch.__dict__.setdefault("by_origin", {})[self._origin] = resolved
-            return
-        super()._remember(batch, r, context_ids, resolved)
+    def _name_key(self, r: _Ref, context_ids: tuple[str, ...], record: str) -> NameKey | None:
+        # Every mention of an imported entity has one stable id, even across records.
+        if self._origin:
+            return (self._origin, r.kind, "", ())
+        return super()._name_key(r, context_ids, record)
 
     def _mint(self, batch: _Batch, r: _Ref, record: str, ignored: Mapping[Pair, Any]) -> _Decision:
         origin = self._origin
