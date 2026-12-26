@@ -1,0 +1,64 @@
+{
+  "scenarios": [
+    {
+      "id": "evidence-01", "category": "evidence",
+      "title": "A private note that contradicts the public record",
+      "why": "Two public sources agree that Eva left Birch in 2020. Mara privately noted another date and title. Everyone else sees two accounts that agree, and no sign of a third.",
+      "accounts": { "mara": "editor", "otto": "editor", "pat": "member" },
+      "entries": { "eva": { "kind": "person", "name": "Eva Lind" }, "birch": { "kind": "company", "name": "Birch" } },
+      "inputs": [
+        { "by": "press", "say": [{ "of": "$eva", "what": "worked_at", "to": "$birch", "with": { "title": "COO" }, "from": "2017-01-01", "until": "2020-06-30" }] },
+        { "by": "directory", "say": [{ "of": "$eva", "what": "worked_at", "to": "$birch", "with": { "title": "COO" }, "from": "2017-01-01", "until": "2020-06-30" }] },
+        { "by": "@mara", "in": "me", "say": [{ "of": "$eva", "what": "worked_at", "to": "$birch", "with": { "title": "Fired quietly {run}" }, "from": "2017-01-01", "until": "2019-11-30" }] }
+      ],
+      "then": [
+        { "as": ["", "@pat", "@otto"], "post": "/v0/evidence", "body": { "subject": "$eva", "predicate": "worked_at", "object": "$birch" }, "check": [{ "at": "sources.*.verdict", "set": ["selected", "supports"], "measures": "evidence_mismatch" }, { "hides": ["Fired quietly", "2019-11-30", "user/"], "measures": "leak" }] },
+        { "as": ["", "@pat", "@otto"], "get": "/v0/entities/$eva", "check": [{ "at": "facts_counts.worked_at", "is": 1, "measures": "leak" }, { "hides": ["Fired quietly"], "measures": "leak" }] },
+        { "as": "@mara", "post": "/v0/evidence", "body": { "subject": "$eva", "predicate": "worked_at", "object": "$birch" }, "check": [{ "at": "sources.*.verdict", "set": ["selected", "differs", "differs"], "measures": "evidence_mismatch" }] }
+      ]
+    },
+    {
+      "id": "evidence-02", "category": "evidence",
+      "title": "Two sources that give different dates",
+      "why": "The press says that Hugo left Cairn in May 2023. A directory still lists him. Which one is right is not settled here, so a reader has to be shown both, whichever came first.",
+      "entries": { "hugo": { "kind": "person", "name": "Hugo Prinz" }, "cairn": { "kind": "company", "name": "Cairn" } },
+      "inputs": [
+        { "by": "press", "say": [{ "of": "$hugo", "what": "worked_at", "to": "$cairn", "with": { "title": "CTO" }, "from": "2019-01-01", "until": "2023-05-31", "quote": "Hugo Prinz left Cairn in May" }] },
+        { "by": "directory", "say": [{ "of": "$hugo", "what": "worked_at", "to": "$cairn", "with": { "title": "CTO" }, "from": "2019-01-01", "quote": "Hugo Prinz, CTO" }] }
+      ],
+      "then": [
+        { "post": "/v0/evidence", "body": { "subject": "$hugo", "predicate": "worked_at", "object": "$cairn" }, "check": [{ "at": "sources.*.verdict", "set": ["selected", "differs"], "measures": "evidence_mismatch" }, { "shows": ["Hugo Prinz left Cairn in May", "Hugo Prinz, CTO"], "measures": "evidence_mismatch" }] },
+        { "post": "/v0/graph", "body": { "op": "monitor", "network": { "ids": ["$hugo"] }, "predicate": "worked_at", "event": "ended" }, "unknown": "Has Hugo left Cairn?", "answer": "results.*.event_at" }
+      ]
+    },
+    {
+      "id": "evidence-03", "category": "evidence",
+      "title": "One of two sources takes its statement back",
+      "why": "The press and a directory both say that Bea founded Moss. The directory takes back its own entry. The press has not, so the fact still has a source.",
+      "entries": { "bea": { "kind": "person", "name": "Bea Novak" }, "moss": { "kind": "company", "name": "Moss" } },
+      "inputs": [
+        { "by": "press", "say": [{ "of": "$bea", "what": "founded", "to": "$moss", "quote": "Moss, founded by Bea Novak" }] },
+        { "by": "directory", "say": [{ "of": "$bea", "what": "founded", "to": "$moss" }] }
+      ],
+      "then": [
+        { "by": "directory", "say": [{ "of": "$bea", "what": "founded", "to": "$moss", "withdrawn": true }] },
+        { "get": "/v0/entities/$moss", "check": [{ "at": "incoming.*.subject.id", "set": ["$bea"], "measures": "evidence_mismatch" }] },
+        { "post": "/v0/evidence", "body": { "subject": "$bea", "predicate": "founded", "object": "$moss" }, "check": [{ "shows": ["Moss, founded by Bea Novak"], "measures": "evidence_mismatch" }] }
+      ]
+    },
+    {
+      "id": "evidence-04", "category": "evidence",
+      "title": "Quotes stay with the period they are about",
+      "why": "Two articles cover two separate jobs that Cleo had at Dune. Neither says anything about the other job.",
+      "entries": { "cleo": { "kind": "person", "name": "Cleo Marsh" }, "dune": { "kind": "company", "name": "Dune" } },
+      "inputs": [
+        { "by": "press", "say": [{ "of": "$cleo", "what": "worked_at", "to": "$dune", "with": { "title": "Intern" }, "from": "2012-06-01", "until": "2012-09-01", "quote": "a summer at Dune" }] },
+        { "by": "press", "say": [{ "of": "$cleo", "what": "worked_at", "to": "$dune", "with": { "title": "CEO", "episode": "ceo" }, "from": "2021-01-01", "quote": "Dune names Marsh as CEO" }] }
+      ],
+      "then": [
+        { "post": "/v0/evidence", "body": { "subject": "$cleo", "predicate": "worked_at", "object": "$dune" }, "check": [{ "at": "sources", "count": 1, "measures": "evidence_mismatch" }, { "shows": ["a summer at Dune"], "measures": "evidence_mismatch" }, { "hides": ["Dune names Marsh"], "measures": "evidence_mismatch" }] },
+        { "post": "/v0/evidence", "body": { "subject": "$cleo", "predicate": "worked_at", "object": "$dune", "value": { "title": "CEO", "episode": "ceo" } }, "check": [{ "at": "sources", "count": 1, "measures": "evidence_mismatch" }, { "shows": ["Dune names Marsh as CEO"], "measures": "evidence_mismatch" }, { "hides": ["a summer at Dune"], "measures": "evidence_mismatch" }] }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+{
+  "about": "Two servers: a public graph, and a firm's that keeps a live copy of it with private facts on top (CONTRACTS §28).",
+  "servers": ["public", "firm"],
+  "scenarios": [
+    {
+      "id": "copies-01", "category": "copies",
+      "title": "What a firm knows stays with the firm",
+      "why": "The firm noted that Abel is raising money and knows somebody the public graph has never heard of. One chosen fact, a description of his company, is suggested to the public graph. Nothing else may arrive there.",
+      "accounts": { "mara": "firm:editor", "stew": "firm:steward", "pat": "firm:member", "pubstew": "public:steward" },
+      "entries": {
+        "abel": { "on": "public", "kind": "person", "name": "Abel Quist {run}" }, "kiln": { "on": "public", "kind": "company", "name": "Kiln {run}" },
+        "contact": { "on": "firm", "kind": "person", "name": "Silent Partner {run}", "home": "@mara team" }
+      },
+      "setup": [{ "settle": true }],
+      "inputs": [
+        { "on": "public", "by": "press", "say": [{ "of": "$abel", "what": "founded", "to": "$kiln" }] },
+        { "on": "firm", "by": "@mara", "in": "team", "say": [{ "of": "$abel", "what": "headline", "is": "Raising quietly {run}" }, { "of": "$abel", "what": "knows", "to": "$contact" }, { "of": "$kiln", "what": "description", "is": "Makes ovens {run}" }] }
+      ],
+      "then": [
+        { "settle": true },
+        { "on": "firm", "as": "@mara", "get": "/v0/entities/$abel", "check": [{ "shows": ["Raising quietly", "Silent Partner", "$kiln"], "measures": "wrong_answer" }] },
+        { "on": "firm", "as": "@pat", "get": "/v0/entities/$abel", "check": [{ "shows": ["$kiln"], "measures": "wrong_answer" }, { "hides": ["Raising quietly", "Silent Partner", "$contact"], "measures": "leak" }] },
+        { "on": "firm", "as": "@stew", "get": "/v0/upstreams/$upstream/offers?entity=$kiln", "save": { "chosen": "offers[predicate=description].key" } },
+        { "on": "firm", "as": "@stew", "post": "/v0/upstreams/$upstream/send", "body": { "entity": "$kiln", "keys": "$chosen", "as": "suggest", "note": "From their website" }, "status": 201 },
+        { "on": "public", "as": "@pubstew", "get": "/v0/suggestions", "check": [{ "shows": ["Makes ovens {run}"], "measures": "wrong_answer" }, { "hides": ["Raising quietly {run}", "Silent Partner {run}", "$contact", "{mara}", "{stew}"], "measures": "leak" }] },
+        { "on": "public", "as": ["", "@pubstew"], "get": "/v0/entities/$abel", "check": [{ "hides": ["Raising quietly", "Silent Partner", "knows"], "measures": "leak" }] },
+        { "on": "public", "as": ["", "@pubstew"], "get": "/v0/search?q=Silent%20Partner%20{run}", "check": [{ "hides": ["Silent Partner {run}"], "measures": "leak" }] },
+        { "on": "public", "get": "/v0/entities/$kiln", "check": [{ "hides": ["Makes ovens"], "measures": "leak" }] }
+      ]
+    },
+    {
+      "id": "copies-02", "category": "copies",
+      "title": "A private contact who is on the public graph too",
+      "why": "Mara keeps Runa, with her LinkedIn page, and another Runa Falk with a different page. The public graph has the first. Whichever came first, Mara ends up with one entry for the first Runa and a separate one for the namesake.",
+      "accounts": { "mara": "firm:editor", "otto": "firm:editor" },
+      "inputs": [
+        { "on": "public", "by": "directory", "new": { "runa": { "kind": "person", "name": "Runa Falk {run}" } }, "say": [{ "of": "$runa", "what": "linkedin", "is": "https://linkedin.com/in/runa-{run}" }] },
+        { "on": "firm", "as": "@mara", "post": "/v0/crm/me/entries", "body": { "kind": "person", "name": "Runa F. {run}", "keys": { "linkedin": "https://linkedin.com/in/runa-{run}" } }, "status": [200, 201], "save": { "mine": "id" } },
+        { "on": "firm", "as": "@mara", "post": "/v0/crm/me/entries", "body": { "kind": "person", "name": "Runa Falk {run}", "keys": { "linkedin": "https://linkedin.com/in/other-runa-{run}" } }, "status": [200, 201], "save": { "namesake": "id" } }
+      ],
+      "then": [
+        { "settle": true },
+        { "minute": true },
+        { "on": "firm", "as": "@mara", "get": "/v0/crm/me" },
+        { "on": "firm", "as": "@mara", "post": "/v0/resolve", "body": { "kind": "person", "keys": { "linkedin": "https://linkedin.com/in/runa-{run}" } }, "check": [{ "at": "id", "is": "$runa", "measures": "missed_match" }, { "at": "candidates", "count": 1, "measures": "missed_match" }] },
+        { "compare": ["$namesake", "$runa"], "truth": "different" },
+        { "on": "firm", "as": "@mara", "get": "/v0/entities?ids=$namesake", "check": [{ "at": "*.id", "set": ["$namesake"], "measures": "false_merge" }] },
+        { "on": "firm", "as": "@otto", "get": "/v0/entities/$runa", "check": [{ "hides": ["Runa F.", "local:"], "measures": "leak" }] }
+      ]
+    },
+    {
+      "id": "copies-03", "category": "copies",
+      "title": "A person taken down from the public graph",
+      "why": "Sten asked the public graph to remove him, and it did. The firm's copy goes too. What the firm wrote about him itself stays, for the Team only.",
+      "accounts": { "mara": "firm:editor", "pat": "firm:member", "pubboss": "public:owner" },
+      "entries": { "sten": { "on": "public", "kind": "person", "name": "Sten Aker {run}" }, "loom": { "on": "public", "kind": "company", "name": "Loom {run}" } },
+      "setup": [{ "settle": true }],
+      "inputs": [
+        { "on": "public", "by": "press", "say": [{ "of": "$sten", "what": "worked_at", "to": "$loom", "with": { "title": "Chairman {run}" } }] },
+        { "on": "firm", "by": "@mara", "in": "team", "say": [{ "of": "$sten", "what": "headline", "is": "Met in May {run}" }] }
+      ],
+      "then": [
+        { "settle": true },
+        { "on": "firm", "as": "@pat", "get": "/v0/entities/$sten", "check": [{ "shows": ["Chairman"], "measures": "wrong_answer" }] },
+        { "on": "public", "as": "@pubboss", "post": "/v0/entities/$sten/remove", "body": { "reason": "asked" } },
+        { "settle": true },
+        { "on": "firm", "as": "@pat", "get": "/v0/search?q=Sten%20Aker%20{run}", "check": [{ "hides": ["Sten Aker {run}"], "measures": "leak" }] },
+        { "on": "firm", "as": "@pat", "get": "/v0/entities/$sten", "status": [200, 404], "check": [{ "hides": ["Sten Aker", "Chairman", "Met in May"], "measures": "leak" }] },
+        { "on": "firm", "as": "@pat", "get": "/v0/entities/$loom", "check": [{ "hides": ["Sten Aker", "Chairman"], "measures": "leak" }] },
+        { "on": "firm", "as": "@mara", "get": "/v0/entities/$sten", "check": [{ "shows": ["Met in May"], "measures": "wrong_answer" }, { "hides": ["Sten Aker", "Chairman"], "measures": "leak" }] }
+      ]
+    },
+    {
+      "id": "copies-04", "category": "copies",
+      "title": "A departure followed through a copy",
+      "why": "The public graph says that Elin left Pike on 28 February 2023, and the firm has read that. A corrected title and a second public source with the same dates reach the copy later. She still left once.",
+      "accounts": { "mara": "firm:editor" },
+      "entries": { "elin": { "on": "public", "kind": "person", "name": "Elin Dahl" }, "pike": { "on": "public", "kind": "company", "name": "Pike" } },
+      "inputs": [{ "on": "public", "by": "press", "say": [{ "of": "$elin", "what": "worked_at", "to": "$pike", "with": { "title": "VP" }, "from": "2017-01-01", "until": "2023-02-28" }] }],
+      "then": [
+        { "settle": true },
+        { "on": "firm", "as": "@mara", "post": "/v0/graph", "body": { "op": "monitor", "network": { "ids": ["$elin"] }, "predicate": "worked_at", "event": "ended" }, "check": [{ "at": "results.*.event_at", "set": ["2023-02-28T00:00:00.000Z"], "measures": "wrong_answer" }], "save": { "read": "as_of" } },
+        { "on": "public", "by": "press", "say": [{ "of": "$elin", "what": "worked_at", "to": "$pike", "with": { "title": "Vice President" }, "from": "2017-01-01", "until": "2023-02-28" }] },
+        { "on": "public", "by": "directory", "say": [{ "of": "$elin", "what": "worked_at", "to": "$pike", "with": { "title": "Vice President" }, "from": "2017-01-01", "until": "2023-02-28" }] },
+        { "settle": true },
+        { "on": "firm", "as": "@mara", "get": "/v0/entities/$elin", "check": [{ "shows": ["Vice President"], "measures": "wrong_answer" }] },
+        { "on": "firm", "as": "@mara", "post": "/v0/graph", "body": { "op": "monitor", "network": { "ids": ["$elin"] }, "predicate": "worked_at", "event": "ended", "since": "$read" }, "check": [{ "at": "results", "count": 0, "measures": "false_departure" }] }
+      ]
+    }
+  ]
+}
