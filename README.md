@@ -28,6 +28,7 @@ Open **Explore** to run a search, inspect its evidence and edit the query as JSO
 | --- | --- |
 | `apps/api` | Hono API: `/v0/*` reads, timelines, wikis, `/internal/*` writes and runs, admin merge/split/workers; serves the explorer |
 | `apps/web` | Explorer UI (React + Vite): search, entity pages with timeline + wiki + provenance, graph, query, review, workers; connects to any number of Rebox servers and keeps your own lists across them |
+| `apps/client` | `rebox-client`: runs on your own computer and keeps a server up to date with your agent sessions ([docs](docs/CLIENT.md)) |
 | `apps/worker` | Connectors, spiders, parsers, raw store, resolver, job queue, CLI `rebox-worker` |
 | `config/` | `seeds.yaml` (who the spiders start from, Exa queries), `trust.yaml` (trust per source) |
 | `contracts/` | Cases both services must agree on (normalizers) |
@@ -79,6 +80,7 @@ rebox-worker workers list           # who wrote what
 | Doc | What |
 | --- | --- |
 | `docs/CONTRACTS.md` | The data model, ids, normalizers, APIs, workers, provenance — the source of truth |
+| `docs/CLIENT.md` | Put your Claude Code and Codex sessions in a graph, for yourself or your team |
 | `docs/SCALE.md` | Read times on a million people, and how to measure them |
 | `docs/STATUS.md` | What's built, what's live, known gaps, what's next |
 | `docs/SOURCES.md` | Each source: what it fetches, cost, terms |

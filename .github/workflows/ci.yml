@@ -51,6 +51,12 @@ jobs:
       - name: Test
         if: steps.has.outputs.api == 'true'
         run: pnpm --filter @rebox/api test
+      - name: Client typecheck, test, build
+        if: hashFiles('apps/client/package.json') != ''
+        run: |
+          pnpm --filter @rebox/client typecheck
+          pnpm --filter @rebox/client test
+          pnpm --filter @rebox/client build
       - name: Web typecheck, test, build
         if: steps.has.outputs.api == 'true' && hashFiles('apps/web/package.json') != ''
         run: |
