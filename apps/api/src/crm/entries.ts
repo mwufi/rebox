@@ -424,7 +424,7 @@ export async function forgetEverywhere(tx: Tx, ids: readonly string[]): Promise<
   }
   const quoted = ids.map((id) => `%"${id}"%`);
   await tx`update crm_value set prev = null where prev::text like any(${quoted}::text[])`;
-  await tx`delete from crm_event where verb in ('field', 'card_field') and data::text like any(${quoted}::text[])`;
+  await tx`delete from crm_event where verb in ('field', 'card_field', 'card_removed') and data::text like any(${quoted}::text[])`;
 }
 
 const RECONCILE_EVERY_S = 60;

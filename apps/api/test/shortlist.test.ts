@@ -172,6 +172,69 @@ describe('who can find out', () => {
   });
 });
 
+describe('taking an entry off', () => {
+  const off = async (ids: string[], who = ben) => expect(await ok(t.post(`${T}/cards/remove`, { ids }, who.auth))).toEqual({ deleted: ids.length, restorable: true });
+  const back = (ids: string[], who = ben) => t.post(`${T}/cards/restore`, { ids }, who.auth);
+
+  it('can be undone, with the note a teammate wrote and everything else on the card', async () => {
+    const { pipeline, note, cards, card } = await shortlist([pebble, salt, heron]);
+    await ok(change(ben, await card(salt), { stage: pipeline.stages[2].id, owner: ben.id, value: 250_000, title: 'Lead', values: { [note]: 'Do not pitch on Fridays' } }));
+    await ok(change(ana, await card(pebble), { values: { [note]: 'Ask Kofi' } }));
+    const before = await cards();
+    const ids = [(await card(salt)).id, (await card(pebble)).id];
+    await off(ids);
+    expect((await cards()).map((c) => c.entity.id)).toEqual([heron]);
+    expect(await ok(back(ids))).toEqual({ restored: 2, already: 0 });
+    expect(await cards()).toEqual(before);
+    expect(await ok(back(ids))).toEqual({ restored: 0, already: 2 });
+
+    // The latest removal counts, not the first.
+    await ok(change(ana, await card(salt), { values: { [note]: 'Pitch on Monday' } }));
+    await off([ids[0]!]);
+    await ok(back([ids[0]!], ana));
+    expect((await card(salt)).values).toEqual({ [note]: 'Pitch on Monday' });
+    const activity = JSON.stringify((await ok(t.get(`${T}/activity?entity=${encodeURIComponent(salt)}`, ben.auth))).events.filter((e: any) => e.verb === 'card_removed'));
+    expect(activity).toContain('card_removed');
+    expect(activity).not.toContain('Fridays');
+  });
+
+  it('leaves an entry that somebody added again, and what was deleted since', async () => {
+    const { pipeline, note, cards, card } = await shortlist([pebble, salt]);
+    await ok(change(ben, await card(pebble), { values: { [note]: 'Old' } }));
+    const field = async (body: object) => ok(t.post(`${T}/fields`, { pipeline_id: pipeline.id, ...body }, ana.auth), 201);
+    const gone = await field({ name: `Gone ${tag}`, type: 'text' });
+    const pick = await field({ name: `Pick ${tag}`, type: 'multi_select', options: [{ label: 'Warm', color: 'red' }, { label: 'Cold', color: 'blue' }] });
+    const who = await field({ name: `Intro ${tag}`, type: 'entry' });
+    const friend = await ok(t.post(`${T}/entries`, { kind: 'company', name: `Friend ${tag}` }, ben.auth), 201);
+    await ok(change(ben, await card(salt), { stage: pipeline.stages[1].id, values: { [gone.id]: 'x', [pick.id]: ['Warm', 'Cold'], [who.id]: friend.id } }));
+    const ids = [(await card(pebble)).id, (await card(salt)).id];
+    await off(ids);
+    await ok(t.post(`${T}/pipelines/${pipeline.id}/cards`, { entity: pebble, values: { [note]: 'New' } }, ana.auth), 201);
+    expect((await t.del(`${T}/fields/${gone.id}`, ana.auth)).status).toBeLessThan(300);
+    await ok(t.patch(`${T}/fields/${pick.id}`, { options: pick.options.slice(0, 1) }, ana.auth));
+    await ok(t.post(`${T}/entries/remove`, { ids: [friend.id] }, ben.auth));
+    await ok(t.patch(`${T}/pipelines/${pipeline.id}`, { stages: pipeline.stages.filter((_: unknown, i: number) => i !== 1) }, ana.auth));
+
+    expect(await ok(back(ids))).toEqual({ restored: 1, already: 1 });
+    expect(await cards()).toHaveLength(2);
+    expect((await card(pebble)).values).toEqual({ [note]: 'New' });
+    expect(await card(salt)).toMatchObject({ id: ids[1], stage_id: pipeline.stages[0].id, values: { [pick.id]: [pick.options[0].id] } });
+    expect((await card(salt)).values[who.id]).toBeUndefined();
+  });
+
+  it('is undone only by the team, and only for what was taken off', async () => {
+    const { card } = await shortlist([pebble]);
+    const { id } = await card(pebble);
+    expect((await back([id])).status).toBe(404);
+    await off([id]);
+    expect((await back([id], mia)).status).toBe(403);
+    expect((await t.post('/v0/crm/me/cards/restore', { ids: [id] }, ben.auth)).status).toBe(404);
+    // An entry taken out of the space goes with everything kept about it.
+    await ok(t.post(`${T}/entries/remove`, { ids: [pebble] }, ben.auth));
+    expect((await back([id])).status).toBe(404);
+  });
+});
+
 describe('sharing outside', () => {
   const secret = /Do not pitch|Term sheet|Hidden|Later|stage|owner|value|note|To contact|Passed|task/;
   const list = () => `local:list:${localIdPrefix(ana.id)}${tag}${++made}`;

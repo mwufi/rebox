@@ -250,7 +250,9 @@ export function crmClient(client: Client, space: SpaceId) {
     addCard: (pipeline: string, card: { entity: string; stage?: string; title?: string; value?: number; owner?: string | null; values?: Values }) => send<Card>('POST', `/pipelines/${pipeline}/cards`, card),
     addCards: (pipeline: string, entities: string[]) => send<{ added: number; already: number }>('POST', `/pipelines/${pipeline}/cards/many`, { entities }),
     updateCards: (ids: string[], patch: CardPatch, revisions?: Record<string, string>) => send<{ cards: Card[] }>('PATCH', '/cards', { ids, patch, ...(revisions && { revisions }) }),
-    removeCards: (ids: string[]) => send('POST', '/cards/remove', { ids }),
+    /** An older server does not say `restorable`, and cannot put them back. */
+    removeCards: (ids: string[]) => send<{ deleted: number; restorable?: boolean }>('POST', '/cards/remove', { ids }),
+    restoreCards: (ids: string[]) => send<{ restored: number; already: number }>('POST', '/cards/restore', { ids }),
 
     addEntry: (entry: NewEntry) => send<{ id: string; created: boolean; added: boolean }>('POST', '/entries', entry),
     entry: (id: string, signal?: AbortSignal) => get<EntryPanel>(`/entries/${enc(id)}`, signal),

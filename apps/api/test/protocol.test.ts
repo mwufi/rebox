@@ -315,7 +315,9 @@ describe('the live stream', () => {
     const first = await follow(people.zen);
     const cursor = (await first.until((e) => e.length > 0))[0]!.data.cursor;
     await first.stop();
-    const slow = uid('person', 'slow');
+    // Of another kind than the fast one: entities are counted by kind in one of eight rows, picked by
+    // connection, and two writes that meet on a row wait for each other.
+    const slow = uid('company', 'slow');
     await t.write('public/live', [nameClaim(uid('person'), 'warm up')]);
     let release!: () => void;
     const held = new Promise<void>((ok) => (release = ok));
@@ -323,7 +325,7 @@ describe('the live stream', () => {
     const running = new Promise<void>((ok) => (started = ok));
     const writing = t.owner.begin(async (tx) => {
       await tx`select rebox_set_view('{public/live}', '{public/live}')`;
-      await tx`insert into entity (id, kind, home_layer) values (${slow}, 'person', 'public/live')`;
+      await tx`insert into entity (id, kind, home_layer) values (${slow}, 'company', 'public/live')`;
       await tx`insert into claim (layer_id, subject, predicate, value, source_ref) values ('public/live', ${slow}, 'name', '"Slow"', 's')`;
       started();
       await held;

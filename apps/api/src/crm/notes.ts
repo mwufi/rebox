@@ -275,7 +275,7 @@ export async function listActivity(tx: Tx, s: Space, query: unknown) {
   const before = decodeCursor(q.cursor, isAtCursor);
   // `at` as text keeps its microseconds, which a JS date would drop and the cursor needs.
   const rows = await tx<{ id: string; entity_id: string | null; card_id: string | null; actor: string; verb: string; data: Record<string, unknown>; at: string }[]>`
-    select id, entity_id, card_id, actor, verb, data, to_char(at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at from crm_event
+    select id, entity_id, card_id, actor, verb, data - 'was' as data, to_char(at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at from crm_event
     where layer_id = ${s.layer}
       ${entity ? tx`and entity_id = ${entity}` : tx``}
       ${before ? tx`and (at, id) < (${before.at}::timestamptz, ${before.id})` : tx``}

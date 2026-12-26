@@ -185,6 +185,35 @@ describe('the shortlist', () => {
   });
 });
 
+describe('taking an entry off', () => {
+  const remove = async (restorable?: true) => {
+    const user = userEvent.setup();
+    let held = cards();
+    const page = open('/crm/team/p/seed', {
+      'GET /v0/crm/team/pipelines/seed/cards*': () => board(held),
+      'POST /v0/crm/team/cards/remove': () => ((held = held.slice(1)), { deleted: 1, restorable }),
+      'POST /v0/crm/team/cards/restore': () => ((held = cards()), { restored: 1, already: 0 }),
+    });
+    await user.click(within(await row('Pebble Ventures')).getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: 'Take off' }));
+    await screen.findByText('1 entry taken off Seed round');
+    await waitFor(() => expect(screen.queryByText('Ask Kofi')).toBeNull());
+    return { ...page, user };
+  };
+
+  it('can be undone, and the note is back', async () => {
+    const { user, sent } = await remove(true);
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Ask Kofi')).toBeTruthy();
+    expect(sent('POST', '/cards/restore')).toEqual([{ ids: ['c1'] }]);
+  });
+
+  it('offers no undo on a server that cannot', async () => {
+    await remove();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+});
+
 describe('copying', () => {
   it('to a list of my own takes only the chosen public entries, and nothing said about them', async () => {
     const user = userEvent.setup();

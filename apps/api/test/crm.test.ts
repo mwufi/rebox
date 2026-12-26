@@ -256,7 +256,7 @@ describe('a pipeline', () => {
     const { events } = await ok(t.get(`${T}/activity?entity=${one}`, ben.auth));
     const of = events.filter((e: any) => e.card === card.id).map((e: any) => e.verb);
     expect(of.sort()).toEqual(['card_added', 'card_moved', 'card_owner', 'card_value']);
-    expect(await ok(t.post(`${T}/cards/remove`, { ids: [card.id] }, ben.auth))).toEqual({ deleted: 1 });
+    expect(await ok(t.post(`${T}/cards/remove`, { ids: [card.id] }, ben.auth))).toEqual({ deleted: 1, restorable: true });
   });
 });
 

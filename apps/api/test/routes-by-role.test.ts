@@ -203,6 +203,7 @@ const ROUTES: Walk[] = [
   { route: 'POST /v0/crm/:space/pipelines/:id/cards/many', allowed: team },
   { route: 'PATCH /v0/crm/:space/cards', allowed: team },
   { route: 'POST /v0/crm/:space/cards/remove', allowed: team },
+  { route: 'POST /v0/crm/:space/cards/restore', allowed: team },
   { route: 'POST /v0/crm/:space/edits', allowed: team },
   { route: 'POST /v0/crm/:space/match', allowed: team, body: { entries: [{ kind: 'company', name: TEAM_WORD }] } },
   { route: 'POST /v0/crm/:space/entries', allowed: team },
