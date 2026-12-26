@@ -150,6 +150,7 @@ def schedule_due(db: Db, connectors: dict[str, Any] | None = None, ctx: Any = No
     ``ctx`` is the connector context (the CLI passes ``Ctx(env=os.environ)``).
     """
     from .connectors.base import Ctx, is_enabled, is_scheduled  # local: avoid a cycle at import time
+    from .freshness import save_policy
     from .pipeline import ensure_state
 
     eligible: set[str] | None = None
@@ -159,6 +160,8 @@ def schedule_due(db: Db, connectors: dict[str, Any] | None = None, ctx: Any = No
             eligible = {name for name, c in connectors.items() if is_scheduled(c) and is_enabled(c, ctx)}
             for name in sorted(eligible):
                 ensure_state(conn, connectors[name])
+            for name, connector in connectors.items():
+                save_policy(conn, connector, ctx, running=name in eligible)
         # Lock the due rows so two schedulers cannot both enqueue the same source.
         rows = conn.execute(
             """select source, interval_s from connector_state

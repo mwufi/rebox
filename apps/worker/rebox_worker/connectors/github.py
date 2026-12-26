@@ -37,10 +37,10 @@ from typing import Any
 
 import httpx
 
-from ..freshness import stale_records
+from ..freshness import Failure, Rechecks, refresh_days
 from ..models import ClaimInput, CursorUpdate, EntityRef, RawRecord
 from .base import Ctx
-from .hn import get_json, site_domain
+from .hn import HttpGiveUp, get_json, site_domain
 
 API = "https://api.github.com"
 TOKEN_ENV = "GITHUB_TOKEN"
@@ -79,6 +79,9 @@ class GitHub:
     def enabled(self, ctx: Ctx) -> bool:
         return token(ctx, TOKEN_ENV) is not None
 
+    def recheck_days(self, ctx: Ctx) -> int:
+        return refresh_days(ctx)
+
     # ── fetch: the only part that does I/O ──
     def fetch(self, ctx: Ctx, cursor: dict | None) -> Iterator[RawRecord | CursorUpdate]:
         tok = token(ctx, TOKEN_ENV)
@@ -90,7 +93,8 @@ class GitHub:
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
         }
-        with ctx.http(transport=self.transport, headers=headers) as client:
+        client_for = ctx.http(transport=self.transport, headers=headers)
+        with client_for as client, Rechecks(ctx, self.name) as checks:
 
             def get(path: str, params: dict[str, str] | None = None) -> Any:
                 return get_json(
@@ -113,29 +117,34 @@ class GitHub:
             found = {key for key, _ in logins}
             extra = []
             if ctx.limit is None:
-                for key in stale_records(ctx, self.name):
+                for key in checks.reserve(skip=[f"user:{login}" for login in found]):
                     prefix, _, login = key.partition(":")
-                    if prefix == "user" and _LOGIN_RE.fullmatch(login) and login.lower() not in found:
+                    if prefix == "user" and _LOGIN_RE.fullmatch(login):
                         extra.append(login)
+                    else:  # nothing to ask for; let the others go first
+                        checks.tried(key, "unavailable")
             for login in [*todo, *extra]:
                 if ctx.limit is not None and n >= ctx.limit:
                     return  # cursor stays at the last login, the next run continues from there
+                record = f"user:{login.lower()}"
                 try:
                     user = get(f"/users/{login}")
-                except httpx.HTTPStatusError as exc:
-                    if exc.response.status_code != 404:
+                    org_login = org_of(user.get("company"))
+                    if org_login and org_login.lower() not in orgs:
+                        try:
+                            orgs[org_login.lower()] = get(f"/orgs/{org_login}")
+                        except httpx.HTTPStatusError as e:
+                            if e.response.status_code != 404:
+                                raise
+                            orgs[org_login.lower()] = None  # "@someone" that is a user, or gone
+                except (httpx.HTTPError, HttpGiveUp) as exc:
+                    failure = failure_of(exc)
+                    checks.tried(record, failure)
+                    if failure != "missing":
                         raise
                     # A missing page does not establish a departure date.
                     ctx.add_usage(missing_profiles=1)
                     continue
-                org_login = org_of(user.get("company"))
-                if org_login and org_login.lower() not in orgs:
-                    try:
-                        orgs[org_login.lower()] = get(f"/orgs/{org_login}")
-                    except httpx.HTTPStatusError as e:
-                        if e.response.status_code != 404:
-                            raise
-                        orgs[org_login.lower()] = None  # "@someone" that is a user, or gone
                 org = orgs.get(org_login.lower()) if org_login else None
                 payload = {
                     "user": _keep(user, USER_FIELDS),
@@ -143,8 +152,13 @@ class GitHub:
                 }
                 n += 1
                 yield RawRecord.new(
-                    self.name, f"user:{login.lower()}", payload, url=f"https://github.com/{login}"
+                    self.name,
+                    record,
+                    payload,
+                    url=f"https://github.com/{login}",
+                    fetched_at=ctx.clock(),
                 )
+                checks.tried(record)
                 if login.lower() in found:
                     yield CursorUpdate(cursor={"last_login": login.lower()})
                 else:
@@ -226,6 +240,12 @@ class GitHub:
 USER_FIELDS = ("login", "id", "type", "name", "company", "blog", "location", "bio", "twitter_username",
                "followers", "public_repos", "created_at", "updated_at")  # fmt: skip
 ORG_FIELDS = ("login", "id", "name", "blog", "location", "description", "twitter_username", "created_at")
+
+
+def failure_of(exc: Exception) -> Failure:
+    answered = isinstance(exc, httpx.HTTPStatusError)
+    status = exc.response.status_code if answered else getattr(exc, "status", None)
+    return "missing" if status == 404 else "limited" if status in (403, 429) else "unavailable"
 
 
 def _keep(obj: Any, fields: tuple[str, ...]) -> Any:

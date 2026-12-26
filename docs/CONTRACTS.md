@@ -116,7 +116,7 @@ All responses are JSON. Entity references in responses are `{"id","kind","name"}
 | `POST /v0/query` | Query (below) |
 | `POST /v0/graph` | Explore links and monitor events (§25) |
 | `POST /v0/resolve` | Resolve visible identity keys or suggest candidates |
-| `POST /v0/evidence` | Inspect sources of a visible fact |
+| `POST /v0/evidence` | Inspect sources of a visible fact: `{sources: [{fact, verdict, trust, difference, checked_at, superseded, refresh}], next}`. [GRAPH.md](GRAPH.md) explains the words |
 | `POST /v0/shared-list` | Read a reviewed list snapshot with its secret link (§25) |
 | `GET /v0/live?after=` | The same as it happens, as server-sent events (§26) |
 | `GET /v0/copy?after=&limit=`, `POST /v0/copy {"ids"}` | The public graph for a server that keeps a copy (PROTOCOL.md, "Copy") |
@@ -229,6 +229,8 @@ Extractors emit identity facts as ordinary claims too (e.g. a `wikidata` claim),
 Every decision writes `resolution_log`. Batch-local cache so one batch resolves consistently.
 
 **Jobs**: table `job`, claimed with `FOR UPDATE SKIP LOCKED`; kinds `sync` (`{"source"}`) and `replay` (`{"source"}`: re-extract from raw store, no fetch). `connector_state` holds cursor and schedule.
+
+**Rechecks** (migrations 0092 and 0150). `raw_record.checked_at` is the last time a source confirmed the stored version, `attempted_at` reserves a record for a day, and `failed_at` with `failure` (`missing`, `limited`, `unavailable`) says that an attempt failed. A connector that reads each record again has `recheck_days(ctx) -> int`. The scheduler keeps the answer in `connector_state.recheck_days`: 0 is off, null is a source that promises nothing per record. `freshness.Rechecks` reserves and settles a batch; its run counts are `recheck_due`, `recheck_attempted`, `recheck_checked`, `recheck_missing`, `recheck_limited`, `recheck_unavailable` and `recheck_deferred`.
 
 ## 9. Environment variables
 

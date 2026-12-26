@@ -1,6 +1,6 @@
 /** Where a fact comes from: its source's name in the row, the rest one click away. */
 import { ExternalLink } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi, useAsync } from '../lib/hooks';
 import type { EntityView, Fact, SourceRecord } from '../api';
@@ -116,12 +116,11 @@ export function SourceButton({ also = [], ...shown }: Shown & { also?: Shown[] }
   );
 }
 
-function Times({ fact, checked }: { fact: Fact; checked?: string | null }) {
+function Times({ fact }: { fact: Fact }) {
   const events = [
     ['Observed', fact.observed_at],
     ['Recorded', fact.recorded_at],
     ['Updated', fact.updated_at !== fact.recorded_at ? fact.updated_at : null],
-    ['Checked', checked],
   ] as const;
   return <>{events.map(([what, when]) => when && (
     <div key={what}>
@@ -138,15 +137,54 @@ const verdictName = {
   withdrawn: 'Withdrawn',
 };
 
+/** When it happened, was seen, was written down and was checked, with a plain word for what nobody knows. */
+function Clocks({ source: { fact, checked_at, superseded, refresh } }: { source: SourceRecord }) {
+  const date = (at: string) => <time title={at} dateTime={at}>{dayText(at)}</time>;
+  const unknown = <span className="muted">Not known</span>;
+  const rows: [string, ReactNode][] = [];
+  if (fact.object || fact.valid_from || fact.valid_to) rows.push(['Happened', factWhen(fact).text || unknown]);
+  rows.push(['Observed', fact.observed_at ? date(fact.observed_at) : unknown], ['Recorded', fact.recorded_at ? date(fact.recorded_at) : unknown]);
+  if (fact.updated_at !== fact.recorded_at) rows.push(['Updated', date(fact.updated_at)]);
+  if (checked_at) rows.push(['Checked', date(checked_at)]);
+  else if (refresh && !superseded) rows.push(['Checked', refresh.state === 'none' ? 'Not checked automatically' : unknown]);
+  if (checked_at && refresh) {
+    const { state, due_at, next_run_at } = refresh;
+    if (state === 'scheduled' && due_at) rows.push(['Next check', <>Due {date(due_at)}</>]);
+    if (state === 'due') rows.push(['Next check', next_run_at ? <>Due now, next run {date(next_run_at)}</> : 'Due now']);
+    if (state === 'off') rows.push(['Next check', 'Turned off']);
+    if (state === 'unknown') rows.push(['Next check', unknown]);
+  }
+  return <>{rows.map(([what, when]) => <div key={what}><dt>{what}</dt><dd>{when}</dd></div>)}</>;
+}
+
+const failureSays = {
+  missing: 'the page was not there. That does not mean the fact ended.',
+  limited: 'the source limits how often it can be asked.',
+  unavailable: 'the source did not answer.',
+};
+
+const PARTS: Record<string, string> = { valid_from: 'start date', valid_to: 'end date' };
+const named = (parts: string[]) => new Intl.ListFormat('en').format(parts.map((p) => PARTS[p] ?? p.replaceAll('_', ' ')));
+
+/** An account that contradicts the one shown, or one that only says more or less. */
+function Difference({ parts: { conflicts, gaps } }: { parts: { conflicts: string[]; gaps: string[] } }) {
+  return (
+    <p className="muted">
+      {[conflicts.length > 0 && `Gives another ${named(conflicts)}.`, gaps.length > 0 && `Only one of the two accounts gives the ${named(gaps)}.`].filter(Boolean).join(' ')}
+    </p>
+  );
+}
+
 function Statement({ source }: { source: SourceRecord }) {
-  const { fact, verdict, checked_at, superseded } = source;
+  const { fact, verdict, difference, superseded, refresh } = source;
   const saidBy = useSaidBy()(fact);
   const detail = fact.object ? [displayName(fact.object), edgeProps(fact.value)].filter(Boolean).join(' · ') : valueText(fact.value);
-  const dates = factWhen(fact).text;
+  const said = difference ? (difference.conflicts.length ? 'Disagrees' : 'Missing detail') : verdictName[verdict];
   return (
     <li className="source-record">
-      <p><b title={fact.source_ref}>{saidBy}</b><span data-verdict={verdict}>{verdictName[verdict]}</span></p>
-      <div>{detail}{dates && <span className="muted"> · {dates}</span>}</div>
+      <p><b title={fact.source_ref}>{saidBy}</b><span data-verdict={difference && !difference.conflicts.length ? 'detail' : verdict}>{said}</span></p>
+      <div>{detail}</div>
+      {difference && <Difference parts={difference} />}
       {fact.evidence?.filter((e) => isUrlLike(e.url)).map((e, i) => (
         <div className="source-evidence" key={i}>
           {e.quote && <q>{e.quote}</q>}
@@ -156,13 +194,14 @@ function Statement({ source }: { source: SourceRecord }) {
         </div>
       ))}
       <dl className="source-meta">
-        <Times fact={fact} checked={checked_at} />
+        <Clocks source={source} />
         <div><dt>Visible to</dt><dd><Audience space={spaceOfLayer(fact.layer)} /></dd></div>
         {fact.worker && !fact.by && spaceOfLayer(fact.layer) !== 'me' && (
           <div><dt>Added by</dt><dd><Link to={workerPath(fact.worker)}>{botName(fact.worker)}</Link></dd></div>
         )}
       </dl>
       {superseded && <p className="source-expired">The source has changed since this was reported.</p>}
+      {refresh?.failed_at && refresh.failure && <p className="source-expired">Tried again on {dayText(refresh.failed_at)}, but {failureSays[refresh.failure]}</p>}
     </li>
   );
 }

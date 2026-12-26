@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createClient, type GraphQuestion, type Predicate } from '../src/api';
+import { createClient, type GraphQuestion, type Predicate, type SourceRecord } from '../src/api';
 import { choices, makeQuestion, readQuestion } from '../src/lib/explore';
 import { clearCache } from '../src/lib/hooks';
 import { HOME } from '../src/lib/servers';
@@ -16,6 +16,10 @@ const peer = ref('rbx:person:finn', 'Finn');
 const company = ref('rbx:company:bay', 'Bay');
 const work = fact({ predicate: 'worked_at', subject: person, object: company, value: { title: 'Engineer' }, valid_to: '2020-03-14' });
 const clock = '2026-12-23T03:40:00.000Z';
+
+/** What a server adds to the two accounts; an older one adds nothing. */
+let evidence: { first?: Partial<SourceRecord>; second?: Partial<SourceRecord> } = {};
+const never = { due_at: null, next_run_at: null, failed_at: null, failure: null };
 
 function open(path: string, truncated = false) {
   const m = mockFetch({
@@ -31,8 +35,8 @@ function open(path: string, truncated = false) {
     'POST /v0/query': () => ({ results: [person, peer], next: null }),
     'POST /v0/evidence': () => ({
       sources: [
-        { fact: work, verdict: 'selected', checked_at: clock },
-        { fact: { ...work, value: { title: 'Director' }, source: 'github' }, verdict: 'differs', superseded: true },
+        { fact: work, verdict: 'selected', checked_at: clock, ...evidence.first },
+        { fact: { ...work, value: { title: 'Director' }, source: 'github' }, verdict: 'differs', superseded: true, ...evidence.second },
       ],
       next: null,
     }),
@@ -58,6 +62,7 @@ function open(path: string, truncated = false) {
 beforeEach(() => {
   localStorage.clear();
   clearCache();
+  evidence = {};
 });
 
 describe('Explore', () => {
@@ -94,6 +99,27 @@ describe('Explore', () => {
     expect(screen.getByText(/Director/)).toBeTruthy();
     expect(screen.getByText('Checked')).toBeTruthy();
     expect(screen.getByText(/source has changed/)).toBeTruthy();
+  });
+
+  it.each<[string, typeof evidence, RegExp[], RegExp[]]>([
+    ['a check that is due, and an attempt that failed', {
+      first: { refresh: { ...never, state: 'due', due_at: clock, next_run_at: '2027-01-02T00:00:00.000Z', failed_at: '2026-12-25T00:00:00.000Z', failure: 'missing' } },
+    }, [/Due now, next run/, /Tried again on .*the page was not there/, /Happened/], []],
+    ['another title, which is a disagreement', { second: { difference: { conflicts: ['title', 'valid_from'], gaps: ['valid_to'] } } },
+      [/^Disagrees$/, /Gives another title and start date\. Only one of the two accounts gives the end date/], [/^Differs$/, /Next check/]],
+    ['less detail, which is not', { second: { difference: { conflicts: [], gaps: ['valid_to'] } } }, [/^Missing detail$/], [/^Disagrees$/]],
+    ['a citation that nothing reads again', { first: { checked_at: null, refresh: { ...never, state: 'none' } } }, [/Not checked automatically/], [/Next check/]],
+    ['checks that are turned off', { first: { refresh: { ...never, state: 'off' } } }, [/Turned off/], []],
+  ])('shows %s', async (_what, answer, shown, hidden) => {
+    evidence = answer;
+    open('/explore');
+    await userEvent.click(await screen.findByRole('button', { name: 'Source: By hand' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Inspect evidence' }));
+    await screen.findByText(/source has changed/);
+    const panel = document.querySelector('.source-records')!;
+    const lines = [...panel.querySelectorAll('p, span, dt, dd')].map((e) => e.textContent!.trim());
+    for (const text of shown) expect(lines.some((l) => text.test(l)), `${text} in ${lines.join(' | ')}`).toBe(true);
+    for (const text of hidden) expect(lines.some((l) => text.test(l)), `no ${text}`).toBe(false);
   });
 
   it('saves a monitor, advances the read time using server time and reopens it', async () => {

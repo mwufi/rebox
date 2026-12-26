@@ -1,6 +1,6 @@
 # Can the graph be trusted?
 
-39 made-up scenarios, 34 pass and 5 fail. Sign-off is blocked by false merges and false departures.
+39 made-up scenarios, 35 pass and 4 fail. Sign-off is blocked by false merges and false departures.
 
 ## Failures out of expectations
 
@@ -8,19 +8,17 @@
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | access |  | 0 / 1 |  |  | 0 / 82 | 0 / 11 |  |
 | copies | 0 / 2 | 0 / 2 | 0 / 1 |  | 0 / 12 | 0 / 7 |  |
-| evidence |  |  |  | 2 / 14 | 0 / 9 |  |  |
+| evidence |  |  |  | 0 / 14 | 0 / 9 |  |  |
 | freshness |  |  | 0 / 1 | 0 / 10 |  | 0 / 1 |  |
 | identity | 3 / 11 | 0 / 2 |  |  |  |  | 6 / 76 |
 | queries | 0 / 1 | 0 / 7 |  | 0 / 2 |  | 0 / 9 |  |
 | time |  |  | 1 / 5 |  |  | 0 / 10 |  |
-| **all** | 3 / 14 | 0 / 12 | 1 / 7 | 2 / 26 | 0 / 103 | 0 / 38 | 6 / 76 |
+| **all** | 3 / 14 | 0 / 12 | 1 / 7 | 0 / 26 | 0 / 103 | 0 / 38 | 6 / 76 |
 
 An expectation counts once and fails if any play of it fails. Records held for review count every play, because what is held depends on what came first.
 
 ## What fails
 
-- **evidence-03, one of two sources takes its statement back.** When one bot takes back its own statement, a fact that another source still states disappears, with its evidence. For brief 11.
-  - apps/api/src/fold.ts, winnerOrder: the newest claim wins, and a withdrawal counts as a claim. docs/GRAPH.md says so, so this is a question about the contract first: should a bot's withdrawal hide what others say?
 - **identity-02, two colleagues with one name, at the same company.** Two people with one name at one company become one entry, even though each record has a different GitHub account. For brief 10.
   - apps/worker/rebox_worker/resolve.py, _scoped_fuzzy: only a different Wikidata, Open Library or X account number stops a match by name and company.
 - **identity-06, two people who share an email address.** Two people who share an email address become one entry, although their names and LinkedIn pages differ. For brief 10.

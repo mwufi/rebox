@@ -299,5 +299,5 @@ def test_github_revisits_missing_stale_profiles_once_and_respects_limits(db, own
         assert not [r for r in connector.fetch(skip, None) if isinstance(r, RawRecord)]
     records = [r for r in connector.fetch(context, None) if isinstance(r, RawRecord)]
     assert [r.external_id for r in records] == ["user:moved"]
-    assert context.usage == {"missing_profiles": 1, "revisited": 1}
+    assert context.usage["missing_profiles"] == 1 and context.usage["revisited"] == 1
     assert not [r for r in connector.fetch(context, None) if isinstance(r, RawRecord)]

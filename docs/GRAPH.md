@@ -118,12 +118,24 @@ Use **View sources** on an entry, or open the source beside a result. `POST /v0/
 | --- | --- |
 | `selected` | The account shown for this viewer, by visibility, worker trust and recency |
 | `supports` | Same value and validity dates |
-| `differs` | Different details or dates for this fact |
+| `differs` | Different details or dates for this fact; `difference` says which |
 | `withdrawn` | A visible source took its account back, or a person removed the fact |
 
-A difference can be incomplete information. Check the quote and dates before treating it as a contradiction. The profile shows the winning fact. When a bot withdraws, it takes back only its own statement: the fact stays as long as another source states it. When a person removes a fact, it is hidden for everyone who can see that removal, whatever the bots say, until a person sets it again. Use History for changes to a source over time.
+`difference` tells two cases apart, compared with the account shown. `conflicts` names the parts where both say something else, and the page says **Disagrees**. `gaps` names the parts only one of them states, such as an end date, and with gaps alone the page says **Missing detail**. A missing end date can mean that the period goes on or that nobody noted its end, so it is never called a disagreement. Neither says who is right. The profile shows the winning fact. When a bot withdraws, it takes back only its own statement: the fact stays as long as another source states it. When a person removes a fact, it is hidden for everyone who can see that removal, whatever the bots say, until a person sets it again. Use History for changes to a source over time.
 
-`valid_from` and `valid_to` describe the world. `observed_at` describes the source observation when known. `recorded_at` is the first write of the claim, and `updated_at` is its latest change. An unchanged sync can advance `checked_at` without changing any fact. A changed input that no longer confirms the claim is marked `superseded`. Unavailable timestamps stay empty.
+`valid_from` and `valid_to` describe the world. `observed_at` describes the source observation when known. `recorded_at` is the first write of the claim, and `updated_at` is its latest change. An unchanged sync can advance `checked_at` without changing any fact. A changed input that no longer confirms the claim is marked `superseded`. Unavailable timestamps stay empty, and the page says **Not known**.
+
+`refresh` says whether a later check can settle anything. It is null for an account that was withdrawn or replaced by a newer version of its source.
+
+| `refresh.state` | Meaning |
+| --- | --- |
+| `scheduled` | The source reads this record again once its check is `REBOX_REFRESH_DAYS` old, on `due_at` |
+| `due` | That day has passed. `next_run_at` is the source's next run, when it is still to come. A run takes a few old records at a time |
+| `off` | The source can do it, and it is turned off, or the source no longer runs here |
+| `none` | Nothing reads it again: a citation written by hand, or a person's statement |
+| `unknown` | The source runs on its own schedule and promises nothing for each record |
+
+`failed_at` and `failure` are there when the latest attempt failed and nothing has been checked since: `missing` (the page was not there), `limited` (the source refused more requests) or `unavailable` (no usable answer). A failed attempt never moves `checked_at`, and a missing page never ends a fact.
 
 ## Writing and resolving
 

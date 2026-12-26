@@ -15,7 +15,8 @@ A connector is one file in this package with one class:
 
 Register it with one line in ``connectors/__init__.py``. Optional: ``enabled(ctx) -> bool``
 (e.g. False without an API token; the scheduler then skips it), and ``scheduled = False`` to
-keep a connector out of the automatic schedule (it then runs only on ``sync``/``enqueue``).
+keep a connector out of the automatic schedule (it then runs only on ``sync``/``enqueue``), and
+``recheck_days(ctx) -> int`` when it reads each record again after that many days (freshness.py).
 
 Provenance (CONTRACTS §12, see ``identity.py``): a connector writes as worker
 ``<name>-connector-<6 digits>`` unless it sets ``worker_name`` / ``worker_kind`` or defines
@@ -27,14 +28,15 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 import httpx
 
-from ..models import ClaimInput, CursorUpdate, RawRecord
+from ..models import ClaimInput, CursorUpdate, RawRecord, utcnow
 
 if TYPE_CHECKING:
     from ..db import Db
@@ -102,6 +104,8 @@ class Ctx:
     # Per-run usage counters (api_calls, cost_usd, tokens, ...); the pipeline gives every run a
     # fresh dict and copies it into the run's stats.
     usage: dict[str, Any] = field(default_factory=dict)
+    # The time of every check and attempt (tests set it).
+    clock: Callable[[], datetime] = utcnow
 
     def add_usage(self, **amounts: float) -> None:
         """Add to this run's usage counters, e.g. ``ctx.add_usage(api_calls=1, cost_usd=0.01)``."""

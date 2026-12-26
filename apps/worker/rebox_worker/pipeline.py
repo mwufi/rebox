@@ -40,9 +40,9 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from .client import ClaimsClient, minted_ids
-from .connectors.base import Connector, Ctx
+from .connectors.base import Connector, Ctx, is_enabled, is_scheduled
 from .db import Db
-from .freshness import remember_origins
+from .freshness import remember_origins, save_policy
 from .identity import Active, RunTracker, WorkerSpec, connector_run_stats, run_kind
 from .models import ClaimInput, ClaimWrite, CursorUpdate, IdRef, RawRecord
 from .rawstore import RawStore
@@ -111,6 +111,8 @@ def run_sync(connector: Connector, deps: Deps) -> Stats:
         ctx = replace(deps.ctx, db=deps.ctx.db or deps.db, usage=stats.usage)
         resolver = Resolver(deps.db, source=connector.name, layer=connector.layer)
         cursor = load_cursor(deps.db, connector)
+        with deps.db.view() as conn:
+            save_policy(conn, connector, ctx, running=is_scheduled(connector) and is_enabled(connector, ctx))
         with _runs(deps, connector, ctx, "sync", stats) as runs:
             pending = _Pending()
             raw = deps.raw.for_layer(connector.layer)
