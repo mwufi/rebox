@@ -177,10 +177,11 @@ The server stops a database statement after 30 seconds, here and in every other 
 
 | Method + path | Effect |
 | --- | --- |
-| `GET /v0/review?status=open` | `[review_item + candidate EntityRefs]` |
+| `GET /v0/review?status=open` | `[review_item + candidate EntityRefs]`, each with `held`: the people of source records that wait for it (§8, "Held people") |
+| `POST /v0/admin/held/:id {"entity"}` | says who a held person is: the id of a candidate, or null for somebody new. The worker then adds that one record's facts. The same answer twice changes nothing; another one, once the first is being applied, is a 409 |
 | `POST /v0/admin/merge {"from","into","review_id?"}` | sets `entity.merged_into`, logs `merge_log`, resolves the review item and any open duplicate report of the same two, emits `change` op `merge` |
 | `POST /v0/admin/split {"id"}` | clears `merged_into`, logs, emits `split` |
-| `POST /v0/admin/review/:id/dismiss` | marks dismissed |
+| `POST /v0/admin/review/:id/dismiss` | marks dismissed. Matches nobody: people held for it stay unwritten, and are asked about again when their source is replayed |
 | `POST /v0/admin/predicates {"predicates": [{id, subject_kinds, object_kind, cardinality, meta}]}` | adds or replaces up to 200 predicates → `{"created", "updated"}`. A kind exists once a predicate names it. An attribute cannot become an edge or the reverse (409). `meta.options` lists the values a text attribute can have; a person's edit with another value is refused, a bot's claim is not. `meta.inverse` is a link's label on the entry it points at ("Cited by"). `meta.format` says how a value reads: `percent` (12.5 is 12.5%), `rating` (1 to 5) and `currency` (with `meta.currency`, such as `USD`) on an `int` or `number`, `email` and `phone` on a `text`. A person may write "$1.2M" or "12.5%"; a value that does not fit is refused, a bot's claim is not. The card lists the formats a server knows under `field_formats`. `meta.timeline` puts its dated facts on an entry's timeline. `meta.hidden` keeps a predicate and its facts, and tells explorers to stop showing and offering it |
 | `POST /v0/admin/kinds {id, one, many, hidden}` | names a kind ("Board game", "Board games"), or hides it from explorers. A kind the graph does not have yet is made: it gets `name`, `description`, `website`, `avatar` and `related_to`, where the graph has them. 201 when made. The card lists the names under `kind_names` |
 
@@ -227,7 +228,15 @@ Extractors emit identity facts as ordinary claims too (e.g. a `wikidata` claim),
 4. **mint**: deterministic id (section 3).
 Every decision writes `resolution_log`. Batch-local cache so one batch resolves consistently.
 
-**Jobs**: table `job`, claimed with `FOR UPDATE SKIP LOCKED`; kinds `sync` (`{"source"}`) and `replay` (`{"source"}`: re-extract from raw store, no fetch). `connector_state` holds cursor and schedule.
+**Held people** (migration 0170). A person or author held for review is a row in `held_identity`, bound to source, record id, content hash and which of the record's people it is. It is as private as the layer it was made for.
+- A steward answers with `POST /v0/admin/held/:id`, which queues a job `held` (`{"source", "held"}`). The worker extracts that one stored record again and sends it through the normal resolver and claims writer, with the person on **an entry of their own**. Then `POST /internal/held/:id/written` (ingest token) merges that entry into the chosen one, or keeps it apart, under the reviewer's name. No claim of the record is written to the chosen entry, so `POST /v0/admin/split` with the person's own entry undoes the decision.
+- The answer counts for that version of the record only, also in later replays. A new version is resolved from the start; if it is matched to the same entry, its facts stay on the person's own entry.
+- Asked again, with the reason in `note` and nothing written: the record changed, it points at somebody the reviewer did not see, or the chosen entry was split or is gone. A choice that was merged into another entry since follows the merge.
+- Merging all candidates of a review item with its `review_id` also answers for the people held for it.
+- "Somebody new" is noted as a dismissed `possible_duplicate`, so the duplicate check leaves the two apart.
+- People held in a private layer wait there. Stewards do not see that layer, so nobody can settle them through the API yet.
+
+**Jobs**: table `job`, claimed with `FOR UPDATE SKIP LOCKED`; kinds `sync` (`{"source"}`), `held` (above) and `replay` (`{"source"}`: re-extract from raw store, no fetch). `connector_state` holds cursor and schedule.
 
 ## 9. Environment variables
 

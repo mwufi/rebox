@@ -170,6 +170,43 @@ describe('duplicates', () => {
   });
 });
 
+describe('held people', () => {
+  const PERSON = { id: 4, source: 'directory', record: 'q', kind: 'company', name: 'Quill Work', keys: [{ predicate: 'github', value: 'quill-2' }], status: 'open' as const, entity: null, decided_by: null, note: null, created_at: ITEM.created_at };
+  const item: ReviewItem = { ...ITEM, kind: 'ambiguous_match', entity_ids: [QUILLWORK.id], candidates: [quill], held: [PERSON] };
+  const routes = {
+    'GET /v0/review?status=open': () => [item],
+    'POST /v0/admin/held/4': (b: unknown) => ({ ...PERSON, status: 'adding', entity: (b as { entity: string | null }).entity, decided_by: 'ada' }),
+    'POST /v0/admin/review/7/dismiss': () => ({ ...item, status: 'dismissed' }),
+  };
+
+  it('says who one is, and that the facts are on their way', async () => {
+    const { posts } = setup(STEWARD, routes);
+    const card = await screen.findByRole('listitem', { name: 'Held person 4' });
+    expect(within(card).getByText('quill-2')).toBeTruthy();
+    expect(within(card).queryByRole('button', { name: /Merge/ })).toBeNull();
+    await userEvent.click(within(card).getByRole('button', { name: `It is Quillwork, ${QUILLWORK.id}` }));
+    expect(await within(card).findByText('Adding the facts to Quillwork')).toBeTruthy();
+    expect(within(card).queryByRole('button')).toBeNull();
+    expect(posts()).toEqual([['/v0/admin/held/4', { entity: QUILLWORK.id }]]);
+  });
+
+  it('can be somebody new, or left out', async () => {
+    const { posts } = setup(STEWARD, routes);
+    await userEvent.click(await screen.findByRole('button', { name: 'Somebody new' }));
+    expect(await screen.findByText('Adding the facts to a new entry')).toBeTruthy();
+    expect(posts()).toEqual([['/v0/admin/held/4', { entity: null }]]);
+  });
+
+  it('says why it is asked again, and leaves a record out', async () => {
+    const note = 'The record has changed since.';
+    const { posts } = setup(STEWARD, { ...routes, 'GET /v0/review?status=open': () => [{ ...item, held: [{ ...PERSON, note }] }] });
+    expect(await screen.findByText(note)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Leave out' }));
+    expect(await screen.findByText('No possible duplicates')).toBeTruthy();
+    expect(posts()).toEqual([['/v0/admin/review/7/dismiss', {}]]);
+  });
+});
+
 describe('removals', () => {
   it('lets a steward keep an entry, but not take it down', async () => {
     const { posts } = setup(STEWARD, { 'GET /v0/removals': () => [REMOVAL], 'POST /v0/removals/9/dismiss': () => ({ ok: true }) });
