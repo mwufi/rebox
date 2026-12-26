@@ -1,18 +1,17 @@
 /** An entry's links as a picture. Opening an entry adds its links to the same picture. */
-import { X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, isRedirect, type EntityView, type Fact } from '../api';
-import { KindGlyph, SkelRows, entityPath, graphPath } from '../components/bits';
+import { KindGlyph, entityPath, graphPath } from '../components/bits';
 import { EntryHeader } from '../components/EntryHeader';
-import { FactList } from '../components/Facts';
 import { GraphCanvas } from '../components/GraphCanvas';
-import { edgeTotal, groupFacts, type PredicateIndex } from '../lib/facts';
-import { displayName, kindLabel, plural, valueText } from '../lib/format';
+import { Peek } from '../components/Peek';
+import { displayName, kindLabel } from '../lib/format';
 import { FIRST, STEP, buildGraph, withoutKinds, type GNode, type More } from '../lib/graph';
 import { primeCache, useApi, useAsync, usePredicates, useTitle } from '../lib/hooks';
+import { useLive } from '../lib/live';
 import { usePhone } from '../lib/useMedia';
-import { Avatar, Button, ButtonLink, IconButton, PrivateMark, toast } from '../ui';
+import { toast } from '../ui';
 import { EntrySkeleton } from './Entity';
 import { NotFound } from './NotFound';
 
@@ -49,45 +48,18 @@ function useOpened(ids: string[], onFail: (id: string) => void) {
         );
     }
   }, [key]);
+  // An entry that changed, or got a link from one that did, is read again while its old links stay.
+  useLive((changes) => {
+    const touched = new Set(changes.flatMap((c) => [c.subject, c.object_id]));
+    for (const id of ids) {
+      if (!views[id] || !(touched.has(id) || touched.has(views[id].id))) continue;
+      client.entity(id).then(
+        (r) => setViews((v) => (v[id] ? { ...v, [id]: isRedirect(r) ? r.entity : r } : v)),
+        () => {},
+      );
+    }
+  });
   return { views, loading };
-}
-
-function Peek({ node, view, preds, open, onToggle, onClose }: { node: GNode; view?: EntityView; preds: PredicateIndex; open: boolean; onToggle?: () => void; onClose: () => void }) {
-  const about = view?.facts.find((f) => f.predicate === 'description') ?? view?.facts.find((f) => f.predicate === 'headline');
-  const fields = useMemo(() => {
-    if (!view) return [];
-    const g = groupFacts(view, preds);
-    return [...g.key, ...g.attributes].filter((x) => !['avatar', 'milestone', 'description', 'headline'].includes(x.predicate)).slice(0, 5);
-  }, [view, preds]);
-  const kind = kindLabel(node.entity.kind, 1);
-  return (
-    <aside className="graph-panel" aria-label={displayName(node.entity)}>
-      <header>
-        <Avatar key={node.id} entity={node.entity} size={40} />
-        <div>
-          <h2>
-            <Link to={entityPath(node.id)}>{displayName(node.entity)}</Link> <PrivateMark id={node.id} />
-          </h2>
-          <p className="muted">
-            {kind.charAt(0).toUpperCase() + kind.slice(1)}
-            {view && `, ${plural(edgeTotal(view), 'link')}`}
-          </p>
-        </div>
-        <IconButton label="Close" icon={<X size={16} />} onClick={onClose} tooltip={false} />
-      </header>
-      <div className="graph-about">
-        {!view && <SkelRows n={3} h={28} />}
-        {about && <p>{valueText(about.value)}</p>}
-        {fields.length > 0 && <FactList groups={fields} />}
-      </div>
-      <footer>
-        <ButtonLink to={entityPath(node.id)} variant="primary">
-          Open
-        </ButtonLink>
-        {onToggle && <Button onClick={onToggle}>{open ? 'Hide links' : 'Show links'}</Button>}
-      </footer>
-    </aside>
-  );
 }
 
 export default function GraphPage() {
@@ -131,7 +103,7 @@ export default function GraphPage() {
   }, [selected]);
 
   const ready = openIds.filter((x) => views[x]);
-  const full = useMemo(() => (view ? buildGraph([view, ...ready.map((x) => views[x]!)], shown, extra) : null), [view, ready.join(' '), shown, extra]);
+  const full = useMemo(() => (view ? buildGraph([view, ...ready.map((x) => views[x]!)], shown, extra) : null), [view, ready.join(' '), views, shown, extra]);
   const graph = useMemo(() => full && withoutKinds(full, hidden), [full, hidden]);
   const kinds = useMemo(() => {
     const n = new Map<string, number>();

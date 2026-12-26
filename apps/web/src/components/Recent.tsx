@@ -1,4 +1,5 @@
 /** The entries behind the newest changes. */
+import { useRef } from 'react';
 import { Link } from 'react-router-dom';
 import type { EntityRef } from '../api';
 import { displayName, relativeTime } from '../lib/format';
@@ -43,14 +44,18 @@ function useRecent(lastSeq: number | undefined) {
 
 export function RecentChanges() {
   const recent = useRecent(useStats().data?.last_seq);
-  if (recent.data?.length === 0) return null;
+  // While the next answer is on its way, the last one stays.
+  const last = useRef(recent.data);
+  last.current = recent.data ?? last.current;
+  const shown = last.current;
+  if (shown?.length === 0) return null;
   return (
     <section aria-labelledby="recent-h">
       <h2 id="recent-h">Recently changed</h2>
       {recent.error && <p className="muted">Could not load the latest changes. {recent.error.message}</p>}
       <ul className="home-recent" aria-busy={recent.loading}>
-        {recent.data
-          ? recent.data.map(({ entity, at }) => (
+        {shown
+          ? shown.map(({ entity, at }) => (
               <li key={entity.id}>
                 <Link to={entityPath(entity.id)}>
                   <Avatar entity={entity} size={32} />

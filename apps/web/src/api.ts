@@ -515,6 +515,23 @@ export interface Assistant {
 /** What a person decides about an assistant. */
 export type AssistantChoice = Pick<Assistant, 'name' | 'sees' | 'writes'>;
 
+/** A program that keeps this graph up to date for a person (docs/PROTOCOL.md). */
+export interface AppKey {
+  id: string;
+  name: string;
+  /** Where it keeps what it writes; null for one that only reads. */
+  source: string | null;
+  /** May write for the team, and not only for its person. */
+  team: boolean;
+  /** What it sees: its own writing and what everyone sees, the Team space as well, or all that its account sees. */
+  reads: 'own' | 'team' | 'me';
+  created_at: string;
+  last_used_at: string | null;
+}
+
+/** What a person decides about an app. */
+export type AppChoice = Pick<AppKey, 'name' | 'team' | 'reads'> & { source: string };
+
 /** A program that asks to be connected. */
 export interface AssistantRequest {
   /** The site that vouches for it; `name` is only what it calls itself. */
@@ -785,6 +802,12 @@ export function createClient(opts: ClientOptions = {}) {
     query: (q: Query, o: Sig = {}) => call<QueryResult>('POST', '/v0/query', { body: q, ...o }),
     changes: (p: { after?: number; limit?: number } & Sig = {}) =>
       call<{ changes: Change[]; next: number }>('GET', `/v0/changes${qs({ after: p.after, limit: p.limit })}`, p),
+    /** The stream of changes after a cursor, or from now on (lib/live.ts reads it). */
+    async live(after: string | null, o: Sig = {}): Promise<Response> {
+      const res = await send('GET', `/v0/live${qs({ after: after ?? undefined })}`, o, 'text/event-stream');
+      if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => null)) as ErrorBody | null);
+      return res;
+    },
     workers: (o: Sig = {}) => call<WorkerSummary[]>('GET', '/v0/workers', o),
     worker: (id: string, o: Sig = {}) => call<WorkerDetail>('GET', `/v0/workers/${enc(id)}`, o),
     /** The token comes back this once. */
@@ -824,6 +847,9 @@ export function createClient(opts: ClientOptions = {}) {
     assistantRequest: (request: Record<string, string>, o: Sig = {}) => call<AssistantRequest>('POST', '/v0/assistant-requests', { body: { request }, ...o }),
     approveAssistant: (request: Record<string, string>, choice: AssistantChoice) => call<{ go: string }>('POST', '/v0/assistant-requests/approve', { body: { request, choice } }),
     endAssistant: (id: string) => call<{ id: string }>('DELETE', `/v0/me/assistants/${enc(id)}`),
+    apps: (o: Sig = {}) => call<AppKey[]>('GET', '/v0/me/apps', o),
+    connectApp: (body: AppChoice) => call<AppKey & { key: string }>('POST', '/v0/me/apps', { body }),
+    endApp: (id: string) => call<{ id: string }>('DELETE', `/v0/me/apps/${enc(id)}`),
     connections: (o: Sig = {}) => call<{ connections: Connection[] }>('GET', '/v0/connections', o),
     connect: (link: string, share: Share) => call<Connection>('POST', '/v0/connections', { body: { type: 'calendar', link, share } }),
     shareConnection: (id: string, share: Share) => call<Connection>('PATCH', `/v0/connections/${id}`, { body: { share } }),

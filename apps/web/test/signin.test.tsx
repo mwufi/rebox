@@ -205,7 +205,7 @@ describe('/settings', () => {
   it('shows a member their account only', async () => {
     open('/settings/people', { 'GET /v0/me': () => ({ ...person('Cleo', 'member'), sessions: 1, entries: [] }) }, { ...owner, you: { ...owner.you, graph_role: 'member', can: { suggest: true } } });
     expect(await screen.findByLabelText('Your name')).toBeTruthy();
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['You', 'Assistants']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['You', 'Assistants', 'Apps']);
   });
 
   it('shows who else made a way in, and ends it without leaving this device', async () => {

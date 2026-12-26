@@ -13,6 +13,7 @@ import { ServerGate } from '../components/Servers';
 import { SignInReturn } from '../components/SignIn';
 import { graphColors } from '../lib/graphColor';
 import { kindLooks, kindStyles } from '../lib/kinds';
+import { LiveUpdates } from '../lib/live';
 import { hostLabel } from '../lib/servers';
 import { useSession } from '../lib/session';
 import { usePhone } from '../lib/useMedia';
@@ -133,6 +134,7 @@ export function Layout() {
           <CommandPalette open={searching} onOpenChange={setSearching} />
           <NewEntry key={lens} {...asked} open={adding} onClose={() => setAdding(false)} />
           <SignInReturn />
+          <LiveUpdates />
           <Toaster />
         </AddContext.Provider>
       </SearchContext.Provider>

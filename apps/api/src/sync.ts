@@ -225,23 +225,17 @@ export async function sync(db: Db, vocab: Vocab, { actor, canTeam, digest }: Syn
       claims.push(c);
       from.push(index);
     };
-    // Where an entry that moves pointed at something of its own source, the team may have its own of it.
-    const across = await teamTwins(tx, moving, prefix[own.id]!);
     entries.forEach((e, index) => {
       const made = claimsOf(e, ids[index]!, ref, vocab, find);
       for (const message of made.problems) details.push({ index, message });
       for (const c of made.claims) add(index, c);
       const said = new Set([...Object.keys(e.fields), ...Object.keys(e.links)]);
       for (const p of said) named.add(JSON.stringify([ids[index], p]));
-      // What it does not mention stays as it was, wherever it was.
-      const carried = moving.filter((w) => w.subject === before[index] && !said.has(w.predicate));
+      // What it does not mention stays as it was. Only what the request says is shown to the team, though:
+      // a client that forgot a field must not share it.
+      const carried = here.scope === 'user' ? moving.filter((w) => w.subject === before[index] && !said.has(w.predicate)) : [];
       for (const w of carried) {
-        let object = w.object;
-        if (object && here.scope === 'firm' && object.split(':')[2]!.startsWith('u')) {
-          const twin = before.includes(object) ? ids[before.indexOf(object)]! : across.get(object);
-          if (!twin) continue;
-          object = twin;
-        } else if (object && before.includes(object)) object = ids[before.indexOf(object)]!;
+        const object = w.object && before.includes(w.object) ? ids[before.indexOf(w.object)]! : w.object;
         add(index, {
           subject: { mint: { id: ids[index]!, kind: e.kind } },
           predicate: w.predicate,
@@ -307,18 +301,6 @@ export async function sync(db: Db, vocab: Vocab, { actor, canTeam, digest }: Syn
     await tx`update account set last_seen_at = now() where id = ${actor.userId}`;
     return { entries: entries.map((e, i) => ({ kind: e.kind, key: e.key, id: ids[i]! })), written, deleted };
   });
-}
-
-/** The team's own entry for each private one these facts point at, where it has one. */
-async function teamTwins(tx: Tx, moving: Existing[], ownPrefix: string): Promise<Map<string, string>> {
-  const twins = new Map<string, string>();
-  for (const { object } of moving) {
-    const [, kind, tail] = object?.split(':') ?? [];
-    if (tail?.startsWith(ownPrefix)) twins.set(object!, `local:${kind}:${TEAM_ID_PREFIX}${tail.slice(ownPrefix.length)}`);
-  }
-  if (twins.size === 0) return twins;
-  const there = new Set((await tx<{ id: string }[]>`select id from entity where id = any(${[...twins.values()]}::text[])`).map((r) => r.id));
-  return new Map([...twins].filter(([, id]) => there.has(id)));
 }
 
 /** Turns links to the old ids into links to the new ones, where there is no such link yet. */

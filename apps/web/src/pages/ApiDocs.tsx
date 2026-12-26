@@ -78,11 +78,19 @@ export const ENDPOINTS: { title: string; list: Endpoint[] }[] = [
       { method: 'GET', path: '/v0/server', title: 'What this graph is', more: 'Its name, its kinds, who may write, and what your token may do.' },
       { method: 'GET', path: '/v0/stats', title: 'How much is in it', more: 'Entries by kind, and facts by where they are kept.' },
       { method: 'GET', path: '/v0/changes', title: 'Everything that changes, in order', more: 'Ask again with after set to the last next to follow along.', try: () => '/v0/changes?after=0&limit=20' },
+      { method: 'GET', path: '/v0/live', title: 'Changes as they happen', more: 'A stream of server-sent events. Send the last cursor as after to go on where you were.' },
     ],
   },
   {
     title: 'Write',
     list: [
+      {
+        method: 'POST',
+        path: '/v0/sync',
+        title: 'Keep your own entries up to date',
+        more: 'For an app key from Settings, Apps. You name each entry with a key of your own; sending the same again changes nothing. Visibility is me or team.',
+        body: (x) => ({ source: 'my-app', visibility: 'me', entries: [{ kind: x.kind, key: 'my-first-one', fields: { name: 'My first one' } }] }),
+      },
       {
         method: 'POST',
         path: '/internal/claims',

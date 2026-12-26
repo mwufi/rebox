@@ -6,6 +6,7 @@ import { useLoad } from '../lib/load';
 import { useSession } from '../lib/session';
 import { EmptyState, PageHeader, Tabs, type Tab } from '../ui';
 import { AccountSettings } from './settings/Account';
+import { AppSettings } from './settings/Apps';
 import { AssistantSettings } from './settings/Assistants';
 import { CalendarSettings } from './settings/Calendar';
 import { FieldSettings } from './settings/Fields';
@@ -28,7 +29,7 @@ export function SettingsPage() {
     ...(held.data && you?.role === 'user' && !you.seeing && (you.can?.team || held.data.connections.length)
       ? [{ id: 'calendar', label: 'Calendar', content: <CalendarSettings connections={held.data.connections} canShare={!!you.can?.team} reload={held.reload} /> }]
       : []),
-    ...(you?.role === 'user' ? [{ id: 'assistants', label: 'Assistants', content: <AssistantSettings /> }] : []),
+    ...(you?.role === 'user' ? [{ id: 'assistants', label: 'Assistants', content: <AssistantSettings /> }, { id: 'apps', label: 'Apps', content: <AppSettings /> }] : []),
     ...(you?.can?.manage
       ? [
           { id: 'graph', label: 'Graph', content: <><GraphSettingsForm /><SampleEntries /></> },

@@ -329,3 +329,133 @@
 .graph-kinds .kind-glyph {
   --k: currentColor;
 }
+
+/* What changes, as it changes (/live). */
+
+.graph-canvas[data-loose] .graph-node > .node-name {
+  font-size: calc(12px * var(--inv));
+}
+
+.graph-node[data-fresh] > .avatar {
+  animation: graph-fresh 1.3s ease-out 3;
+}
+
+@keyframes graph-fresh {
+  from {
+    box-shadow: 0 0 0 3px var(--frame), 0 0 0 4px #fff;
+  }
+  to {
+    box-shadow: 0 0 0 3px var(--frame), 0 0 0 18px transparent;
+  }
+}
+
+.graph-page.live-page {
+  min-height: 100%;
+}
+
+.live-feed header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px 8px;
+}
+
+.live-feed h1 {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.live-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+  font-size: var(--t-sm);
+}
+
+.live-state::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+
+.live-state[data-state='on']::before {
+  background: var(--ok);
+}
+
+.live-feed ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 8px 8px;
+  overflow-y: auto;
+}
+
+.live-feed li > * {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+}
+
+.live-feed li > a:hover {
+  background: var(--hover);
+}
+
+.live-feed li[data-fresh] {
+  animation: live-fresh 4s ease-out;
+}
+
+@keyframes live-fresh {
+  from {
+    border-radius: var(--radius);
+    background: var(--accent-soft);
+  }
+}
+
+.live-what {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.live-what > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-what b {
+  font-weight: 550;
+}
+
+.live-when {
+  display: grid;
+  justify-items: end;
+  flex: none;
+  line-height: 1.4;
+}
+
+.live-when .space-tag {
+  font-size: var(--t-xs);
+}
+
+.phone .live-feed {
+  border-radius: 14px 14px 0 0;
+  background: var(--paper);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .graph-node[data-fresh] > .avatar {
+    animation: none;
+    box-shadow: 0 0 0 3px var(--frame), 0 0 0 6px rgb(255 255 255 / 0.6);
+  }
+
+  .live-feed li[data-fresh] {
+    animation: none;
+  }
+}
