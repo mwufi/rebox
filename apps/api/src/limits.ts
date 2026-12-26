@@ -9,7 +9,7 @@ import type { Principal } from './auth.js';
 
 /** Requests a minute. Plain page reads are cheap and not limited. */
 const PER_MINUTE = {
-  /** The two reads that can scan the whole graph. */
+  /** The reads that can scan the whole graph. */
   search: { visitor: 120, signedIn: 300 },
   write: { visitor: 60, signedIn: 300 },
   /** Starting a sign-in, using a link, claiming the server. */
@@ -17,7 +17,7 @@ const PER_MINUTE = {
 };
 type Kind = keyof typeof PER_MINUTE;
 
-const SEARCH = new Set(['GET /v0/search', 'POST /v0/query', 'POST /v0/match', 'POST /v0/graph', 'POST /v0/views/run', 'POST /v0/evidence', 'POST /v0/resolve', 'POST /v0/shared-list', 'POST /mcp', 'POST /mcp/me']);
+const SEARCH = new Set(['GET /v0/search', 'POST /v0/query', 'POST /v0/match', 'POST /v0/graph', 'POST /v0/views/run', 'POST /v0/evidence', 'POST /v0/resolve', 'POST /v0/shared-list', 'GET /v0/copy', 'POST /v0/copy', 'POST /mcp', 'POST /mcp/me']);
 
 function kindOf(method: string, path: string): Kind | null {
   if (path === '/v0/setup' || path.startsWith('/v0/auth/')) return 'signIn';

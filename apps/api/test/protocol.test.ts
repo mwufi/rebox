@@ -225,6 +225,37 @@ describe('app keys', () => {
     expect(await found(await key(people.zen, { name: 'me', reads: 'me' }))).toEqual(['Deal', 'Diary', 'by-app']);
   });
 
+  it('propose or make changes to the public graph, when they were made for it', async () => {
+    const [acme, other] = [uid('company', 'edits'), uid('company', 'edits')];
+    await t.write('public/live', [nameClaim(acme, 'Edits Inc')]);
+    const change = (value: string, more: object = {}) => ({ changes: [{ op: 'set', subject: { id: acme }, predicate: 'description', value }], note: 'seen', ...more });
+    const none = await key(people.zen, { name: 'none', reads: 'me' });
+    for (const r of [await t.post('/v0/edits', change('x'), none), await t.get('/v0/suggestions', none), await t.get('/v0/suggestions/1', none), await t.post('/v0/suggestions/1/withdraw', {}, none)]) expect(r.status).toBe(403);
+
+    // An owner's key that only proposes does not decide either.
+    const suggests = await key(people.zen, { name: 'suggests', edits: 'suggest' });
+    expect((await t.get('/v0/server', suggests)).body.you).toMatchObject({ can: { suggest: true, publish: false, review: false, team: false }, app: { edits: 'suggest' } });
+    const filed = await t.post('/v0/edits', { ...change('Proposed'), new: { a: { kind: 'company' } }, changes: [...change('Proposed').changes, { op: 'set', subject: { new: 'a' }, predicate: 'name', value: 'Edits Two' }] }, suggests);
+    expect(filed).toMatchObject({ status: 202, body: { published: false } });
+    const { id } = filed.body.suggestion;
+    expect((await t.get(`/v0/suggestions/${id}`, suggests)).body).toMatchObject({ status: 'open', entities: null });
+    expect((await t.post(`/v0/suggestions/${id}/accept`, {}, suggests)).status).toBe(403);
+    expect((await t.get(`/v0/suggestions/${id}`, people.ana)).status).toBe(404);
+    const accepted = await t.post(`/v0/suggestions/${id}/accept`, {}, people.zen);
+    expect((await t.get(`/v0/suggestions/${id}`, suggests)).body).toMatchObject({ status: 'accepted', entities: accepted.body.entities });
+    expect((await factsOf(people.zen, accepted.body.entities.a)).name).toBe('Edits Two');
+
+    const publishes = await key(people.ana, { name: 'publishes', edits: 'publish' });
+    expect((await t.post('/v0/edits', change('Published'), publishes)).body).toMatchObject({ published: true });
+    expect(values(await factsOf(people.zen, acme), 'description')).toEqual(['Published']);
+    expect((await t.post(`/v0/entities/${acme}/duplicate`, { of: other }, publishes)).status).toBe(403);
+    // It goes as far as its account does, now.
+    await t.patch('/v0/admin/users/ana', { role: 'member' }, people.zen);
+    expect((await t.post('/v0/edits', change('Too far'), publishes)).status).toBe(202);
+    expect((await t.post('/v0/me/apps', { name: 'more', edits: 'publish' }, people.ana)).status).toBe(403);
+    await t.patch('/v0/admin/users/ana', { role: 'editor' }, people.zen);
+  });
+
   it('follow the role, and end with the account or by hand', async () => {
     const app = await key(people.ana, { name: 'Laptop', source: 'sessions', team: true });
     expect((await sync(app, 'team', [project('ana-app')])).status).toBe(200);

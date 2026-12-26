@@ -143,11 +143,13 @@ export async function takeDown(db: Db, vocab: Vocab, id: string, by: string, rea
         union select subject from claim where object_id = any(${group}::text[]))`;
     await tx`delete from edit where subject = any(${group}::text[]) or object_id = any(${group}::text[])`;
     await tx`
-      update suggestion set changes = '{"new": {}, "changes": []}', note = 'removed on request', source = null,
+      update suggestion set changes = '{"new": {}, "changes": []}', entities = null, note = 'removed on request', source = null,
              status = case when status = 'open' then 'declined' else status end, reason = null
       where exists (
         select 1 from jsonb_array_elements(changes -> 'changes') ch
-        where ch #>> '{subject,id}' = any(${group}::text[]) or ch #>> '{object,id}' = any(${group}::text[]))`;
+        where ch #>> '{subject,id}' = any(${group}::text[]) or ch #>> '{object,id}' = any(${group}::text[]))
+        or exists (select 1 from jsonb_each_text(coalesce(entities, '{}')) made where made.value = any(${group}::text[]))`;
+    await tx`delete from upstream_sent where entities && ${group}::text[] or remote_entity = any(${group}::text[])`;
     await tx`delete from review_item where entity_ids && ${group}::text[]`;
     await tx`delete from merge_log where from_id = any(${group}::text[]) or into_id = any(${group}::text[])`;
     await tx`delete from resolution_log where entity_id = any(${group}::text[])`;

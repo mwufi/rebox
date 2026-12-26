@@ -13,8 +13,8 @@ const GROUPS = [
   { value: 'sign_in,sign_in.connected,sign_out', label: 'Sign-ins' },
   { value: 'sign_in.refused,token.refused,access.refused', label: 'Refused' },
   { value: 'account.made,account.changed,account.token_made,account.token_ended,account.link_made,invite.made,invite.cancelled,assistant.connected,assistant.ended', label: 'People' },
-  { value: 'settings.changed,template.added,sample.removed,vocabulary.changed,alert.tested,bot.made,bot.changed,bot.token_made', label: 'Settings and bots' },
-  { value: 'list.shared,list.revoked,team.exported,team.deleted,log.exported,people.exported,entry.removed,removal.dismissed,removal.lifted,removal.kept_out', label: 'Data taken out or deleted' },
+  { value: 'settings.changed,template.added,sample.removed,vocabulary.changed,alert.tested,bot.made,bot.changed,bot.token_made,app.connected,app.ended,upstream.added,upstream.key_changed,upstream.removed', label: 'Settings, bots and apps' },
+  { value: 'list.shared,list.revoked,team.exported,team.deleted,log.exported,people.exported,entry.removed,removal.dismissed,removal.lifted,removal.kept_out,upstream.sent', label: 'Data taken out or deleted' },
 ];
 
 const HOW: Record<string, string> = { link: 'with a link', setup: 'with the setup link', token: 'with an access token', google: 'with Google', x: 'with X', cosign: 'with Cosign', sso: 'with single sign-on' };
@@ -91,6 +91,18 @@ export function whatHappened({ action, actor, target, detail: d }: SecurityEvent
       return `connected the assistant ${d.name}${d.from ? (d.from === 'localhost' ? ' on a computer' : ` from ${d.from}`) : ''}, which sees ${REACH[String(d.sees)] ?? d.sees}${d.writes ? ' and can add notes and views' : ''}`;
     case 'assistant.ended':
       return d.reason === 'token_reused' ? `lost the assistant ${d.name}: its token was used twice, so somebody may have a copy` : `ended the assistant ${d.name}`;
+    case 'app.connected':
+      return `connected the app ${d.name}${d.edits === 'publish' ? ', which can publish changes' : d.edits === 'suggest' ? ', which can suggest changes' : ''}`;
+    case 'app.ended':
+      return `ended the app ${d.name}`;
+    case 'upstream.added':
+      return `started following ${d.name} (${hostOf(String(d.address))})`;
+    case 'upstream.key_changed':
+      return d.can ? `set the key that ${d.can === 'publish' ? 'publishes facts on' : 'suggests facts to'} ${d.name}` : `removed the key for ${d.name}`;
+    case 'upstream.removed':
+      return `stopped following ${d.name}`;
+    case 'upstream.sent':
+      return `${d.as === 'publish' ? 'published' : 'suggested'} ${plural(Number(d.facts), 'fact')} ${d.as === 'publish' ? 'on' : 'to'} ${d.name}`;
     case 'bot.made':
       return `added the bot ${target?.id}`;
     case 'bot.changed':

@@ -32,7 +32,7 @@ export const isPublicAddress = (address: string): boolean =>
   isIP(address) === 4 ? !closed.check(address) : isIP(address) === 6 && openV6.check(address, 'ipv6') && !tunnels.check(address, 'ipv6');
 
 /** Checks the addresses that are then connected to, so a name cannot change its answer in between. */
-const publicLookup: LookupFunction = (host, options, done) =>
+export const publicLookup: LookupFunction = (host, options, done) =>
   lookup(host, { ...options, all: true }, (err, found) => {
     if (err) return done(new LinkError('Nothing answers at this link.'), '');
     if (!found.length || !found.every((a) => isPublicAddress(a.address))) return done(new LinkError('This link leads to a private network.'), '');

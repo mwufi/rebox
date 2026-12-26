@@ -25,6 +25,8 @@ export interface PredicateMeta {
   options?: string[];
   /** Kept, and no longer shown or offered. */
   hidden?: boolean;
+  /** Shown on an entry's timeline when it has a date. */
+  timeline?: boolean;
 }
 
 export interface KindName {

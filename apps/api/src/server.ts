@@ -9,7 +9,10 @@ import { connectDeps } from './connect/routes.js';
 import { createDb } from './db.js';
 import { watchHealth } from './health.js';
 import { createLive } from './live.js';
+import { upstreamDeps } from './routes/upstreams.js';
 import { createSettings } from './settings.js';
+import { settler } from './upstream/send.js';
+import { watchUpstreams } from './upstream/upstreams.js';
 import { createVocabCache } from './vocab.js';
 import { wikiSettingsFromEnv } from './wiki/model.js';
 import { createWriter } from './writer.js';
@@ -32,6 +35,9 @@ const settings = createSettings(db, config);
 const stopWatching = watchHealth({ db, config, name: async () => (await settings.get()).name, log: (line) => console.log(JSON.stringify(line)) });
 
 const stopReading = watchConnections(connectDeps({ config, db, vocab, writer }), (line) => console.log(JSON.stringify(line)));
+const following = upstreamDeps({ config, db, vocab });
+const logLine = (line: Record<string, unknown>) => console.log(JSON.stringify(line));
+const stopFollowing = watchUpstreams(following, logLine, { heard: settler(following, logLine) });
 
 let stopping = false;
 function shutdown(signal: string) {
@@ -40,11 +46,12 @@ function shutdown(signal: string) {
   console.log(JSON.stringify({ at: new Date().toISOString(), level: 'info', msg: 'shutting down', signal }));
   stopWatching();
   stopReading();
+  const followed = stopFollowing();
   live.stop();
   const force = setTimeout(() => process.exit(1), 10_000);
   force.unref();
   server.close(() => {
-    db.close().finally(() => process.exit(0));
+    void followed.then(() => db.close()).finally(() => process.exit(0));
   });
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));

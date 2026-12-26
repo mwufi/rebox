@@ -571,6 +571,32 @@ export async function writeSynced(tx: Tx, layer: ParsedLayer, claims: ClaimIn[],
   return upsertClaims(tx, layer.id, layer.scope === 'user' ? null : PEOPLE_WORKER, null, claimRows(kept));
 }
 
+/**
+ * A page of another graph's facts, for the public layer that holds the copy (upstream/apply.ts). `mints`
+ * are entries that must exist even with nothing said about them. What this graph cannot hold is left out
+ * and counted: one odd fact must not stop the rest. The transaction's view must be able to write the layer.
+ */
+export async function writeCopied(tx: Tx, layer: ParsedLayer, worker: string, claims: readonly unknown[], mints: readonly string[], vocab: Vocab): Promise<{ kept: ClaimIn[]; written: number; skipped: number }> {
+  const valid = claims.flatMap((raw) => {
+    const r = claimSchema.safeParse(raw);
+    return r.success && validateClaim(r.data, vocab, layer).length === 0 ? [r.data] : [];
+  });
+  const wanted = new Map(mints.map((id) => [id, { id, kind: kindFromId(id), firstIndex: -1 }]));
+  for (const [id, m] of collectMints(valid).mints) wanted.set(id, m);
+  const gone = await removedClaims(
+    tx,
+    valid.map((c) => ({ subject: refId(c.subject), object: c.object ? refId(c.object) : null, predicate: c.predicate, value: c.value, url: c.evidence?.[0]?.url })),
+    [...wanted.keys()],
+    vocab,
+    worker,
+  );
+  const kept = valid.filter((_, i) => !gone[i]);
+  for (const { key } of await tx<{ key: string }[]>`select key from removed_key where key = any(${[...wanted.keys()]}::text[])`) wanted.delete(key);
+  await mintEntities(tx, layer, kept, wanted);
+  const written = kept.length ? await upsertClaims(tx, layer.id, worker, null, claimRows(kept)) : 0;
+  return { kept, written, skipped: claims.length - valid.length };
+}
+
 export interface Writer {
   write(body: unknown, actor?: Actor): Promise<WriteResult>;
 }

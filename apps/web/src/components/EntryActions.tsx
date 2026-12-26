@@ -1,15 +1,16 @@
 /** What can be asked about a whole entry: that it is a duplicate, or that it should come down (CONTRACTS §19, §20). */
-import { Copy, EyeOff, Trash2 } from 'lucide-react';
+import { Copy, EyeOff, Send, Trash2 } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { EntityRef } from '../api';
+import type { EntityRef, Upstream } from '../api';
 import { displayName, kindLabel } from '../lib/format';
-import { clearCache, useApi } from '../lib/hooks';
+import { clearCache, useApi, useAsync } from '../lib/hooks';
 import { useSession } from '../lib/session';
 import { sentence } from '../lib/signin';
 import { Button, Dialog, Input, Labeled, Select, toast, type MenuItem } from '../ui';
 import { EntityPicker } from './EntityPicker';
 import { mergedToast } from './merged';
+import { SendTo } from './SendTo';
 
 type Entry = Pick<EntityRef, 'id' | 'kind' | 'name'>;
 
@@ -171,9 +172,17 @@ export function useEntryActions(entity: Entry | undefined): { items: MenuItem[];
   const contact = card?.contact?.trim();
   const navigate = useNavigate();
   const [open, setOpen] = useState<'duplicate' | 'ask' | 'write' | 'down' | null>(null);
+  const [sending, setSending] = useState<Upstream | null>(null);
+  const client = useApi();
+  // Who may send is a steward; an older server follows nothing.
+  const { data: followed } = useAsync(you?.role === 'user' && you.can?.review ? 'upstreams' : null, (signal) => client.upstreams({ signal }));
   const close = () => setOpen(null);
-  if (!entity?.id.startsWith('rbx:')) return { items: [], dialogs: null };
+  if (!entity) return { items: [], dialogs: null };
+  const send: MenuItem[] = (followed?.upstreams ?? []).flatMap((u) => (u.sends && u.state !== 'ending' ? [{ label: `Send to ${u.name}`, icon: <Send size={15} />, onSelect: () => setSending(u) }] : []));
+  const sendDialog = sending && <SendTo entity={entity} to={sending} onClose={() => setSending(null)} />;
+  if (!entity.id.startsWith('rbx:')) return { items: send, dialogs: sendDialog };
   const items: MenuItem[] = [
+    ...send,
     ...(you?.role === 'user' && you.can?.suggest ? [{ label: 'Report a duplicate', icon: <Copy size={15} />, onSelect: () => setOpen('duplicate') }] : []),
     ...(you?.can?.remove
       ? [{ label: 'Take down', icon: <Trash2 size={15} />, danger: true, onSelect: () => setOpen('down') }]
@@ -187,6 +196,7 @@ export function useEntryActions(entity: Entry | undefined): { items: MenuItem[];
     items,
     dialogs: (
       <>
+        {sendDialog}
         {open === 'duplicate' && <ReportDuplicate entity={entity} onClose={close} />}
         {open === 'ask' && <AskRemoval entity={entity} onClose={close} />}
         {open === 'write' && contact && <WhoToAsk entity={entity} contact={contact} onClose={close} />}

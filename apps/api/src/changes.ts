@@ -166,7 +166,7 @@ export async function publish(
   deps: { db: Db; writer: Writer },
   vocab: Vocab,
   body: Changes,
-  who: { userId: string; meta?: EditMeta; use?: ReadonlyMap<string, EntityRef>; then?: PeopleActor['then']; rehearsal?: boolean },
+  who: { userId: string; meta?: EditMeta; use?: ReadonlyMap<string, EntityRef>; then?: (tx: Tx, action: string | null, entities: Record<string, string>) => Promise<void>; rehearsal?: boolean },
 ): Promise<Published> {
   const ids = new Map<string, string>([...(who.use ?? [])].map(([key, ref]) => [key, ref.id]));
   const fresh = Object.entries(body.new).filter(([key]) => !ids.has(key));
@@ -204,11 +204,11 @@ export async function publish(
     meta: { note: body.note ?? null, ...who.meta },
     then: async (tx, made) => {
       action = made;
-      await who.then?.(tx, made);
+      await who.then?.(tx, made, Object.fromEntries(ids));
     },
   };
   if (claims.length) await deps.writer.write({ layer: PEOPLE_LAYER, claims }, actor);
-  else await deps.db.withView({ visible: [], writable: [] }, (tx) => who.then?.(tx, null) ?? Promise.resolve());
+  else await deps.db.withView({ visible: [], writable: [] }, (tx) => who.then?.(tx, null, Object.fromEntries(ids)) ?? Promise.resolve());
   return { entities: Object.fromEntries(ids), action };
 }
 

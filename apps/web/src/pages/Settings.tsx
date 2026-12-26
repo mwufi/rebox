@@ -12,6 +12,7 @@ import { CalendarSettings } from './settings/Calendar';
 import { FieldSettings } from './settings/Fields';
 import { GraphSettingsForm } from './settings/Graph';
 import { PeopleSettings } from './settings/People';
+import { PublicGraphSettings } from './settings/PublicGraphs';
 import { SampleEntries } from './settings/Sample';
 import { SecurityLog } from './settings/SecurityLog';
 
@@ -22,6 +23,7 @@ export function SettingsPage() {
   const { card, loading } = useSession();
   // An older server has none, and then there is no tab.
   const held = useLoad((c, signal) => c.connections({ signal }));
+  const followed = useLoad((c, signal) => c.upstreams({ signal }));
   if (loading) return <PageHeader title="Settings" />;
   const you = card?.you;
   const tabs: Tab[] = [
@@ -35,6 +37,9 @@ export function SettingsPage() {
           { id: 'graph', label: 'Graph', content: <><GraphSettingsForm /><SampleEntries /></> },
           { id: 'people', label: 'People', content: <PeopleSettings /> },
         ]
+      : []),
+    ...(followed.data && !you?.seeing && (you?.can?.manage || (you?.can?.team && followed.data.upstreams.length))
+      ? [{ id: 'public', label: 'Public graphs', content: <PublicGraphSettings upstreams={followed.data.upstreams} reload={followed.reload} /> }]
       : []),
     ...(you?.can?.manage ? [{ id: 'security', label: 'Security log', content: <SecurityLog /> }] : []),
     ...(you?.can?.vocabulary ? [{ id: 'fields', label: 'Kinds and fields', content: <FieldSettings /> }] : []),

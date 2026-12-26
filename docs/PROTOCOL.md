@@ -26,16 +26,17 @@ An app key (`rbxc_<id>_<32 hex>`, a Bearer token) lets one program act for one a
 
 | Method + path | Effect |
 | --- | --- |
-| `GET /v0/me/apps` | account: `[{id, name, source, team, reads, created_at, last_used_at}]` |
-| `POST /v0/me/apps {"name", "source?", "team?", "reads?"}` | account: → `201 {…, key}`. The key is shown once; the server keeps its sha256. At most 50 |
+| `GET /v0/me/apps` | account: `[{id, name, source, team, reads, edits, created_at, last_used_at}]` |
+| `POST /v0/me/apps {"name", "source?", "team?", "reads?", "edits?"}` | account: → `201 {…, key}`. The key is shown once; the server keeps its sha256. At most 50 |
 | `DELETE /v0/me/apps/:id` | account: ends the key at once |
 
-- `source` is the only place the key can write: `user/<account>/<source>`, and `firm/<source>` when `team` is true. Without a `source` the key only reads. `crm`, `lists`, `graphs` and `people` are taken.
+- `source` is the only place the key can write: `user/<account>/<source>`, and `firm/<source>` when `team` is true. Without a `source` it writes nothing of its own. `crm`, `lists`, `graphs` and `people` are taken.
 - `team` (default false) needs an editor, now and at every write.
 - `reads`: `own` (the default: what everyone sees, plus what this source wrote), `team` (the Team space too) or `me` (all the account sees).
-- A key opens only: `GET /v0/server`, `/v0/stats`, `/v0/predicates`, `/v0/search`, `/v0/entities…`, `/v0/changes`, `/v0/live`, `/v0/views…`; `POST /v0/query`, `/v0/match`, `/v0/graph`, `/v0/resolve`, `/v0/evidence`, `/v0/views/run`; and `POST /v0/vocabulary`, `/v0/sync`, `/v0/me/claims`, `/v0/me/forget`. Anything else is a 403, whatever the account's role. It cannot make another key.
+- `edits`: what the key does to the public graph (CONTRACTS §19). `none` (the default), `suggest` (it proposes changes, and a steward decides, whoever its account is) or `publish` (its changes count at once). It never does more than its account may, now and at every write.
+- A key opens only: `GET /v0/server`, `/v0/stats`, `/v0/predicates`, `/v0/search`, `/v0/entities…`, `/v0/changes`, `/v0/live`, `/v0/views…`; `POST /v0/query`, `/v0/match`, `/v0/graph`, `/v0/resolve`, `/v0/evidence`, `/v0/views/run`; and `POST /v0/vocabulary`, `/v0/sync`, `/v0/me/claims`, `/v0/me/forget`. One with `edits` also opens `POST /v0/edits`, `GET /v0/suggestions` and `/v0/suggestions/:id` (its account's own) and `POST /v0/suggestions/:id/withdraw`. Anything else is a 403, whatever the account's role. It cannot make another key.
 - The account's role is read on every request. Whatever ends the rest of an account's access ends its app keys.
-- `GET /v0/server` says who it is: `you.id`, `you.graph_role`, `you.local_ids`, `you.team_ids`, and `you.app` (`{id, name, source, team, reads}`).
+- `GET /v0/server` says who it is: `you.id`, `you.graph_role`, `you.local_ids`, `you.team_ids`, and `you.app` (`{id, name, source, team, reads, edits}`); `you.can.suggest` and `you.can.publish` say what the key may do.
 - An account's own token (`rbxu_…`) and a browser session work on all of these routes too.
 
 ## 2. Declare: the vocabulary
@@ -110,9 +111,27 @@ data: {"changes":[{"op":"insert","layer_id":"user/zen/sessions","subject":"local
 - 20 streams for an account, 10 for an address without one; 429 past that.
 - Without streaming, `GET /v0/changes?after=<seq>` still answers in pages. It can miss a change that was saved out of order; the stream cannot.
 
+## 5. Copy: the whole public graph
+
+A server that keeps a copy of a public graph (CONTRACTS §28) reads it here. Anyone may, without a key. A graph for its members only answers 403.
+
+- `GET /v0/copy?after=<id>&limit=<1-200>` → `{"entries": [Entry], "next": id | null}`: every entry, in the order of ids compared byte by byte. A page can hold fewer than `limit` when its entries have much to say; only `next: null` is the end.
+- `POST /v0/copy {"ids": [up to 200]}` → `{"entries": [Entry], "gone": [id], "rest": [id]}`: these entries as they are now. `gone` are not on the public graph (any more); `rest` did not fit, so ask for them again.
+
+```json
+{ "id": "rbx:person:ana", "facts": [
+  { "predicate": "name", "value": "Ana Lopez", "evidence": [{ "url": "https://example.org/ana" }] },
+  { "predicate": "worked_at", "object": "rbx:company:acme", "value": { "title": "CEO" }, "from": "2020-01-01T00:00:00.000Z" } ] }
+```
+
+- `facts` is what the graph says after weighing its sources: one answer for each fact, with up to three pieces of evidence. Facts are listed with the entry they start from, never with the one a link points at.
+- An entry merged into another has `merged_into` and no facts; the other has them all. `object` can name an entry that has been merged since.
+- Only what everyone sees is in it, whoever asks.
+- To keep a copy: take a cursor from `GET /v0/live`, read all the pages, then go on from that cursor and ask again for the `subject` of every change (and the `object_id` of a `merge` or `split`). Replace what you hold about an entry with the answer. After `reset`, read all the pages again.
+
 ## Limits and errors
 
-- Accounts and app keys: 300 writes a minute and 300 searches a minute, each app key on its own. Over it: 429 with `Retry-After` in seconds. A first load of thousands of entries fits in a few dozen requests; send them one after another.
+- Accounts and app keys: 300 writes a minute and 300 searches a minute, each app key on its own; without an account 60 and 120 for an address. `/v0/copy` counts as a search. Over it: 429 with `Retry-After` in seconds. A first load of thousands of entries fits in a few dozen requests; send them one after another.
 - Errors are `{"error", "message"}`. Retry 429 after the time it says, and 5xx and broken connections with a growing pause. Do not retry any other 4xx unchanged.
 - A member keeps at most 20 layers and 50,000 facts of their own (CONTRACTS §16); past that a write is a 409.
 - Session logs, mail and the like hold secrets. Send titles, times and names; leave contents on the machine they came from.

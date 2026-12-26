@@ -118,6 +118,7 @@ All responses are JSON. Entity references in responses are `{"id","kind","name"}
 | `POST /v0/evidence` | Inspect sources of a visible fact |
 | `POST /v0/shared-list` | Read a reviewed list snapshot with its secret link (§25) |
 | `GET /v0/live?after=` | The same as it happens, as server-sent events (§26) |
+| `GET /v0/copy?after=&limit=`, `POST /v0/copy {"ids"}` | The public graph for a server that keeps a copy (PROTOCOL.md, "Copy") |
 | `GET /v0/changes?after=0&limit=500` | `{"changes": [{seq, op, layer_id, subject, predicate, object_id, at}], "next": seq}` |
 
 Entity view:
@@ -180,7 +181,7 @@ The server stops a database statement after 30 seconds, here and in every other 
 | `POST /v0/admin/merge {"from","into","review_id?"}` | sets `entity.merged_into`, logs `merge_log`, resolves the review item and any open duplicate report of the same two, emits `change` op `merge` |
 | `POST /v0/admin/split {"id"}` | clears `merged_into`, logs, emits `split` |
 | `POST /v0/admin/review/:id/dismiss` | marks dismissed |
-| `POST /v0/admin/predicates {"predicates": [{id, subject_kinds, object_kind, cardinality, meta}]}` | adds or replaces up to 200 predicates → `{"created", "updated"}`. A kind exists once a predicate names it. An attribute cannot become an edge or the reverse (409). `meta.options` lists the values a text attribute can have; a person's edit with another value is refused, a bot's claim is not. `meta.inverse` is a link's label on the entry it points at ("Cited by"). `meta.format` says how a value reads: `percent` (12.5 is 12.5%), `rating` (1 to 5) and `currency` (with `meta.currency`, such as `USD`) on an `int` or `number`, `email` and `phone` on a `text`. A person may write "$1.2M" or "12.5%"; a value that does not fit is refused, a bot's claim is not. The card lists the formats a server knows under `field_formats`. `meta.hidden` keeps a predicate and its facts, and tells explorers to stop showing and offering it |
+| `POST /v0/admin/predicates {"predicates": [{id, subject_kinds, object_kind, cardinality, meta}]}` | adds or replaces up to 200 predicates → `{"created", "updated"}`. A kind exists once a predicate names it. An attribute cannot become an edge or the reverse (409). `meta.options` lists the values a text attribute can have; a person's edit with another value is refused, a bot's claim is not. `meta.inverse` is a link's label on the entry it points at ("Cited by"). `meta.format` says how a value reads: `percent` (12.5 is 12.5%), `rating` (1 to 5) and `currency` (with `meta.currency`, such as `USD`) on an `int` or `number`, `email` and `phone` on a `text`. A person may write "$1.2M" or "12.5%"; a value that does not fit is refused, a bot's claim is not. The card lists the formats a server knows under `field_formats`. `meta.timeline` puts its dated facts on an entry's timeline. `meta.hidden` keeps a predicate and its facts, and tells explorers to stop showing and offering it |
 | `POST /v0/admin/kinds {id, one, many, hidden}` | names a kind ("Board game", "Board games"), or hides it from explorers. A kind the graph does not have yet is made: it gets `name`, `description`, `website`, `avatar` and `related_to`, where the graph has them. 201 when made. The card lists the names under `kind_names` |
 
 Reads follow `merged_into` chains: facts of merged-away entities appear on the target; search and query return only un-merged entities.
@@ -444,6 +445,7 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 | `GET /v0/entities/:id/history?limit=&before=` | everything that happened to one entity, newest first → `{events, next}` |
 | `POST /v0/entities/:id/duplicate {"of", "note?"}` | puts the pair in the review queue (§7) → `{review_id}` |
 | `GET /v0/suggestions?status=open&mine=&limit=&before=` | stewards: everyone's; anyone else: their own → `{suggestions, next}` |
+| `GET /v0/suggestions/:id` | its author, or a steward: one of them, with `entities: {key: id}` once it is accepted: what its new things became |
 | `POST /v0/suggestions/:id/accept`, `/decline {"reason?"}` | steward. 409 once it is decided |
 | `POST /v0/suggestions/:id/withdraw` | its author |
 
@@ -689,6 +691,42 @@ App keys (§26) open the reads and `run`.
 - In `gte`, `lte`, `from`, `to` and `since` a date may be `now`, `today`, `week`, `month` or `year` (the start of each, where the person is), with an offset in `min`, `h`, `d`, `w`, `m` (months) or `y`: `today-7d`, `month-1m`, `now-15min`. It becomes a date each time the block runs. `lte` on a day includes that day.
 - A page is saved only when all its questions can be asked. The error names the block.
 - The explorer asks again a moment after something changes, and each minute.
+
+## 28. Following a public graph (migrations 0120, 0121 and 0123)
+
+A graph can keep a live copy of a public one, such as a firm's own server of an open graph, with everything private to it on top. People then ask only their own server, so the public graph never learns what they look at, and one question can span both. `apps/api/src/upstream/` holds it.
+
+| Method + path | Effect |
+| --- | --- |
+| `GET /v0/upstreams` | anyone who can read: `{upstreams: [{id, name, address, layer, state, copied, heard_at}]}`, and for an owner `error` and `skipped`. `state` is `copying` (the first time; `copied` entries so far), `live`, `stuck` (it is tried again) or `ending` |
+| `POST /v0/upstreams {"address"}` | owner: starts → 201. 400 says why the graph there cannot be followed |
+| `DELETE /v0/upstreams/:id` | owner: stops, and takes the copy out |
+
+- **What is copied** is what the public graph says (PROTOCOL.md, "Copy"), not its sources one by one. It goes to a layer of its own, `public/<name>`, by a bot of its own with trust 0.9: over other bots, under people, and under everything in a private space (§2). The first evidence of each fact is the entry's page there.
+- **Ids are the same on both.** An entry that this graph's own bots or people had under another id is merged into the copy's when a website, handle or other identity says that they are the same (§4), by the rules of §21. A private entry is joined by its own space, as always.
+- **It stays current.** The server listens to the other's stream and reads each changed entry again, so new facts, corrections, withdrawals, merges, splits and takedowns arrive within seconds. After a break it goes on where it was. One API process follows a graph at a time.
+- **This graph has the last word on itself.** A merge or split made here by a steward stands. What was taken down here (§20) stays out.
+- **When something goes there, it goes here,** with one exception: an entry somebody here has said something about stays, with what they said and no more, so it may have no name.
+- **Words.** Kinds and fields the other graph has are added here. A field that exists here with another shape is left out and listed under `skipped`.
+- **Who is answering.** The graph has to prove its identity (§15) when it is added, and again before each connection. Another graph at the same address is not read. The address must be https and public, except in development.
+- Only a graph that is open to everyone can be followed. Following says nothing about this one: no key, no name.
+
+**Sending back.** A person can pick facts from here and send them to the public graph.
+
+| Method + path | Effect |
+| --- | --- |
+| `PUT /v0/upstreams/:id/key {"key"}` | owner: an app key made there with `edits` (PROTOCOL.md, "Connect"), or null to forget it. It is tried there first. For an owner the list then has `key: {name, can, error}`, and for the team `sends`: `suggest`, `publish` or null. The key itself is never shown again |
+| `GET /v0/upstreams/:id/offers?entity=` | steward: `{entity, page, as, why, offers: [{key, op, predicate, value, object, valid_from, valid_to, layer, now, why, waiting}]}` |
+| `POST /v0/upstreams/:id/send {"entity", "keys", "as", "note?", "source?"}` | steward: sends the offers with these keys → 201, as one of `sent` |
+| `GET /v0/upstreams/:id/sent?entity=&before=` | team: `{sent: [{id, entity, facts, note, source, status, reason, page, by, at}], next}` |
+| `POST /v0/upstreams/:id/sent/:n/withdraw` | steward: takes back a suggestion nobody has decided on |
+
+- **The role is the key's.** With a key that suggests, or whose account may not do more, each send is a suggestion that a steward there decides on (§19). With one that publishes, of an editor or owner there, it counts at once. `as` is what the person was told; when the key's role has changed, the answer is a 409 `other_role` and nothing is sent.
+- **Nothing leaves by itself.** Offers are what the caller sees here about one entry that the public graph does not say, or says otherwise (`now`); `layer` says who sees it today. An offer with `op: "remove"` is a fact of theirs that somebody here has said is wrong. Only the offers named in `keys` are sent, with the note and source the person typed. Who sent it and where the fact came from stay here. A `key` changes with the fact, so nobody sends what they have not seen (409 `changed`).
+- **What cannot go** has a `why`: `no_field` (the graph there has no such field, or it is private), `no_object` (the entry it links to is not there; send that first), and for the whole entry `no_kind`.
+- **An entry that is only here** goes as a new one, and then its name has to be among what is sent. Once it is there and copied, the two are one entry here, with what stayed private on top. When the graph there has it already, the two are joined at once and the answer is a 409 `exists`.
+- **Status** is `waiting`, `accepted`, `declined` (with their `reason`), `withdrawn`, `published`, `sending` (no answer came, so it may have arrived) or `lost` (the key used now cannot see that suggestion). The server asks about waiting ones as long as it follows the graph.
+- Only a person can send: not an assistant, an app or a bot. The security log records each send, without what was in it. A takedown here (§20) deletes the record of what was sent about the entry, not what is there.
 
 ## 50. Starter templates (migration 0051)
 
