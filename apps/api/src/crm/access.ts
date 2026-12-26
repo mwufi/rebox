@@ -56,7 +56,7 @@ export async function openSpace(db: Db, identity: () => Promise<Identity>, p: Pr
     idPrefix: team ? TEAM_ID_PREFIX : localIdPrefix(account),
     // With the layer in it, the same company in someone else's space says nothing about its id here.
     digest: (seed) => me.digest(`${layer}\n${seed}`),
-    actor: { kind: 'user', userId: account, team: can(p, 'closed').team, visible },
+    actor: { kind: 'user', userId: account, team: can(p, 'closed').team, limited: p.graphRole === 'member', visible },
   };
 }
 
@@ -70,7 +70,7 @@ export function serverSpace(me: Identity, actor: string): Space {
     view: { visible: [TEAM_LAYER], writable: [TEAM_LAYER] },
     idPrefix: TEAM_ID_PREFIX,
     digest: (seed) => me.digest(`${TEAM_LAYER}\n${seed}`),
-    actor: { kind: 'user', userId: actor, team: true, visible: [TEAM_LAYER] },
+    actor: { kind: 'user', userId: actor, team: true, limited: false, visible: [TEAM_LAYER] },
   };
 }
 

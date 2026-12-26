@@ -19,7 +19,7 @@ import { connected } from './assistants.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, RouteDeps } from '../app.js';
-import { actorId, can, GRAPH_ROLES, newUserToken, privateLayers, requireCan, requireRole, liveSession, teamAccounts, USER_ID_RE, type GraphRole, type Principal } from '../auth.js';
+import { actorId, can, forbidden, GRAPH_ROLES, newUserToken, privateLayers, requireCan, requireRole, liveSession, teamAccounts, USER_ID_RE, type GraphRole, type Principal } from '../auth.js';
 import { toCsv } from '../crm/csv.js';
 import { NO_VIEW, type Tx } from '../db.js';
 import { claimStates, recordEdits, type ClaimKey } from '../edits.js';
@@ -86,8 +86,8 @@ const SIGN_INS = (tx: Tx) => tx`(
   select coalesce(jsonb_agg(jsonb_build_object('provider', i.provider, 'email', i.email) order by i.created_at), '[]')
   from account_identity i where i.account_id = account.id) as sign_ins`;
 
-async function accountActor(deps: RouteDeps, p: Principal): Promise<AccountActor> {
-  return { kind: 'user', userId: p.viewer!, team: can(p, 'closed').team, visible: await privateLayers(deps.db, p) };
+export async function accountActor(deps: RouteDeps, p: Principal): Promise<AccountActor> {
+  return { kind: 'user', userId: p.viewer!, team: can(p, 'closed').team, limited: p.graphRole === 'member', visible: await privateLayers(deps.db, p) };
 }
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
@@ -96,12 +96,18 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   return r.data;
 }
 
+/** A key for one source leaves every other layer alone. */
+function requireOwnSource(p: Principal, layer: string): void {
+  if (p.app && parseLayer(layer)?.source !== p.app.source) throw forbidden(p.app.source ? `this key writes only the source ${p.app.source}` : 'this key only reads');
+}
+
 export function accountRoutes(deps: RouteDeps) {
   const { audit, config, db, writer } = deps;
   const SESSIONS = (tx: Tx) => tx`(select count(*)::int from account_session s where s.account_id = account.id and ${liveSession(tx, config.idleMinutes)}) as sessions`;
-  const accounts = (tx: Tx) => tx<(AccountRow & { sign_ins: SignIn[]; sessions: number; assistants: string[]; has_token: boolean; token_used_at: Date | null })[]>`
+  const accounts = (tx: Tx) => tx<(AccountRow & { sign_ins: SignIn[]; sessions: number; assistants: string[]; apps: string[]; has_token: boolean; token_used_at: Date | null })[]>`
     select ${COLS(tx)}, ${SIGN_INS(tx)}, ${SESSIONS(tx)}, token_hash is not null as has_token, token_used_at,
-           array(select s.name from assistant s where s.account_id = account.id and s.sees <> 'everyone' and ${connected(tx)} order by s.created_at) as assistants
+           array(select s.name from assistant s where s.account_id = account.id and s.sees <> 'everyone' and ${connected(tx)} order by s.created_at) as assistants,
+           array(select p.name from app p where p.account_id = account.id order by p.created_at) as apps
     from account order by id`;
   const app = new Hono<AppEnv>();
   const json = (c: { req: { json(): Promise<unknown> } }) =>
@@ -131,19 +137,19 @@ export function accountRoutes(deps: RouteDeps) {
   app.get('/v0/admin/users', async (c) => {
     requireCan(c.get('principal'), 'manage');
     const rows = await db.withView(NO_VIEW, accounts);
-    return c.json(rows.map((r) => ({ ...present(r), sign_ins: r.sign_ins, sessions: r.sessions, has_token: r.has_token, token_used_at: r.token_used_at?.toISOString() ?? null, assistants: r.assistants })));
+    return c.json(rows.map((r) => ({ ...present(r), sign_ins: r.sign_ins, sessions: r.sessions, has_token: r.has_token, token_used_at: r.token_used_at?.toISOString() ?? null, assistants: r.assistants, apps: r.apps })));
   });
 
   app.get('/v0/admin/users.csv', async (c) => {
     requireCan(c.get('principal'), 'manage');
-    const lines: unknown[][] = [['Account', 'Name', 'Role', 'Access', 'Signs in with', 'Email', 'Browsers signed in', 'API token', 'Token last used', 'Assistants', 'Last seen', 'Added']];
+    const lines: unknown[][] = [['Account', 'Name', 'Role', 'Access', 'Signs in with', 'Email', 'Browsers signed in', 'API token', 'Token last used', 'Assistants', 'Apps', 'Last seen', 'Added']];
     await db.withView(NO_VIEW, async (tx) => {
       await audit.record(tx, c, { action: 'people.exported' });
       for (const r of await accounts(tx)) {
         const each = (f: keyof SignIn) => r.sign_ins.map((s) => s[f]).filter(Boolean).join(', ');
         lines.push([
           r.id, r.name, r.role, r.status, each('provider') || 'link', each('email'), r.sessions, r.has_token ? 'yes' : 'no',
-          r.token_used_at?.toISOString(), r.assistants.join(', '), r.last_seen_at?.toISOString(), r.created_at.toISOString(),
+          r.token_used_at?.toISOString(), r.assistants.join(', '), r.apps.join(', '), r.last_seen_at?.toISOString(), r.created_at.toISOString(),
         ]);
       }
     });
@@ -232,7 +238,9 @@ export function accountRoutes(deps: RouteDeps) {
   app.post('/v0/me/claims', async (c) => {
     const p = c.get('principal');
     requireRole(p, 'user');
-    return c.json(await writer.write(await json(c), await accountActor(deps, p)));
+    const body = await json(c);
+    if (p.app) requireOwnSource(p, String((body as { layer?: unknown } | null)?.layer));
+    return c.json(await writer.write(body, await accountActor(deps, p)));
   });
 
   app.get('/v0/team', async (c) => {
@@ -246,6 +254,7 @@ export function accountRoutes(deps: RouteDeps) {
     const body = parse(forgetBody, await json(c));
     const layer = parseLayer(body.layer);
     if (!layer) throw badRequest('layer: must be user/<you>/<source> or firm/<source>');
+    requireOwnSource(p, body.layer);
     const actor = await accountActor(deps, p);
     requireLayerWrite(actor, layer);
     const details: ErrorDetail[] = [];

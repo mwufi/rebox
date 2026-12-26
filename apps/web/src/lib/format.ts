@@ -55,10 +55,14 @@ export function hostOf(url: string): string {
 /** Fields whose number is a year, which takes no thousands separator. */
 export const YEARLIKE = /year|date|publish|born|died/;
 
+/** A time to the minute or finer, with its zone. It is shown in the reader's own. */
+const MOMENT = /^\d{4}-\d\d-\d\dT\d\d:\d\d[\d:.]*(Z|[+-]\d\d:?\d\d)$/;
+const moment = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+
 export function valueText(v: unknown): string {
   if (v === null || v === undefined) return '';
   if (Array.isArray(v)) return v.map(valueText).join(', ');
-  if (typeof v === 'string') return v;
+  if (typeof v === 'string') return MOMENT.test(v) && !Number.isNaN(Date.parse(v)) ? moment.format(new Date(v)) : v;
   if (typeof v === 'number') return Number.isInteger(v) ? v.toLocaleString('en-US', { useGrouping: v >= 10000 }) : String(v);
   if (typeof v === 'boolean') return v ? 'Yes' : 'No';
   return JSON.stringify(v);

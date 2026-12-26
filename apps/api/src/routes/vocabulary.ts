@@ -10,9 +10,9 @@ import { FORMATS, type Format } from '../vocab.js';
 
 const MAX_PREDICATES = 200;
 /** What every kind of entry can say about itself, where the graph has the field. */
-const SHARED = ['name', 'description', 'website', 'avatar', 'related_to'];
+export const SHARED = ['name', 'description', 'website', 'avatar', 'related_to'];
 /** Kinds people keep for themselves. */
-const OWN = ['list', 'graph', 'view'];
+export const OWN = ['list', 'graph', 'view'];
 const kind = z.string().regex(/^[a-z]+$/, 'must match [a-z]+');
 const meta = z
   .object({
@@ -32,7 +32,7 @@ const meta = z
   .strict();
 const NUMBERS = ['int', 'number'];
 const FORMATTED: Record<Format, string[]> = { percent: NUMBERS, rating: NUMBERS, currency: NUMBERS, email: ['text'], phone: ['text'] };
-const predicate = z
+export const predicate = z
   .object({
     id: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/, 'must match [a-z][a-z0-9_]*'),
     subject_kinds: z.array(kind).min(1).max(30),
@@ -50,17 +50,21 @@ const predicate = z
 const body = z.object({ predicates: z.array(z.unknown()).min(1).max(MAX_PREDICATES) }).strict();
 
 const title = z.string().trim().min(1).max(60);
-const kindBody = z.object({ id: kind.max(40), one: title, many: title, hidden: z.boolean().default(false) }).strict();
+export const kindBody = z.object({ id: kind.max(40), one: title, many: title, hidden: z.boolean().default(false) }).strict();
 
-type PredicateIn = z.infer<typeof predicate>;
+export type PredicateIn = z.infer<typeof predicate>;
 
 function parseBody(raw: unknown): PredicateIn[] {
   const parsed = body.safeParse(raw);
   if (!parsed.success) throw badRequest(parsed.error.issues.map((i) => i.message).join('; '));
+  return parsePredicates(parsed.data.predicates);
+}
+
+export function parsePredicates(items: unknown[]): PredicateIn[] {
   const details: ErrorDetail[] = [];
   const out: PredicateIn[] = [];
   const seen = new Set<string>();
-  parsed.data.predicates.forEach((item, index) => {
+  items.forEach((item, index) => {
     const r = predicate.safeParse(item);
     if (!r.success) {
       details.push({ index, message: r.error.issues.map((i) => [i.path.join('.'), i.message].filter(Boolean).join(': ')).join('; ') });

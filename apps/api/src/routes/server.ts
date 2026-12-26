@@ -31,10 +31,11 @@ export function serverRoutes(deps: RouteDeps) {
       you.avatar = account?.avatar ?? null;
       you.graph_role = p.graphRole;
       you.layers = await privateLayers(db, p);
+      if (p.app) you.app = p.app;
       if (p.asTeam) you.seeing = 'team';
       else you.local_ids = localIdPrefix(p.viewer!);
       if (can(p, s.writes).team) you.team_ids = TEAM_ID_PREFIX;
-      you.spaces = [...(can(p, s.writes).team ? ['team'] : []), ...(p.asTeam ? [] : ['me'])];
+      you.spaces = p.app ? [] : [...(can(p, s.writes).team ? ['team'] : []), ...(p.asTeam ? [] : ['me'])];
     }
     if (can(p, s.writes).review) you.waiting = await db.withView(NO_VIEW, waiting);
     const me = await identity();
