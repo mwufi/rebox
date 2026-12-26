@@ -916,3 +916,50 @@ def test_conflicting_stable_ids_in_a_single_input_do_not_mint_a_person(resolver)
     res = resolver.resolve([ci(person(x_id=["123", "456"]), "headline", "Unknown")])
     assert not res.claims and res.stats["rejected"] == 1
     assert "x_id" in res.rejected[0][1]
+
+
+def test_a_shared_email_does_not_join_people_with_different_accounts(resolver, owner):
+    seed(owner, "rbx:person:mina", "person", ("email", "lees@family.test"), ("github", "mina"))
+    joon = person(name="Joon", email="lees@family.test", github="joon")
+    res = resolver.resolve([ci(joon, "headline", "Founder")])
+    assert not res.claims and res.reviews[0].entity_ids == ["rbx:person:mina"]
+    assert res.reviews[0].evidence[0]["why"] == "different github"
+    # One account in common settles it, and so does having nothing that differs.
+    for ref in (
+        person(email="lees@family.test", github=["mina", "mina-work"]),
+        person(email="lees@family.test", linkedin="https://linkedin.com/in/mina"),
+        person(email="lees@family.test"),
+    ):
+        assert resolver.resolve([ci(ref, "headline", "x")]).claims[0].subject_id == "rbx:person:mina"
+
+
+def test_an_account_says_who_it_is_whoever_shares_the_address(resolver, owner):
+    seed(owner, "rbx:person:mina", "person", ("email", "lees@family.test"), ("github", "mina"))
+    seed(owner, "rbx:person:joon", "person", ("github", "joon"))
+    joon = person(email="lees@family.test", github="joon")
+    res = resolver.resolve([ci(joon, "headline", "Founder")])
+    assert res.claims[0].subject_id == "rbx:person:joon" and not res.reviews
+    assert res.logs[0].evidence[-1]["why"] == "different github"
+
+
+@pytest.mark.parametrize("same_batch", [False, True])
+def test_a_namesake_colleague_with_another_account_is_held(resolver, owner, same_batch):
+    seed(owner, "rbx:company:shop", "company", ("domain", "shop.test"))
+    shop = company(domain="shop.test")
+    first = person(name="Sam", github="sam-ceo", ctx=[shop])
+    second = person(name="Sam", github="sam-dev", ctx=[shop])
+    claims = [ci(first, "founded", obj=shop), ci(second, "headline", "Engineer")]
+    if not same_batch:
+        seed(owner, "rbx:person:sam", "person", ("name", "Sam"), ("github", "sam-ceo"))
+        owner.execute(
+            "insert into claim (layer_id, subject, predicate, object_id, source_ref) "
+            "values ('public/manual', 'rbx:person:sam', 'founded', 'rbx:company:shop', 'job')"
+        )
+        claims = claims[1:]
+    res = resolver.resolve(claims)
+    assert res.stats["review"] == 1 and not [c for c in res.claims if c.predicate == "headline"]
+    # Another kind of account is no contradiction: this is how profiles get filled in.
+    res = resolver.resolve(
+        [*claims[:-1], ci(person(name="Sam", hn_user="sam", ctx=[shop]), "headline", "Founder")]
+    )
+    assert res.stats["review"] == 0 and res.stats["matched"] >= 1

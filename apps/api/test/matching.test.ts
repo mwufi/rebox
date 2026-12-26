@@ -78,6 +78,19 @@ describe('Identity across sources', () => {
     expect(w.status).toBe(200);
     expect((await resolve({ github: 'everyone' })).body).toMatchObject({ status: 'unmatched', ignored: ['github'], candidates: [] });
   });
+  it('does not join two people with one address and different accounts', async () => {
+    const [mina, joon, lees] = [uid('person'), uid('person'), `${uid('person').split(':').pop()}@family.test`];
+    const page = (who: string) => `https://linkedin.com/in/${who.split(':').pop()}`;
+    await t.write('public/lookup', [nameClaim(mina, 'Mina Lee'), key(mina, 'linkedin', page(mina)), nameClaim(joon, 'Joon Lee'), key(joon, 'linkedin', page(joon))]);
+    await t.owner`insert into claim(layer_id,subject,predicate,value,source_ref) values ('user/alex/keys',${mina},'email',${t.owner.json(lees)},'lees')`;
+    const ask = (keys: Record<string, string>) => resolve({ email: lees, ...keys }, undefined, { 'x-rebox-viewer': 'alex' });
+    expect((await ask({ linkedin: page('someone-else') })).body).toMatchObject({ status: 'review', id: null, candidates: [{ entity: { id: mina }, conflicts: ['linkedin'] }] });
+    // Joon's own page says who it is, whoever else has the address.
+    expect((await ask({ linkedin: page(joon) })).body).toMatchObject({ status: 'matched', id: joon });
+    expect((await ask({ linkedin: page(mina) })).body.id).toBe(mina);
+    expect((await ask({ github: 'mina-lee' })).body.id).toBe(mina);
+    expect((await ask({})).body.id).toBe(mina);
+  });
   it('only matches identifiers the viewer can see, including retractions', async () => {
     const headers = { 'x-rebox-viewer': 'alex' };
     const mail = { email: 'alex@startup.test' };
