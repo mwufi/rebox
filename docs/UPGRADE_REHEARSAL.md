@@ -10,6 +10,8 @@ What happens when a server from before the programmable graph moves to a later v
 | `d2d7e28` (PR 124) | `42253d7` (PR 131) | 0081 to 0123, 14 of them | 201,031 | 52 of 52 |
 | `d2d7e28` (PR 124) | `a1f39a3` (PR 127) | 0081 to 0095, 7 of them | 2,041 | 51 of 51 |
 | `a1f39a3` (PR 127) | `42253d7` (PR 131) | 0100 to 0123, 7 of them | 2,041 | 51 of 51 |
+| `d2d7e28` (PR 124) | `8ddf874` (the safer upgrade command) | 0081 to 0140, 16 of them | 2,041 | 52 of 52 |
+| `89e9522` (the safer upgrade command) | `8ddf874` | none; it tests the command | 2,041 | 53 of 53 |
 
 Run on 26 December 2026. The times and sizes below are from the first row.
 
