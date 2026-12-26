@@ -734,7 +734,7 @@ A graph can keep a live copy of a public one, such as a firm's own server of an 
 - **Ids are the same on both.** An entry that this graph's own bots or people had under another id is merged into the copy's when a website, handle or other identity says that they are the same (§4), by the rules of §21. A private entry is joined by its own space, as always.
 - **It stays current.** The server listens to the other's stream and reads each changed entry again, so new facts, corrections, withdrawals, merges, splits and takedowns arrive within seconds. After a break it goes on where it was. One API process follows a graph at a time.
 - **This graph has the last word on itself.** A merge or split made here by a steward stands. What was taken down here (§20) stays out.
-- **When something goes there, it goes here,** with one exception: an entry somebody here has said something about stays, with what they said and no more, so it may have no name.
+- **When something goes there, it goes here,** also when all that was said about it is withdrawn, with one exception: an entry somebody here has said something about stays, with what they said and no more, so it may have no name.
 - **Words.** Kinds and fields the other graph has are added here. A field that exists here with another shape is left out and listed under `skipped`.
 - **Who is answering.** The graph has to prove its identity (§15) when it is added, and again before each connection. Another graph at the same address is not read. The address must be https and public, except in development.
 - Only a graph that is open to everyone can be followed. Following says nothing about this one: no key, no name.
