@@ -29,6 +29,9 @@ For every entity described by an ``EntityRef`` the resolver decides, in order (C
      it; other identity-less refs (short company names too) are scoped to their record. If
      the id already exists (an earlier run minted it), it is a match, not a new entity.
 
+A person held for review is kept in ``held_identity`` with the exact version of the record. What a
+reviewer decides about that version comes before all passes (``held.py`` applies it).
+
 Every decision becomes a ``resolution_log`` row. A batch-local cache makes one batch resolve
 consistently. Only reuse unambiguous keys. An identity-less (kind, name, context)
 is local to its source record. Convergent company names have their own cache (pass 3/4).
@@ -46,6 +49,8 @@ Usage::
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -200,6 +205,21 @@ class ReviewRow:
     kind: str = "ambiguous_match"
 
 
+# Which person of which record: (record, fingerprint of the ref).
+PersonKey = tuple[str, str]
+
+
+@dataclass
+class Held:
+    """A person nothing was written about, for ``held_identity`` (CONTRACTS §8, "Held people")."""
+
+    record: str
+    fingerprint: str
+    entity_id: str  # the entry it gets once somebody decides
+    identity: dict[str, Any]
+    review: ReviewRow
+
+
 @dataclass
 class Resolution:
     # Keep the originating input even for generated names and repeated source refs.
@@ -207,6 +227,10 @@ class Resolution:
     logs: list[LogRow] = field(default_factory=list)
     reviews: list[ReviewRow] = field(default_factory=list)
     rejected: list[tuple[str, str]] = field(default_factory=list)  # (source_ref, reason)
+    held: dict[PersonKey, Held] = field(default_factory=dict)
+    # What each person or author was found to be: the entry, the candidates when held, () when new.
+    people: dict[PersonKey, tuple[str, ...]] = field(default_factory=dict)
+    versions: Mapping[str, str] = field(default_factory=dict)  # record -> content hash
 
     @property
     def claims(self) -> list[ClaimWrite]:
@@ -280,6 +304,11 @@ class _Batch:
     keyed_names: dict[str, set[str]] = field(default_factory=dict)
     keyed_facts: dict[str, tuple[bool, set[str]]] = field(default_factory=dict)  # id -> (wikidata, domains)
     by_folded: dict[str, Resolved] = field(default_factory=dict)
+    # People a reviewer decided about -> the entry of their own: for these versions of the records,
+    # and for any version.
+    settled: dict[PersonKey, str] = field(default_factory=dict)
+    own: dict[PersonKey, str] = field(default_factory=dict)
+    reviewed: dict[PersonKey, Resolved] = field(default_factory=dict)  # where they went in this batch
     res: Resolution = field(default_factory=Resolution)
 
 
@@ -315,6 +344,12 @@ class _Ref:
         return None
 
     @property
+    def fingerprint(self) -> str:
+        """Tells the people of one record apart, whatever order they come in."""
+        what = json.dumps([self.kind, self.name_key, self.pairs], ensure_ascii=False)
+        return hashlib.sha256(what.encode("utf-8")).hexdigest()[:32]
+
+    @property
     def mints_by_name(self) -> bool:
         """Pass 3/4 may converge this ref without a safe keyed target: match a name-only
         company, or mint from the folded name. Short one-word names ("base") may not."""
@@ -336,15 +371,25 @@ class Resolver:
 
     # ── public API ──
 
-    def resolve(self, items: Sequence[ClaimInput | tuple[str, ClaimInput]]) -> Resolution:
+    def resolve(
+        self,
+        items: Sequence[ClaimInput | tuple[str, ClaimInput]],
+        versions: Mapping[str, str] | None = None,
+        settle: Mapping[PersonKey, str] | None = None,
+    ) -> Resolution:
         """Resolve one batch. Items are ``(record_external_id, claim)`` or bare claims.
 
         The record id scopes identity-less mints (see ``_mint``); for a bare claim its
-        ``source_ref`` is used instead.
+        ``source_ref`` is used instead. ``versions`` (record -> content hash) lets what a reviewer
+        decided about exactly that version stand, and lets a held person be decided about.
+        ``settle``: a decision that is being applied now.
         """
         pairs = [(c.source_ref, c) if isinstance(c, ClaimInput) else c for c in items]
         with self.db.view(also=self.also_visible) as conn:
             batch = _Batch(conn=conn)
+            batch.res.versions = dict(versions or {})
+            self._load_settled(batch)
+            batch.settled.update(settle or {})
             self._prefetch(batch, (c for _, c in pairs))
             for record, claim in pairs:
                 try:
@@ -355,8 +400,24 @@ class Resolver:
             self._add_name_claims(batch)
         return batch.res
 
+    def _load_settled(self, batch: _Batch) -> None:
+        versions = batch.res.versions
+        if not versions:
+            return
+        rows = batch.conn.execute(
+            """select external_id, content_hash, fingerprint, entity_id from held_identity
+                where layer_id = rebox_work_layer() and source = %s and external_id = any(%s::text[])
+                  and status = 'applied' order by id""",
+            (self.source, list(versions)),
+        ).fetchall()
+        for row in rows:
+            person = (row["external_id"], row["fingerprint"])
+            batch.own[person] = row["entity_id"]
+            if versions[row["external_id"]] == row["content_hash"]:
+                batch.settled[person] = row["entity_id"]
+
     def commit(self, res: Resolution) -> None:
-        """Persist resolution_log rows and (de-duplicated) open review items."""
+        """Persist resolution_log rows, (de-duplicated) open review items and held people."""
         with self.db.view(also=self.also_visible) as conn:
             if res.logs:
                 with conn.cursor() as cur:
@@ -396,6 +457,52 @@ class Resolver:
                         "once": rv.kind == "possible_duplicate",
                     },
                 )
+            self._commit_held(conn, res)
+
+    def _commit_held(self, conn: psycopg.Connection, res: Resolution) -> None:
+        """Ask about the people held in these versions, and about no earlier version any more.
+        A decision that waits to be applied is left alone: that run checks it itself."""
+        if not res.versions:
+            return
+        conn.execute(
+            """update held_identity h set status = 'superseded', target = null, decided_by = null,
+                      decided_at = null, note = case when h.content_hash = v.hash
+                        then 'no longer in doubt' else 'the record has changed' end
+                 from unnest(%s::text[], %s::text[]) as v(record, hash)
+                where h.layer_id = rebox_work_layer() and h.source = %s and h.external_id = v.record
+                  and (h.status = 'open' and not (h.content_hash = v.hash
+                                                  and h.external_id || ' ' || h.fingerprint = any(%s::text[]))
+                       or h.status = 'decided' and h.content_hash <> v.hash)""",
+            (
+                list(res.versions),
+                list(res.versions.values()),
+                self.source,
+                [f"{record} {fingerprint}" for record, fingerprint in res.held],
+            ),
+        )
+        for h in res.held.values():
+            conn.execute(
+                """insert into held_identity (review_id, source, external_id, content_hash, fingerprint,
+                                              entity_id, identity, candidates)
+                   select max(id), %(source)s, %(record)s, %(hash)s, %(fingerprint)s, %(entity)s,
+                          %(identity)s, %(ids)s::text[]
+                     from review_item where status = 'open' and kind = %(kind)s
+                      and layer_id = rebox_work_layer() and entity_ids = %(ids)s::text[]
+                   on conflict (layer_id, source, external_id, content_hash, fingerprint) do update
+                      set review_id = excluded.review_id, candidates = excluded.candidates, status = 'open',
+                          note = case when held_identity.status = 'open' then held_identity.note end
+                    where held_identity.status in ('open', 'superseded')""",
+                {
+                    "source": self.source,
+                    "record": h.record,
+                    "hash": res.versions[h.record],
+                    "fingerprint": h.fingerprint,
+                    "entity": h.entity_id,
+                    "identity": Jsonb(h.identity),
+                    "ids": h.review.entity_ids,
+                    "kind": h.review.kind,
+                },
+            )
 
     # ── claims ──
 
@@ -496,14 +603,21 @@ class Resolver:
         if r.conflicting_key:
             raise RejectedClaim(f"multiple {r.conflicting_key} values for one {r.kind}")
         context_ids = self._context_ids(batch, r, record)
+        person = (record, r.fingerprint) if r.kind in PEOPLE else None
+        if person in batch.reviewed:
+            return batch.reviewed[person]
+        own = batch.settled.get(person) if person else None
 
-        cached = self._cached(batch, r, context_ids, record)
+        cached = None if own or person in batch.own else self._cached(batch, r, context_ids, record)
         if cached is not None:
+            if person:
+                batch.res.people.setdefault(person, (cached.id,))
             return cached  # decided (and logged) earlier in this batch
 
         ignored: dict[Pair, dict[str, Any]] = {}
         d = (
-            self._hard_keys(batch, r, ignored)
+            (self._reviewed(batch, own) if own else None)
+            or self._hard_keys(batch, r, ignored)
             or self._scoped_fuzzy(batch, r, context_ids)
             or self._company_name(batch, r)
             or self._mint(batch, r, record, ignored)
@@ -527,7 +641,23 @@ class Resolver:
         )
         if d.review is not None:
             batch.res.reviews.append(d.review)
+        if person:
+            found = () if d.resolved.minted else (d.resolved.id,)
+            batch.res.people.setdefault(person, tuple(d.review.entity_ids) if hold and d.review else found)
         if hold:
+            if person and record in batch.res.versions and d.review is not None:
+                batch.res.held.setdefault(
+                    person,
+                    Held(
+                        record=record,
+                        fingerprint=r.fingerprint,
+                        entity_id=mint_id(
+                            r.kind, {}, self.source, f"{record}#held:{r.fingerprint}", layer=self.layer
+                        ),
+                        identity={"kind": r.kind, "name": r.name, "keys": [list(p) for p in r.pairs]},
+                        review=d.review,
+                    ),
+                )
             raise RejectedClaim(f"ambiguous {r.kind} identity, queued for review")
         if r.name_key:
             batch.names.setdefault(d.resolved.id, set()).add(r.name_key)
@@ -545,7 +675,22 @@ class Resolver:
             batch.minted.setdefault(d.resolved.id, (record, ref, evidence))
             batch.known.setdefault(d.resolved.id, Candidate(d.resolved.id, r.kind, None))
         self._remember(batch, r, context_ids, record, d.resolved)
-        return d.resolved
+        # What the record says stays on the entry of its own when that was merged, so that a split
+        # still takes all of it back.
+        own = own or (batch.own.get(person) if person else None)
+        if person is None or own is None:
+            return d.resolved
+        root = self._canonicalize(batch, [own]).get(own)
+        joined = root is not None and root.id == d.resolved.id
+        batch.reviewed[person] = Resolved(own, minted=False) if joined else d.resolved
+        return batch.reviewed[person]
+
+    def _reviewed(self, batch: _Batch, own: str) -> _Decision:
+        """A person decided: the entry of their own, or what it has been merged into since."""
+        existing = self._canonicalize(batch, [own]).get(own)
+        resolved = Resolved(existing.id, minted=False) if existing else Resolved(own, minted=True)
+        evidence = [{"pass": "reviewed", "entity": own}]
+        return _Decision(resolved, "matched" if existing else "minted", 1.0, evidence)
 
     def _context_ids(self, batch: _Batch, r: _Ref, record: str) -> tuple[str, ...]:
         """Ids of the ref's context entities that already exist (in the DB or this batch).

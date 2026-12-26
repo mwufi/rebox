@@ -117,6 +117,8 @@ class FakeWriter:
                     "/internal/workers": writer.register,
                     "/internal/runs": writer.open_run,
                 }
+                if m := re.fullmatch(r"/internal/held/(\d+)/written", self.path):
+                    return self._dispatch(lambda _: writer.held_written(int(m.group(1))))
                 if self.path not in routes:
                     return self._send(404, {"error": "not_found"})
                 return self._dispatch(routes[self.path], claims=self.path == "/internal/claims")
@@ -221,6 +223,25 @@ class FakeWriter:
                 (body.get("trust"), Jsonb(body.get("config") or {}), worker_id),
             )
         return self.get_worker(worker_id)
+
+    def held_written(self, held_id: int) -> dict[str, Any]:
+        """Joins the entry of a settled person to the chosen one (apps/api/src/held.ts does more)."""
+        with psycopg.connect(self.app_url) as conn, conn.transaction():
+            conn.execute(
+                """select rebox_set_view(p.ids, p.ids)
+                     from (select array_agg(id) as ids from layer where scope = 'public') p"""
+            )
+            conn.execute(
+                """update entity e set merged_into = coalesce(m.root, h.target)
+                     from held_identity h left join entity_merge m on m.member = h.target
+                    where h.id = %s and h.status = 'decided' and h.target is not null and e.id = h.entity_id
+                      and e.id <> coalesce(m.root, h.target)""",
+                (held_id,),
+            )
+            conn.execute(
+                "update held_identity set status = 'applied', applied_at = now() where id = %s", (held_id,)
+            )
+        return {"status": "applied"}
 
     def open_run(self, body: Any) -> dict[str, Any]:
         with psycopg.connect(self.app_url) as conn, conn.transaction():
