@@ -24,6 +24,7 @@
     "@hono/node-server": "2.2.0",
     "@modelcontextprotocol/server": "2.6.0",
     "hono": "4.13.28",
+    "ical.js": "2.2.1",
     "openid-client": "6.9.1",
     "postgres": "3.4.9",
     "zod": "4.6.7"

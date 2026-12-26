@@ -102,6 +102,12 @@ A new graph is empty and nothing writes to it by itself. To fill it from the out
 
 `docs/SOURCES.md` says what each source fetches and which ones need a key.
 
+## Calendars
+
+Anyone on the team can connect their own calendar in **Settings > Calendar** with its private link (in Google Calendar on a computer: Settings, the calendar, Integrate calendar, Secret address in iCal format). Entries then show who met them and when. The team sees no titles unless the person shares them.
+
+The server reads each calendar every hour, straight from the internet over HTTPS. The links are stored in the database, so they are in its backups too. A person can reset their link in Google at any time.
+
 ## Alerts
 
 Rebox checks itself every five minutes: did the backups work, are the bots running, is the disk filling up, is somebody trying to get in. Give it a web address to tell you:

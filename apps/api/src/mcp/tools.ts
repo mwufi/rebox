@@ -3,7 +3,8 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { can, type Principal } from '../auth.js';
 import type { Card } from '../crm/cards.js';
-import type { Note, Task } from '../crm/notes.js';
+import type { Note } from '../crm/notes.js';
+import type { entryPanel } from '../crm/entries.js';
 import type { loadSettings } from '../crm/settings.js';
 import { entriesIn, holdsEntries, MAX_RATING, type Field } from '../crm/values.js';
 import type { EntityRef } from '../entities.js';
@@ -174,7 +175,7 @@ export function graphServer({ ask, graph, vocab, p, origin, version }: Graph): M
       const e = 'entity' in answer ? answer.entity : answer;
       // The team keeps nothing about an entry that only this person can see.
       const mine = (await load()).filter((s) => s.space === 'me' || whoSeesId(e.id) !== WHO.me);
-      const panels: { owner: string | null; values: Record<string, unknown>; cards: Card[]; notes: Note[]; tasks: Task[] }[] = await Promise.all(
+      const panels: Awaited<ReturnType<typeof entryPanel>>[] = await Promise.all(
         mine.map((s) => ask(`/v0/crm/${s.space}/entries/${enc(e.id)}`)),
       );
       const names = await namesFor(mine.flatMap((s, i) => [panels[i]!.values, ...panels[i]!.cards.map((c) => c.values)].map((of) => ({ s, of }))));
@@ -202,7 +203,7 @@ export function graphServer({ ask, graph, vocab, p, origin, version }: Graph): M
         linked_from: e.incoming.map((f) => fact(f, f.subject, inverseOf)),
         not_all_links_shown: more.map(([id, n]) => ({ field: labelOf(vocab.predicates.get(id)!), in_all: n, shown: VIEW_EDGES_PER_PREDICATE })),
         kept_by: mine.map((s, i) => {
-          const { owner, values: of, cards, notes, tasks } = panels[i]!;
+          const { owner, values: of, cards, notes, tasks, meetings } = panels[i]!;
           return {
             who_can_see: WHO[s.space],
             ...known({
@@ -215,6 +216,7 @@ export function graphServer({ ask, graph, vocab, p, origin, version }: Graph): M
                 by: [nameIn(s, n.author), n.via && `with ${n.via}`].filter(Boolean).join(' '),
                 text: n.body.length > MAX_NOTE ? `${n.body.slice(0, MAX_NOTE)}… (cut)` : n.body,
               })),
+              meetings: meetings.map((m) => known({ at: m.at, title: m.title, who: m.who.map((a) => nameIn(s, a)).join(', ') })),
               open_tasks: tasks.filter((t) => !t.done_at).map((t) => known({ title: t.title, due: t.due_on, for: nameIn(s, t.assignee) })),
             }),
           };

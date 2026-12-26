@@ -339,7 +339,7 @@ An account is a person who signs in to one server with a token. It reads the pub
 | Method + path | Effect |
 | --- | --- |
 | `POST /v0/admin/users {"id", "name?", "role?"}` | owner: creates the account, as a `member` by default → `201 {id, name, avatar, role, status, created_at, last_seen_at, token}`. The token (`rbxu_<id>_<32 hex>`) is shown once; only its sha256 is stored. 409 if the id is taken |
-| `GET /v0/admin/users` | owner: `[{id, name, avatar, role, status, created_at, last_seen_at, sign_ins: [{provider, email}], sessions, has_token, token_used_at}]`: `sessions` is how many browsers are signed in, `has_token` whether the account has an API token |
+| `GET /v0/admin/users` | owner: `[{id, name, avatar, role, status, created_at, last_seen_at, sign_ins: [{provider, email}], sessions, has_token, token_used_at, assistants}]`: `sessions` is how many browsers are signed in, `has_token` whether the account has an API token |
 | `GET /v0/admin/users.csv` | owner: the same as a file, for an access review |
 | `PATCH /v0/admin/users/:id {"name?", "role?", "status?"}` | owner: `status` is `active` or `revoked`; revoking ends every session and token of the account for good, and making it active again needs a new sign-in. 409 when it would leave the graph without an active owner |
 | `POST /v0/admin/users/:id/token` | owner: replaces the token → `{id, token}`. For a person who signs in with a provider, only the admin token may do this (§18) |
@@ -559,6 +559,59 @@ Editors and up. A member may not, even where public editing is open (§17): a fi
 - Sending a batch again changes nothing more. An id that someone else used, or that was undone, is refused.
 - Facts go through the same writer as every edit by hand, so removed entries (§20) stay out.
 
+## 23. Assistants over MCP (migration 0080)
+
+`POST /mcp` speaks the Model Context Protocol over streamable HTTP, in its 2026-07-28 form and in the ones from 2025, without sessions. One message a request; GET and DELETE are 405. `apps/api/src/mcp/` holds it.
+
+**Who is asking.** Without a key it is a visitor: a public graph can be read by any assistant, and a graph for members only answers 401. With a key (`rbxa_<assistant id>_<32 hex>`, as a Bearer token) it is the account that made the key, seeing as much as the key was made for:
+
+| `sees` | Is answered as |
+| --- | --- |
+| `everyone` | `X-Rebox-See: everyone` (§15): what a visitor sees, or on a graph for members only what every member sees |
+| `team` | `X-Rebox-See: team`: the Team space too, never the account's own. Only editors and up can make one |
+| `me` | the account: all it sees |
+
+| Method + path | Effect |
+| --- | --- |
+| `GET /v0/me/assistants` | account: `[{id, name, sees, writes, created_at, last_used_at}]` |
+| `POST /v0/me/assistants {"name", "sees", "writes?"}` | account: connects one → `201 {…, key}`. The key is shown once; only its sha256 is stored. At most 50 |
+| `DELETE /v0/me/assistants/:id` | account: ends it at once |
+
+- A key works at `/mcp` and nowhere else, and no other token works there.
+- The account's role is read on every request, so a key never sees more than the person can now. Whatever ends all of an account's other access (revoking it, a sign-in link made by someone else, signing out other devices) ends its assistants.
+- Owners see in `GET /v0/admin/users` which accounts have assistants that see more than everyone does, and in the security log each one connected or ended (`assistant.connected`, `assistant.ended`).
+
+**Tools.** `about_graph`, `search`, `get_entry`, `find_entries` for everyone; `read_pipeline` when a private space is in sight; `add_note` when `writes`.
+
+- A tool has no access of its own. It calls the routes in this document inside the same process, as the caller, so row-level security and every check on a role hold for it as they do for a browser. A new tool must do the same.
+- Answers are JSON in words a person uses, and each fact says `who_can_see` it: Everyone (All members), Team, Only me. Entries say it when it is not everyone.
+- `writes` allows notes in the spaces the key sees, and nothing else: there is no way for an assistant to change, or suggest a change to, what everyone sees. So a page that tries to talk an assistant into telling what it knows finds no tool here to do it with. A note keeps the assistant's name in `via`, beside its `author`.
+- Limits (§52): a question counts once, as a search does, however many routes it takes to answer.
+
+## 24. Connections (migration 0034)
+
+A connection belongs to one person, reads one outside source every hour, and never writes to a `public/*` layer. The first type is `calendar`, read through its private iCalendar link; it needs no app at Google or anywhere else.
+
+| Method + path | Effect |
+| --- | --- |
+| `GET /v0/connections` | the caller's own: `{connections: [{id, type, name, share, synced_at, error, meetings}]}` |
+| `POST /v0/connections {"type": "calendar", "link", "share?"}` | editors and up: reads the calendar, then keeps the connection; 400 says what is wrong with the link |
+| `PATCH /v0/connections/{id} {"share"}` | changes what is shared, also for what is already there |
+| `POST /v0/connections/{id}/sync` | reads it now |
+| `GET /v0/connections/{id}/people` | who the caller met that is not in the space: `{people: [{email, name, entity, times, last_at}]}`, at most 100 |
+| `POST /v0/connections/{id}/people {"emails"}` | adds them, with their meetings |
+| `DELETE /v0/connections/{id}` | removes it, what it read, and what it shared |
+
+- `share` says who sees a meeting. `when` (the default): the team sees who met whom and when. `title`: the team sees its title too. `me`: it goes to the person's own space, and the team sees nothing.
+- What was read stays in the person's own layer (`user/<id>/crm`, tables `crm_connection` and `crm_connection_item`), other guests and titles included. What is shared is copied to `crm_meeting` in the space, one row for each entry and meeting. `GET /v0/crm/{space}/entries/{id}` lists them as `meetings`, and they count towards `last_touch` and `known_by` (§21). `own_title` there is a title only the caller sees.
+- An address stands for the entry of the space that has it as `email`, or in a Team field of type email, and for the company with its `domain`. The lookup sees only what the space sees. Entries that are not in the space are never added by themselves.
+- Left out: events marked private or confidential, cancelled or declined, all-day events, meetings with nobody outside the person's own firm, and those with more than 25 people. It reads from a year back to 60 days ahead, and keeps older meetings it has read before.
+- Google's secret address says who was invited. A link that does not is refused.
+- The link is a secret: no route returns it and no message repeats it. It is stored as it is, so whoever can read the database can read the calendar.
+- The server follows only `https` links to public addresses, on port 443, at most 20 MB and three redirects. `REBOX_ENV=dev` lifts this.
+- Somebody who leaves the team keeps their connection but it is no longer read. They can still remove it.
+- Another source is one file that returns the same items as `apps/api/src/connect/calendar.ts`.
+
 ## 50. Starter templates (migration 0051)
 
 A server set up with `./rebox up` has no vocabulary until its owner picks a template. `GET /v0/server` then carries `needs_template: true`.
@@ -594,7 +647,7 @@ In production every caller has a budget a minute. It refills evenly, so a short 
 
 | What | Visitor, by address | Account or external bot |
 | --- | --- | --- |
-| `GET /v0/search`, `POST /v0/query` | 120 | 300 |
+| `GET /v0/search`, `POST /v0/query`, `POST /mcp` | 120 | 300 |
 | any other call under `/v0` that is not a GET | 60 | 300 |
 | `/v0/auth/*`, `/v0/setup` | 30 | 30, by address |
 

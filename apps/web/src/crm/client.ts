@@ -133,6 +133,17 @@ export interface Tie {
   last_at: string | null;
 }
 
+/** From a calendar that someone on the team connected (CONTRACTS §24). */
+export interface Meeting {
+  key: string;
+  at: string;
+  ends_at: string;
+  title: string | null;
+  /** A title that only the reader sees, because it was their meeting. */
+  own_title: string | null;
+  who: string[];
+}
+
 /** What a space keeps about one entry. */
 export interface EntryPanel {
   id: string;
@@ -147,6 +158,7 @@ export interface EntryPanel {
   cards: Card[];
   notes: Note[];
   tasks: Task[];
+  meetings?: Meeting[];
   known_by: Tie[];
 }
 

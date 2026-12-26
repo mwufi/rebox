@@ -26,8 +26,8 @@ SOC 2 is an auditor's report on how a firm works, measured against the [Trust Se
 | Criterion | What Rebox does | What to show the auditor |
 | --- | --- | --- |
 | CC6.1 Access | Sign-in through your provider. Four roles, checked on every request. Private spaces are kept apart by the database itself. Tokens are stored as hashes | `./rebox audit`; Settings → People |
-| CC6.2 Joining and leaving | Invites, or your own email domain. **Remove access** ends every session and token at once | `./rebox people`; `account.*` and `invite.*` in the security log |
-| CC6.3 Least access | New people are members. Only owners manage people, only editors see the Team's data | `./rebox people` from each review; `account.changed` in the security log |
+| CC6.2 Joining and leaving | Invites, or your own email domain. **Remove access** ends every session, token and assistant at once | `./rebox people`; `account.*` and `invite.*` in the security log |
+| CC6.3 Least access | New people are members. Only owners manage people, only editors see the Team's data. An assistant sees what its person chose and never more than they do | `./rebox people` from each review; `account.changed` in the security log |
 | CC6.5 Disposal | Entries can be taken down everywhere. Only the newest nightly backups are kept (`BACKUP_KEEP`, 14) | `entry.removed` in the security log |
 | CC6.6 Threats from outside | One way in, HTTPS. Limits on repeated tries. The database is on a network without internet | `./rebox audit`; `sign_in.refused` in the security log |
 | CC6.7 Data on the move | HTTPS with HSTS. Downloads of the Team's data are logged. Backups are encrypted | `team.exported` in the security log |
@@ -74,6 +74,7 @@ SOC 2 is an auditor's report on how a firm works, measured against the [Trust Se
 
 - There is no automatic removal from your provider (SCIM). With `REBOX_SESSION_DAYS=1` somebody who was ended there is out of Rebox within a day. API tokens go on, so end those by hand.
 - API tokens have no end date. `./rebox audit` names those nobody used for 90 days.
+- An assistant that reads the Team space sends what it reads to whoever makes it. `./rebox people` names the assistants of each person, and the security log says when each was connected and what it may see. Decide which ones the firm allows.
 - An account can be closed but not deleted, so that the history keeps its author.
 - The security log records downloads of the Team's data and of the lists above. Somebody who reads many pages one by one is only in the request log (`./rebox logs api`), with name and address.
 - What the operator does with `./rebox` is logged as `admin`, whoever it was. Who was logged in to the machine is in the machine's own log.

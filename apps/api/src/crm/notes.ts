@@ -92,17 +92,22 @@ export async function addNote(tx: Tx, s: Space, body: unknown): Promise<Note> {
 }
 
 /**
- * Recomputes last touch: the newest note, call, meeting or email that has already happened. A note
- * that came in a file says nothing about when anyone was in touch.
+ * Recomputes last touch: the newest note, call, meeting or email that has already happened, written
+ * down here or in someone's calendar. A note that came in a file says nothing about when anyone was in touch.
  */
-export async function touch(tx: Tx, s: Space, ids: readonly string[]): Promise<void> {
+export async function touch(tx: Tx, s: Pick<Space, 'layer'>, ids: readonly string[]): Promise<void> {
   await tx`
     update crm_record r set last_touch_at = t.at, last_touch_by = t.author
     from unnest(${[...ids]}::text[]) as e(id)
     left join lateral (
-      select n.happened_at as at, n.author from crm_note_entry x join crm_note n on n.id = x.note_id
-      where x.layer_id = ${s.layer} and x.entity_id = e.id and n.import_id is null and n.happened_at <= now() + interval '1 minute'
-      order by n.happened_at desc, n.id desc limit 1) t on true
+      select * from (
+        (select n.happened_at as at, n.author from crm_note_entry x join crm_note n on n.id = x.note_id
+         where x.layer_id = ${s.layer} and x.entity_id = e.id and n.import_id is null and n.happened_at <= now() + interval '1 minute'
+         order by n.happened_at desc, n.id desc limit 1)
+        union all
+        (select m.starts_at, m.account_id from crm_meeting m
+         where m.layer_id = ${s.layer} and m.entity_id = e.id and m.starts_at <= now() order by m.starts_at desc limit 1)) x
+      order by at desc limit 1) t on true
     where r.layer_id = ${s.layer} and r.entity_id = e.id`;
 }
 
