@@ -11,13 +11,14 @@ import type { EntityRef } from '../entities.js';
 import { evidenceRequest, type inspectEvidence } from '../evidence.js';
 import { graphRequest } from '../graph/operations.js';
 import { resolveRequest, type resolveIdentity } from '../matching.js';
+import { blockSchema, MAX_BLOCKS, pageSchema, type Block } from '../pages.js';
 import type { QueryResult } from '../query.js';
 import type { Settings } from '../settings.js';
 import { VIEW_EDGES_PER_PREDICATE, type EntityView, type Fact } from '../views.js';
 import { isEdge, type Predicate, type Vocab } from '../vocab.js';
 
-/** Asks the API as the caller: GET, or POST when there is something to send. */
-export type Ask = (path: string, send?: unknown) => Promise<any>;
+/** Asks the API as the caller: GET, or POST when there is something to send, unless told otherwise. */
+export type Ask = (path: string, send?: unknown, method?: 'PUT' | 'DELETE') => Promise<any>;
 
 interface Graph {
   ask: Ask;
@@ -436,7 +437,103 @@ export function graphServer({ ask, graph, vocab, p, origin, version }: Graph): M
     );
   }
 
+  // ── Views: pages the explorer draws from questions ──
+  const viewPage = (id: string) => (origin ? `${origin}/v/${enc(id)}` : undefined);
+  /** What a block came to, short enough to read a whole page of them. */
+  async function outcome(block: Block, rows: number) {
+    const head = { show: block.show, title: block.title };
+    try {
+      const a = await ask('/v0/views/run', { block });
+      type Cells = Record<string, { items: { value?: unknown; entity?: EntityRef }[] }>;
+      const results = (a.results ?? []) as (EntityRef & { cells?: Cells; entity?: EntityRef })[];
+      const cells = (of: Cells = {}) => Object.fromEntries(Object.entries(of).map(([k, c]) => [k, c.items.map((i) => (i.entity ? i.entity.name ?? i.entity.id : i.value))]));
+      return known({
+        ...head,
+        matches: a.count ?? (block.show === 'text' ? undefined : results.length),
+        truncated: a.truncated || undefined,
+        groups: a.groups?.slice(0, rows * 2).map((g: { value?: unknown; entity?: EntityRef; from?: string; n: number }) => ({ of: g.entity ? entry(g.entity) : (g.from ?? g.value), n: g.n })),
+        in_no_group: a.ungrouped || undefined,
+        first: block.show === 'number' ? undefined : results.slice(0, rows).map((r) => (r.entity ? entry(r.entity) : { ...entry(r), ...cells(r.cells) })),
+      });
+    } catch (err) {
+      return { ...head, error: (err as Error).message };
+    }
+  }
+  const outcomes = async (blocks: readonly Block[], rows: number) => {
+    const said = [];
+    for (const b of blocks) said.push(await outcome(b, rows));
+    return said;
+  };
+  const BLOCKS = [
+    'A view is a page of blocks. Each block asks one question and says how to show the answer; the explorer runs it again whenever the graph changes and for each person who opens it, with what that person may see.',
+    'show: text (markdown), number (how many), table, board (one list per value of `group`), timeline (by a date field), chart (counts per `group`, over time with group.by), graph (entries and the `links` between them), connections (an explore_graph question: path, similar, shared, overlap, monitor).',
+    'query is the body of POST /v0/query with ids from about_graph: {"find": "session", "where": [{"attr": {"predicate": "session_started_at", "gte": "today-7d"}}, {"edge": {"predicate": "worked_on", "to": "<entry id>"}}], "columns": [{"predicate": "worked_on"}], "sort": {"predicate": "session_started_at", "order": "desc"}}. From the other end of a link, add "dir": "in"; sorting by a link sorts by how many there are.',
+    'Dates may be words, so that a view stays current: now, today, week, month, year, with an offset in min, h, d, w, m (months) or y, such as today-7d, month-1m, now-15min.',
+  ].join(' ');
+  const viewId = z.string().min(1).max(200).describe('An id from list_views');
+
+  server.registerTool(
+    'try_view',
+    {
+      title: 'Try blocks of a view',
+      description: `Runs blocks without saving anything, to see what they find before you make a view of them. ${BLOCKS}`,
+      inputSchema: z.object({ blocks: z.array(blockSchema).min(1).max(8) }),
+      annotations: READS,
+    },
+    async ({ blocks }) => say({ blocks: await outcomes(blocks, 8) }),
+  );
+  if (spaces.length) {
+    server.registerTool('list_views', { title: 'List views', description: 'The views made of blocks that this person has, their own and the team’s.', annotations: READS }, async () => {
+      const { views }: { views: { id: string; space: SpaceId }[] } = await ask('/v0/views');
+      return say({ views: views.map(({ space, ...v }) => ({ ...v, who_can_see: WHO[space], page: viewPage(v.id) })) });
+    });
+    server.registerTool(
+      'read_view',
+      { title: 'Read a view', description: 'One view: its blocks, as save_view takes them, and what each finds now.', inputSchema: z.object({ id: viewId }), annotations: READS },
+      async ({ id }) => {
+        const { space, ...v } = await ask(`/v0/views/${enc(id)}`);
+        return say({ ...v, who_can_see: WHO[space as SpaceId], page: viewPage(v.id), finds: await outcomes(v.blocks, 3) });
+      },
+    );
+  }
+
   if (p.assistant?.writes && spaces.length) {
+    server.registerTool(
+      'save_view',
+      {
+        title: 'Make or change a view',
+        description: [
+          'Use this when the person asks to see something, such as "show me views for these questions": make one view with a block for each question, titled with the question.',
+          'Without id it makes a view. With id it replaces that one, so read it first and send every block that should stay.',
+          'Look the fields up with about_graph, and check what comes back in `finds`: fix a block that has an error or finds nothing it should. Give the person the page address.',
+          BLOCKS,
+        ].join(' '),
+        inputSchema: z.object({
+          id: viewId.optional(),
+          name: pageSchema.shape.name,
+          description: pageSchema.shape.description,
+          blocks: z.array(blockSchema).min(1).max(MAX_BLOCKS),
+          who_can_see: z.enum(spaces as [SpaceId, ...SpaceId[]]).optional().describe(`For a new view: ${spaces.map((s) => `${s} = ${WHO[s]}`).join(', ')}. ${spaces.includes('me') ? 'me unless the person says it is for the team' : ''}`),
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      },
+      async ({ id, who_can_see, ...page }) => {
+        const saved = id ? await ask(`/v0/views/${enc(id)}`, page, 'PUT') : await ask('/v0/views', { ...page, space: who_can_see ?? spaces.at(-1) });
+        return say(known({
+          saved: saved.name,
+          id: saved.id,
+          page: viewPage(saved.id),
+          who_can_see: WHO[saved.space as SpaceId],
+          finds: await outcomes(page.blocks, 3),
+          note: id ? 'The person can undo this change on the page.' : undefined,
+        }));
+      },
+    );
+    server.registerTool(
+      'delete_view',
+      { title: 'Delete a view', description: 'Deletes a view for good. The entries in it stay. Only when the person asks for it.', inputSchema: z.object({ id: viewId }), annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false } },
+      async ({ id }) => say(await ask(`/v0/views/${enc(id)}`, undefined, 'DELETE')),
+    );
     server.registerTool(
       'add_note',
       {

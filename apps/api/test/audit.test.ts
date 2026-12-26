@@ -48,6 +48,8 @@ const ELSEWHERE = [
   // Only says who asks; the yes is logged.
   /^POST \/v0\/assistant-requests$/,
   /^(POST|PUT|PATCH) \/v0\/crm\//,
+  // Each page says who changed it last; the team's keep a history of their claims.
+  /^(POST|PUT|DELETE) \/v0\/views/,
   // Someone's own connection is nobody else's business.
   /^\w+ \/v0\/connections/,
   /^\w+ \/internal\//,
