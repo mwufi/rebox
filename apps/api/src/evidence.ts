@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Tx } from './db.js';
 import { canonicalIds } from './entities.js';
 import { badRequest, notFound } from './errors.js';
-import { episode, rankCols, winnerOrder, type FoldedRow } from './fold.js';
+import { episode, rankCols, standing, winnerOrder, type FoldedRow } from './fold.js';
 import { toFacts } from './views.js';
 import type { Vocab } from './vocab.js';
 
@@ -36,12 +36,12 @@ export async function inspectEvidence(tx: Tx, vocab: Vocab, q: z.infer<typeof ev
     with candidates as (
       select ${rankCols(tx, tx`c.subject = ${root}`)}, ${root}::text as root, ${target ?? null}::text as other,
              c.id::text as claim_id, c.subject, c.object_id, c.predicate, c.value, c.valid_from, c.valid_to,
-             c.layer_id, c.source_ref, c.worker_id, c.evidence, c.created_at, c.retract, l.source, 1 as support
+             c.layer_id, c.source_ref, c.worker_id, c.evidence, c.created_at, c.retract, l.source, 1 as support, ${standing(tx)} as standing
       from claim c join layer l on l.id = c.layer_id left join worker wk on wk.id = c.worker_id
       where c.subject in (select ${root}::text union all select member from entity_merge where root = ${root})
         and c.predicate = ${p.id} and ${same}
     ), ranked as (
-      select *, row_number() over (order by ${winnerOrder(tx)}) as n from candidates
+      select *, row_number() over (order by standing desc, ${winnerOrder(tx)}) as n from candidates
     )
     select r.*, case when r.retract then 'withdrawn' when r.n = 1 then 'selected'
                when (r.value,r.valid_from,r.valid_to) is not distinct from (w.value,w.valid_from,w.valid_to)

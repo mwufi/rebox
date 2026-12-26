@@ -119,9 +119,9 @@ Use **View sources** on an entry, or open the source beside a result. `POST /v0/
 | `selected` | The account shown for this viewer, by visibility, worker trust and recency |
 | `supports` | Same value and validity dates |
 | `differs` | Different details or dates for this fact |
-| `withdrawn` | A visible source withdrew this account |
+| `withdrawn` | A visible source took its account back, or a person removed the fact |
 
-A difference can be incomplete information. Check the quote and dates before treating it as a contradiction. The profile shows the winning fact. If a withdrawal wins, the fact disappears. Use History for changes to a source over time.
+A difference can be incomplete information. Check the quote and dates before treating it as a contradiction. The profile shows the winning fact. When a bot withdraws, it takes back only its own statement: the fact stays as long as another source states it. When a person removes a fact, it is hidden for everyone who can see that removal, whatever the bots say, until a person sets it again. Use History for changes to a source over time.
 
 `valid_from` and `valid_to` describe the world. `observed_at` describes the source observation when known. `recorded_at` is the first write of the claim, and `updated_at` is its latest change. An unchanged sync can advance `checked_at` without changing any fact. A changed input that no longer confirms the claim is marked `superseded`. Unavailable timestamps stay empty.
 

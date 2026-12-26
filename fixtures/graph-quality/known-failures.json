@@ -22,11 +22,5 @@
     "what": "A departure that has been read is reported again when a second source confirms it with the same dates.",
     "where": "apps/api/src/graph/operations.ts, monitor: noticed_at comes from the claim that wins now, and the newest source wins. The first time anyone recorded this ending is not used.",
     "for": ["03", "11"]
-  },
-  "evidence-03": {
-    "fails": ["step 2 check 1", "step 3 check 1", "step 3 status"],
-    "what": "When one bot takes back its own statement, a fact that another source still states disappears, with its evidence.",
-    "where": "apps/api/src/fold.ts, winnerOrder: the newest claim wins, and a withdrawal counts as a claim. docs/GRAPH.md says so, so this is a question about the contract first: should a bot's withdrawal hide what others say?",
-    "for": ["11"]
   }
 }

@@ -6,7 +6,7 @@
  * `set` is always the name of a CTE with one column `id`: un-merged entities.
  */
 import type { Frag, Tx } from './db.js';
-import { rankCols, winnerOrder, type Dir } from './fold.js';
+import { rankCols, standing, winnerOrder, type Dir } from './fold.js';
 import { privateVisibleLayers } from './sqlfrag.js';
 import { isEdge, type Predicate } from './vocab.js';
 
@@ -65,6 +65,7 @@ export function foldedOver(tx: Tx, set: string, p: Predicate, dir: Dir, opts: { 
         join layer l on l.id = c.layer_id
         left join worker wk on wk.id = c.worker_id
         left join entity_merge oc on oc.member = c.other
+        where ${standing(tx)}
       ) x
       order by x.root, x.fold_key, ${winnerOrder(tx)}
     ) w
@@ -92,6 +93,7 @@ const valueOf = (tx: Tx, p: Predicate) => tx`(
       from claim c where c.subject = m.member and c.predicate = ${p.id} and c.object_id is null offset 0) c
     join layer l on l.id = c.layer_id
     left join worker wk on wk.id = c.worker_id
+    where ${standing(tx)}
   ) x
   order by ${winnerOrder(tx)} limit 1)`;
 
