@@ -7,12 +7,13 @@
  *   GET  /v0/entities/:id/history    everything that happened to one entity
  *   POST /v0/entities/:id/duplicate  say that two entries are the same thing
  *   GET  /v0/suggestions             a steward: everyone's; anyone else: their own
+ *   GET  /v0/suggestions/:id         one of them, and what its new things became
  *   POST /v0/suggestions/:id/accept | decline | withdraw
  */
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, RouteDeps } from '../app.js';
-import { actorId, can, forbidden, readView, requireCan, requireRole, type Principal } from '../auth.js';
+import { actorId, can, forbidden, onTeam, readView, requireCan, requireRole, type Principal } from '../auth.js';
 import { alreadyHere, changesBody, findExisting, noteText, prepare, publish, rehearse, showChanges, takenDownNames, type Changes } from '../changes.js';
 import { NO_VIEW, type Tx, type View } from '../db.js';
 import { PEOPLE_LAYER, type Author } from '../edits.js';
@@ -41,6 +42,12 @@ interface SuggestionRow {
   decided_by: string | null;
   decided_at: Date | null;
   reason: string | null;
+  entities: Record<string, string> | null;
+}
+
+/** A key opens the suggestions of its account only when it may make some. */
+function requireSuggester(p: Principal): void {
+  if (p.app?.edits === 'none') throw forbidden('this app key does not change the public graph');
 }
 
 export function editRoutes(deps: RouteDeps) {
@@ -99,7 +106,7 @@ export function editRoutes(deps: RouteDeps) {
     const found = await db.withView(PUBLIC, (tx) => findExisting(tx, change, v));
     if (found.size) throw alreadyHere(found);
     // Members are not told: they could use it to find out who was taken down.
-    if (allowed.team && !change.taken_down) {
+    if (onTeam(p) && !change.taken_down) {
       const names = await db.withView(PUBLIC, (tx) => takenDownNames(tx, change, v));
       if (names.length) throw new ApiError(409, 'taken_down', `${names.join(', ')}: an entry with this name was removed for good. Add it only if you know this is not the same one`);
     }
@@ -189,6 +196,7 @@ export function editRoutes(deps: RouteDeps) {
   app.get('/v0/suggestions', async (c) => {
     const p = c.get('principal');
     if (p.role !== 'user') requireCan(p, 'review');
+    requireSuggester(p);
     const status = c.req.query('status') || 'open';
     if (!(STATUSES as readonly string[]).includes(status)) throw badRequest(`status must be one of ${STATUSES.join(', ')}`);
     const everyone = can(p, 'closed').review && c.req.query('mine') !== 'true';
@@ -200,6 +208,20 @@ export function editRoutes(deps: RouteDeps) {
             and (${before}::bigint is null or id < ${before}::bigint)
           order by id desc limit ${limit}`;
         return { suggestions: await present(tx, rows), next: rows.length === limit ? rows.at(-1)!.id : null };
+      }),
+    );
+  });
+
+  app.get('/v0/suggestions/:id', async (c) => {
+    const p = c.get('principal');
+    if (p.role !== 'user') requireCan(p, 'review');
+    requireSuggester(p);
+    const id = numericId(c);
+    return c.json(
+      await db.withView(PUBLIC, async (tx) => {
+        const row = await load(tx, id);
+        if (row.author !== p.viewer && !can(p, 'closed').review) throw notFound('no such suggestion');
+        return { ...(await present(tx, [row]))[0]!, entities: row.entities };
       }),
     );
   });
@@ -231,7 +253,10 @@ export function editRoutes(deps: RouteDeps) {
       userId: row.author,
       meta: { suggestion: id, approvedBy: actorId(p) },
       use,
-      then: (tx) => decide(tx, id, 'accepted', actorId(p)),
+      then: async (tx, _, made) => {
+        await decide(tx, id, 'accepted', actorId(p));
+        await tx`update suggestion set entities = ${tx.json(made)} where id = ${id}`;
+      },
     });
     return c.json({ ...(await answer(id)), entities, action });
   });
@@ -251,6 +276,7 @@ export function editRoutes(deps: RouteDeps) {
   app.post('/v0/suggestions/:id/withdraw', async (c) => {
     const p = c.get('principal');
     requireRole(p, 'user');
+    requireSuggester(p);
     const id = numericId(c);
     await db.withView(NO_VIEW, async (tx) => {
       if ((await load(tx, id)).author !== p.viewer) throw notFound('no such suggestion');

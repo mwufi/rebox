@@ -26,16 +26,17 @@ An app key (`rbxc_<id>_<32 hex>`, a Bearer token) lets one program act for one a
 
 | Method + path | Effect |
 | --- | --- |
-| `GET /v0/me/apps` | account: `[{id, name, source, team, reads, created_at, last_used_at}]` |
-| `POST /v0/me/apps {"name", "source?", "team?", "reads?"}` | account: → `201 {…, key}`. The key is shown once; the server keeps its sha256. At most 50 |
+| `GET /v0/me/apps` | account: `[{id, name, source, team, reads, edits, created_at, last_used_at}]` |
+| `POST /v0/me/apps {"name", "source?", "team?", "reads?", "edits?"}` | account: → `201 {…, key}`. The key is shown once; the server keeps its sha256. At most 50 |
 | `DELETE /v0/me/apps/:id` | account: ends the key at once |
 
-- `source` is the only place the key can write: `user/<account>/<source>`, and `firm/<source>` when `team` is true. Without a `source` the key only reads. `crm`, `lists`, `graphs` and `people` are taken.
+- `source` is the only place the key can write: `user/<account>/<source>`, and `firm/<source>` when `team` is true. Without a `source` it writes nothing of its own. `crm`, `lists`, `graphs` and `people` are taken.
 - `team` (default false) needs an editor, now and at every write.
 - `reads`: `own` (the default: what everyone sees, plus what this source wrote), `team` (the Team space too) or `me` (all the account sees).
-- A key opens only: `GET /v0/server`, `/v0/stats`, `/v0/predicates`, `/v0/search`, `/v0/entities…`, `/v0/changes`, `/v0/live`, `/v0/views…`; `POST /v0/query`, `/v0/match`, `/v0/graph`, `/v0/resolve`, `/v0/evidence`, `/v0/views/run`; and `POST /v0/vocabulary`, `/v0/sync`, `/v0/me/claims`, `/v0/me/forget`. Anything else is a 403, whatever the account's role. It cannot make another key.
+- `edits`: what the key does to the public graph (CONTRACTS §19). `none` (the default), `suggest` (it proposes changes, and a steward decides, whoever its account is) or `publish` (its changes count at once). It never does more than its account may, now and at every write.
+- A key opens only: `GET /v0/server`, `/v0/stats`, `/v0/predicates`, `/v0/search`, `/v0/entities…`, `/v0/changes`, `/v0/live`, `/v0/views…`; `POST /v0/query`, `/v0/match`, `/v0/graph`, `/v0/resolve`, `/v0/evidence`, `/v0/views/run`; and `POST /v0/vocabulary`, `/v0/sync`, `/v0/me/claims`, `/v0/me/forget`. One with `edits` also opens `POST /v0/edits`, `GET /v0/suggestions` and `/v0/suggestions/:id` (its account's own) and `POST /v0/suggestions/:id/withdraw`. Anything else is a 403, whatever the account's role. It cannot make another key.
 - The account's role is read on every request. Whatever ends the rest of an account's access ends its app keys.
-- `GET /v0/server` says who it is: `you.id`, `you.graph_role`, `you.local_ids`, `you.team_ids`, and `you.app` (`{id, name, source, team, reads}`).
+- `GET /v0/server` says who it is: `you.id`, `you.graph_role`, `you.local_ids`, `you.team_ids`, and `you.app` (`{id, name, source, team, reads, edits}`); `you.can.suggest` and `you.can.publish` say what the key may do.
 - An account's own token (`rbxu_…`) and a browser session work on all of these routes too.
 
 ## 2. Declare: the vocabulary

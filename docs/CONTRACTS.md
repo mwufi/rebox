@@ -445,6 +445,7 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 | `GET /v0/entities/:id/history?limit=&before=` | everything that happened to one entity, newest first → `{events, next}` |
 | `POST /v0/entities/:id/duplicate {"of", "note?"}` | puts the pair in the review queue (§7) → `{review_id}` |
 | `GET /v0/suggestions?status=open&mine=&limit=&before=` | stewards: everyone's; anyone else: their own → `{suggestions, next}` |
+| `GET /v0/suggestions/:id` | its author, or a steward: one of them, with `entities: {key: id}` once it is accepted: what its new things became |
 | `POST /v0/suggestions/:id/accept`, `/decline {"reason?"}` | steward. 409 once it is decided |
 | `POST /v0/suggestions/:id/withdraw` | its author |
 

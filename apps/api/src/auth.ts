@@ -45,6 +45,9 @@ export interface Assistant {
 /** What an app key reads on top of what everyone sees: what its own source wrote, the Team space, or all the account sees. */
 export const APP_READS = ['own', 'team', 'me'] as const;
 
+/** What an app key may do to the public graph: nothing, propose changes, or make them, as far as its account may. */
+export const APP_EDITS = ['none', 'suggest', 'publish'] as const;
+
 export interface App {
   id: string;
   name: string;
@@ -53,6 +56,7 @@ export interface App {
   /** May write that source in the Team space too. */
   team: boolean;
   reads: (typeof APP_READS)[number];
+  edits: (typeof APP_EDITS)[number];
 }
 
 /** Whether a caller gets past the door of a graph for members only (CONTRACTS §15). */
@@ -208,7 +212,7 @@ async function verifyAppKey(db: Db, key: string, unnoted: boolean): Promise<Prin
   if (!APP_KEY_RE.test(key)) return null;
   const row = await db.withView(NO_VIEW, async (tx) => {
     const [found] = await tx<(App & { account: string; role: GraphRole; stale: boolean })[]>`
-      select p.id, p.name, p.source, p.team, p.reads, a.id as account, a.role,
+      select p.id, p.name, p.source, p.team, p.reads, p.edits, a.id as account, a.role,
              coalesce(p.last_used_at, '-infinity') < now() - interval '1 minute' as stale
       from app p join account a on a.id = p.account_id
       where p.token_hash = ${sha256Hex(key)} and a.status = 'active'`;
@@ -216,8 +220,8 @@ async function verifyAppKey(db: Db, key: string, unnoted: boolean): Promise<Prin
     return found;
   });
   if (!row) return null;
-  const { id, name, source, team, reads } = row;
-  return { role: 'user', viewer: row.account, graphRole: row.role, app: { id, name, source, team, reads } };
+  const { id, name, source, team, reads, edits } = row;
+  return { role: 'user', viewer: row.account, graphRole: row.role, app: { id, name, source, team, reads, edits } };
 }
 
 /**
@@ -305,11 +309,18 @@ export function can(p: Principal, writes: Writes): Can {
   const editor = rank >= 1;
   const steward = rank >= 2;
   const owner = rank >= 3;
+  const suggest = editor || (rank === 0 && writes !== 'closed');
+  const publish = editor || (rank === 0 && writes === 'open');
   // An app writes its own source and makes sure its words are known; the rest of a role is for the person.
-  if (p.app) return { suggest: false, publish: false, team: editor && p.app.team, review: false, vocabulary: steward, manage: false, remove: false };
+  if (p.app) {
+    return {
+      suggest: suggest && p.app.edits !== 'none', publish: publish && p.app.edits === 'publish', team: editor && p.app.team,
+      review: false, vocabulary: steward, manage: false, remove: false,
+    };
+  }
   return {
-    suggest: editor || (rank === 0 && writes !== 'closed'),
-    publish: editor || (rank === 0 && writes === 'open'),
+    suggest,
+    publish,
     team: editor,
     review: steward,
     vocabulary: steward,
@@ -356,8 +367,11 @@ export async function privateLayers(db: Db, p: Principal): Promise<string[]> {
   return own;
 }
 
+/** Whether the account behind a caller is on the team, also when an app that may do less asks for it. */
+export const onTeam = (p: Principal): boolean => p.role === 'user' && p.graphRole !== undefined && p.graphRole !== 'member';
+
 async function appLayers(db: Db, p: Principal, app: App): Promise<string[]> {
-  const editor = can({ role: 'user', viewer: p.viewer, ...(p.graphRole ? { graphRole: p.graphRole } : {}) }, 'closed').team;
+  const editor = onTeam(p);
   const [team, own] = await Promise.all([editor ? db.withView(NO_VIEW, teamLayers) : [], viewerLayers(db, p.viewer!)]);
   const written = [`user/${p.viewer}/${app.source}`, ...(app.team ? [`firm/${app.source}`] : [])];
   return [
