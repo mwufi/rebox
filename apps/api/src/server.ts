@@ -9,6 +9,7 @@ import { connectDeps } from './connect/routes.js';
 import { createDb } from './db.js';
 import { watchHealth } from './health.js';
 import { createLive } from './live.js';
+import { watchMonitors } from './monitors.js';
 import { upstreamDeps } from './routes/upstreams.js';
 import { createSettings } from './settings.js';
 import { settler } from './upstream/send.js';
@@ -38,6 +39,7 @@ const stopReading = watchConnections(connectDeps({ config, db, vocab, writer }),
 const following = upstreamDeps({ config, db, vocab });
 const logLine = (line: Record<string, unknown>) => console.log(JSON.stringify(line));
 const stopFollowing = watchUpstreams(following, logLine, { heard: settler(following, logLine) });
+const stopMonitors = watchMonitors({ db, vocab, log: logLine });
 
 let stopping = false;
 function shutdown(signal: string) {
@@ -46,12 +48,12 @@ function shutdown(signal: string) {
   console.log(JSON.stringify({ at: new Date().toISOString(), level: 'info', msg: 'shutting down', signal }));
   stopWatching();
   stopReading();
-  const followed = stopFollowing();
+  const ended = Promise.all([stopFollowing(), stopMonitors()]);
   live.stop();
   const force = setTimeout(() => process.exit(1), 10_000);
   force.unref();
   server.close(() => {
-    void followed.then(() => db.close()).finally(() => process.exit(0));
+    void ended.then(() => db.close()).finally(() => process.exit(0));
   });
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));

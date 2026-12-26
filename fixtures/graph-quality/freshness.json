@@ -1,0 +1,64 @@
+{
+  "scenarios": [
+    {
+      "id": "freshness-01", "category": "freshness",
+      "title": "A check of the old page after the fact was replaced",
+      "why": "The page said that Finn is an engineer, and was checked in June 2025. The profile now says founder, from somewhere else. The June check says nothing about that.",
+      "entries": { "finn": { "kind": "person", "name": "Finn Aldous" } },
+      "setup": [
+        { "by": "press", "say": [{ "of": "$finn", "what": "headline", "is": "Engineer" }] },
+        { "source": { "item": "finn", "version": "one", "seen": "2025-01-10", "checked": "2025-06-01", "backs": { "of": "$finn", "what": "headline", "by": "press" } } }
+      ],
+      "then": [
+        { "post": "/v0/evidence", "body": { "subject": "$finn", "predicate": "headline" }, "check": [{ "at": "sources.*.checked_at", "set": ["2025-06-01T00:00:00.000Z"], "measures": "evidence_mismatch" }] },
+        { "by": "press", "say": [{ "of": "$finn", "what": "headline", "is": "Founder" }] },
+        { "post": "/v0/evidence", "body": { "subject": "$finn", "predicate": "headline" }, "check": [{ "at": "sources.*.fact.value", "set": ["Founder"], "measures": "evidence_mismatch" }, { "at": "sources.*.checked_at", "set": [null], "measures": "evidence_mismatch" }] }
+      ]
+    },
+    {
+      "id": "freshness-02", "category": "freshness",
+      "title": "A page that was read again and had not changed",
+      "why": "Checking the same page again makes the check newer. It does not make the fact newer or give a monitor something to report.",
+      "entries": { "gia": { "kind": "person", "name": "Gia Rossi" }, "flint": { "kind": "company", "name": "Flint" } },
+      "setup": [
+        { "by": "press", "say": [{ "of": "$gia", "what": "worked_at", "to": "$flint", "with": { "title": "CEO" }, "from": "2020-01-01" }] },
+        { "source": { "item": "gia", "version": "one", "seen": "2025-01-10", "checked": "2025-01-10", "backs": { "of": "$gia", "what": "worked_at", "by": "press" } } }
+      ],
+      "then": [
+        { "post": "/v0/graph", "body": { "op": "monitor", "network": { "ids": ["$gia"] }, "predicate": "worked_at", "event": "updated" }, "save": { "read": "as_of", "updated": "results.0.facts.0.updated_at" } },
+        { "source": { "item": "gia", "version": "one", "checked": "2025-09-01" } },
+        { "post": "/v0/evidence", "body": { "subject": "$gia", "predicate": "worked_at", "object": "$flint" }, "check": [{ "at": "sources.*.checked_at", "set": ["2025-09-01T00:00:00.000Z"], "measures": "evidence_mismatch" }, { "at": "sources.0.fact.updated_at", "is": "$updated", "measures": "evidence_mismatch" }, { "at": "sources.0.fact.observed_at", "is": "2025-01-10T00:00:00.000Z", "measures": "evidence_mismatch" }] },
+        { "post": "/v0/graph", "body": { "op": "monitor", "network": { "ids": ["$gia"] }, "predicate": "worked_at", "event": "updated", "since": "$read" }, "check": [{ "at": "results", "count": 0, "measures": "wrong_answer" }] }
+      ]
+    },
+    {
+      "id": "freshness-03", "category": "freshness",
+      "title": "A page that changed and no longer says so",
+      "why": "The page that listed Jon at Gale has new content. Until it is read again for this fact, the old statement is outdated and has no current check.",
+      "entries": { "jon": { "kind": "person", "name": "Jon Fell" }, "gale": { "kind": "company", "name": "Gale" } },
+      "setup": [
+        { "by": "press", "say": [{ "of": "$jon", "what": "worked_at", "to": "$gale", "from": "2020-01-01" }] },
+        { "source": { "item": "jon", "version": "one", "seen": "2025-01-10", "checked": "2025-01-10", "backs": { "of": "$jon", "what": "worked_at", "by": "press" } } }
+      ],
+      "then": [
+        { "source": { "item": "jon", "version": "two", "checked": "2025-09-01" } },
+        { "post": "/v0/evidence", "body": { "subject": "$jon", "predicate": "worked_at", "object": "$gale" }, "check": [{ "at": "sources.*.superseded", "set": [true], "measures": "evidence_mismatch" }, { "at": "sources.*.checked_at", "set": [null], "measures": "evidence_mismatch" }] },
+        { "post": "/v0/graph", "body": { "op": "monitor", "network": { "ids": ["$jon"] }, "predicate": "worked_at", "event": "ended" }, "check": [{ "at": "results", "count": 0, "measures": "false_departure" }] }
+      ]
+    },
+    {
+      "id": "freshness-04", "category": "freshness",
+      "title": "A fresh source next to one that nobody checks",
+      "why": "The directory's page was checked in September 2025. The press article was added once. The check belongs to the directory alone.",
+      "entries": { "kai": { "kind": "person", "name": "Kai Moreno" }, "heath": { "kind": "company", "name": "Heath" } },
+      "inputs": [
+        { "by": "press", "say": [{ "of": "$kai", "what": "worked_at", "to": "$heath", "from": "2020-01-01" }] },
+        { "by": "directory", "say": [{ "of": "$kai", "what": "worked_at", "to": "$heath", "from": "2020-01-01" }] }
+      ],
+      "then": [
+        { "source": { "item": "kai", "version": "one", "seen": "2025-01-10", "checked": "2025-09-01", "backs": { "of": "$kai", "what": "worked_at", "by": "directory" } } },
+        { "post": "/v0/evidence", "body": { "subject": "$kai", "predicate": "worked_at", "object": "$heath" }, "check": [{ "at": "sources.*.checked_at", "set": ["2025-09-01T00:00:00.000Z", null], "measures": "evidence_mismatch" }, { "at": "sources[fact.source=press].checked_at", "set": [null], "measures": "evidence_mismatch" }] }
+      ]
+    }
+  ]
+}

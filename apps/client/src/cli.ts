@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 import { Api, serverUrl } from './api.js';
+import { command } from './command.js';
 import { AUDIENCES, configPath, expand, loadConfig, saveConfig, type Audience, type Config } from './config.js';
 import { holder, lock } from './files.js';
 import { Logs } from './logs.js';
@@ -14,6 +15,8 @@ import { apiOf, checkCard, declare, loop, machineName, mayShare, open, planOf } 
 import { logPath, serviceInstalled, startService, stopService } from './service.js';
 
 const HELP = `rebox-client: keeps a Rebox server up to date with the agent sessions on this machine
+
+Start each command with: ${command('').trim()}
 
   connect <address> [--team]    connect to a server; asks for a key or an account token
   preview [--json]              show what would be sent, without sending it
@@ -55,7 +58,7 @@ async function secret(question: string): Promise<string> {
 }
 
 async function connect(address: string | undefined, flags: { team?: boolean; insecure?: boolean }): Promise<void> {
-  if (!address) throw new Error('which server? rebox-client connect https://graph.example.org');
+  if (!address) throw new Error(`which server? ${command('connect https://graph.example.org')}`);
   const config = loadConfig();
   const server = serverUrl(address, flags.insecure);
   let key = process.env.REBOX_KEY ?? (await secret('Key (Settings → Apps on your server) or account token: '));
@@ -74,7 +77,8 @@ async function connect(address: string | undefined, flags: { team?: boolean; ins
   checkCard(await api.card(), next);
   saveConfig(next);
   say(`Connected to ${card.name} as ${card.you.name ?? card.you.id}. Sessions are visible to ${words(config.share.default)}.`);
-  say('Next: rebox-client preview, then rebox-client start');
+  if (holder()) return say('The client that is already running goes on with the new key.');
+  say(`Next, see what it would send:\n  ${command('preview')}\nThen keep it running in the background:\n  ${command('start')}`);
 }
 
 const words = (a: Audience) => ({ me: 'only you', team: 'you and your team', off: 'nobody (not sent)' })[a];
@@ -100,7 +104,7 @@ async function preview(json: boolean): Promise<void> {
     if (latest.length > 15) say(`  … and ${latest.length - 15} more`);
   }
   if (!entries.length) say('No sessions found.');
-  say('\nNothing was sent. Every field: rebox-client preview --json');
+  say(`\nNothing was sent. Every field: ${command('preview --json')}`);
 }
 
 async function sync(): Promise<void> {
@@ -150,7 +154,7 @@ async function share(where: string | undefined, who: string | undefined, byDefau
   const config = loadConfig();
   const audience = byDefault ?? who;
   if (audience === undefined) {
-    if (where) throw new Error('who should see it? rebox-client share <folder or repo> me|team|off');
+    if (where) throw new Error(`who should see it? ${command('share <folder or repo> me|team|off')}`);
     say(`default: ${words(config.share.default)}`);
     for (const [rule, a] of Object.entries(config.share.rules)) say(`${rule}: ${words(a)}`);
     return;
@@ -168,7 +172,7 @@ async function share(where: string | undefined, who: string | undefined, byDefau
     config.share.rules[what] = audience as Audience;
   }
   saveConfig(config);
-  say(`${what}: visible to ${words(audience as Audience)}. ${holder() ? 'The running client applies it now.' : 'Run rebox-client sync to apply it.'}`);
+  say(`${what}: visible to ${words(audience as Audience)}. ${holder() ? 'The running client applies it now.' : `To apply it: ${command('sync')}`}`);
 }
 
 /** A repo by its address; a folder inside one means that repo; any other folder covers what is in it. */
@@ -216,9 +220,9 @@ async function main(): Promise<void> {
       help: { type: 'boolean', short: 'h' },
     },
   });
-  const [command, a, b] = positionals;
-  if (flags.help || !command || command === 'help') return say(HELP);
-  switch (command) {
+  const [name, a, b] = positionals;
+  if (flags.help || !name || name === 'help') return say(HELP);
+  switch (name) {
     case 'connect':
       return connect(a, flags);
     case 'preview':
@@ -245,7 +249,7 @@ async function main(): Promise<void> {
     case 'disconnect':
       return disconnect(Boolean(flags.keep));
     default:
-      throw new Error(`there is no command "${command}". See rebox-client help`);
+      throw new Error(`there is no command "${name}". See ${command('help')}`);
   }
 }
 

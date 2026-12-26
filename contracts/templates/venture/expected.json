@@ -1,0 +1,241 @@
+{
+  "description": "`question` of the file `template`, filled in with `values`, is exactly `request`, and its answer is exactly `answers`, here sorted by name. Asked by somebody who is not signed in, on the sample of the template Funds and rounds with fixture.json added. `because` is the facts that come with each row, in order: subject, predicate, then object or value. `overlap.to` is \"now\" when both jobs go on.",
+  "cases": [
+    {
+      "name": "former Halyard engineers who founded in 2021 to 2024",
+      "template": "founders.json",
+      "question": "former_role_founders",
+      "values": {"employer": "rbx:company:sample-halyard-data", "role": "engineer", "since": 2021, "until": 2024},
+      "request": {"op": "discover", "find": "person", "where": [{"edge": {"predicate": "worked_at", "to": "rbx:company:sample-halyard-data", "past": true, "property": {"name": "title", "contains": "engineer"}}}, {"edge": {"predicate": "founded", "start_year": {"from": 2021, "to": 2024, "fallback": "founded_year"}}}], "limit": 100},
+      "answers": [
+        {"name": "Idris Calloway", "because": ["Idris Calloway worked_at Halyard Data", "Idris Calloway founded Larkspur Robotics", "Larkspur Robotics founded_year 2021"]},
+        {"name": "Kofi Almeida", "because": ["Kofi Almeida worked_at Halyard Data", "Kofi Almeida founded Copperleaf AI", "Copperleaf AI founded_year 2022"]},
+        {"name": "Tomás Reyes-Oduya", "because": ["Tomás Reyes-Oduya worked_at Halyard Data", "Tomás Reyes-Oduya founded Quillwork", "Quillwork founded_year 2023"]}
+      ]
+    },
+    {
+      "name": "the same from 2022: only Idris goes",
+      "template": "founders.json",
+      "question": "former_role_founders",
+      "values": {"employer": "rbx:company:sample-halyard-data", "role": "engineer", "since": 2022, "until": 2024},
+      "request": {"op": "discover", "find": "person", "where": [{"edge": {"predicate": "worked_at", "to": "rbx:company:sample-halyard-data", "past": true, "property": {"name": "title", "contains": "engineer"}}}, {"edge": {"predicate": "founded", "start_year": {"from": 2022, "to": 2024, "fallback": "founded_year"}}}], "limit": 100},
+      "answers": [
+        {"name": "Kofi Almeida", "because": ["Kofi Almeida worked_at Halyard Data", "Kofi Almeida founded Copperleaf AI", "Copperleaf AI founded_year 2022"]},
+        {"name": "Tomás Reyes-Oduya", "because": ["Tomás Reyes-Oduya worked_at Halyard Data", "Tomás Reyes-Oduya founded Quillwork", "Quillwork founded_year 2023"]}
+      ]
+    },
+    {
+      "name": "a title from another job does not count, whether at the same company or elsewhere",
+      "template": "founders.json",
+      "question": "former_role_founders",
+      "values": {"employer": "rbx:company:case-harbor-mill", "since": 2010, "until": 2024},
+      "request": {"op": "discover", "find": "person", "where": [{"edge": {"predicate": "worked_at", "to": "rbx:company:case-harbor-mill", "past": true, "property": {"name": "title", "contains": "engineer"}}}, {"edge": {"predicate": "founded", "start_year": {"from": 2010, "to": 2024, "fallback": "founded_year"}}}], "limit": 100},
+      "answers": [
+        {"name": "Cy Lund", "because": ["Cy Lund worked_at Harbor Mill", "Cy Lund founded Moss Works"]},
+        {"name": "Dee Frost", "because": ["Dee Frost worked_at Harbor Mill", "Dee Frost founded Vale Goods"]},
+        {"name": "Fay Orr", "because": ["Fay Orr worked_at Harbor Mill", "Fay Orr founded Tern Labs", "Tern Labs founded_year 2020"]}
+      ]
+    },
+    {
+      "name": "the date of the founding link goes before the year of the company",
+      "template": "founders.json",
+      "question": "former_role_founders",
+      "values": {"employer": "rbx:company:case-harbor-mill", "since": 2019, "until": 2019},
+      "request": {"op": "discover", "find": "person", "where": [{"edge": {"predicate": "worked_at", "to": "rbx:company:case-harbor-mill", "past": true, "property": {"name": "title", "contains": "engineer"}}}, {"edge": {"predicate": "founded", "start_year": {"from": 2019, "to": 2019, "fallback": "founded_year"}}}], "limit": 100},
+      "answers": []
+    },
+    {
+      "name": "a founding link without a date takes the year of the company",
+      "template": "founders.json",
+      "question": "former_role_founders",
+      "values": {"employer": "rbx:company:case-harbor-mill", "since": 2020, "until": 2020},
+      "request": {"op": "discover", "find": "person", "where": [{"edge": {"predicate": "worked_at", "to": "rbx:company:case-harbor-mill", "past": true, "property": {"name": "title", "contains": "engineer"}}}, {"edge": {"predicate": "founded", "start_year": {"from": 2020, "to": 2020, "fallback": "founded_year"}}}], "limit": 100},
+      "answers": [
+        {"name": "Fay Orr", "because": ["Fay Orr worked_at Harbor Mill", "Fay Orr founded Tern Labs", "Tern Labs founded_year 2020"]}
+      ]
+    },
+    {
+      "name": "founding before leaving still matches",
+      "template": "founders.json",
+      "question": "former_role_founders",
+      "values": {"employer": "rbx:company:case-harbor-mill", "since": 2021, "until": 2021},
+      "request": {"op": "discover", "find": "person", "where": [{"edge": {"predicate": "worked_at", "to": "rbx:company:case-harbor-mill", "past": true, "property": {"name": "title", "contains": "engineer"}}}, {"edge": {"predicate": "founded", "start_year": {"from": 2021, "to": 2021, "fallback": "founded_year"}}}], "limit": 100},
+      "answers": [
+        {"name": "Dee Frost", "because": ["Dee Frost worked_at Harbor Mill", "Dee Frost founded Vale Goods"]}
+      ]
+    },
+    {
+      "name": "a job that ended counts for somebody who is still there in another",
+      "template": "founders.json",
+      "question": "former_role_founders",
+      "values": {"employer": "rbx:company:case-harbor-mill", "role": "recruiter", "since": 2020, "until": 2020},
+      "request": {"op": "discover", "find": "person", "where": [{"edge": {"predicate": "worked_at", "to": "rbx:company:case-harbor-mill", "past": true, "property": {"name": "title", "contains": "recruiter"}}}, {"edge": {"predicate": "founded", "start_year": {"from": 2020, "to": 2020, "fallback": "founded_year"}}}], "limit": 100},
+      "answers": [
+        {"name": "Ada Quill", "because": ["Ada Quill worked_at Harbor Mill", "Ada Quill founded Tern Labs", "Tern Labs founded_year 2020"]},
+        {"name": "Bo Marsh", "because": ["Bo Marsh worked_at Harbor Mill", "Bo Marsh founded Tern Labs", "Tern Labs founded_year 2020"]}
+      ]
+    },
+    {
+      "name": "everybody who left and founded, with or without dates",
+      "template": "founders.json",
+      "question": "alumni_founders",
+      "values": {"employer": "rbx:company:case-harbor-mill"},
+      "request": {"op": "discover", "find": "person", "where": [{"edge": {"predicate": "worked_at", "to": "rbx:company:case-harbor-mill", "past": true}}, {"edge": {"predicate": "founded"}}], "limit": 100},
+      "answers": [
+        {"name": "Ada Quill", "because": ["Ada Quill worked_at Harbor Mill", "Ada Quill founded Tern Labs"]},
+        {"name": "Bo Marsh", "because": ["Bo Marsh worked_at Harbor Mill", "Bo Marsh founded Tern Labs"]},
+        {"name": "Cy Lund", "because": ["Cy Lund worked_at Harbor Mill", "Cy Lund founded Moss Works"]},
+        {"name": "Dee Frost", "because": ["Dee Frost worked_at Harbor Mill", "Dee Frost founded Vale Goods"]},
+        {"name": "Eli Roe", "because": ["Eli Roe worked_at Harbor Mill", "Eli Roe founded Vale Goods"]},
+        {"name": "Fay Orr", "because": ["Fay Orr worked_at Harbor Mill", "Fay Orr founded Tern Labs"]}
+      ]
+    },
+    {
+      "name": "Kofi's colleagues at Halyard",
+      "template": "founders.json",
+      "question": "colleagues_at",
+      "values": {"person": "rbx:person:sample-kofi-almeida", "company": "rbx:company:sample-halyard-data"},
+      "request": {"op": "overlap", "from": "rbx:person:sample-kofi-almeida", "via": "rbx:company:sample-halyard-data", "predicate": "worked_at", "limit": 100},
+      "answers": [
+        {"name": "Bram O’Connell", "overlap": {"from": "2018-02-01", "to": "2019-10-31"}, "because": ["Kofi Almeida worked_at Halyard Data", "Bram O’Connell worked_at Halyard Data"]},
+        {"name": "Idris Calloway", "overlap": {"from": "2018-02-01", "to": "2018-12-31"}, "because": ["Kofi Almeida worked_at Halyard Data", "Idris Calloway worked_at Halyard Data"]},
+        {"name": "Inés Takahashi", "overlap": {"from": "2018-02-01", "to": "2022-01-31"}, "because": ["Kofi Almeida worked_at Halyard Data", "Inés Takahashi worked_at Halyard Data"]},
+        {"name": "Odile Fernsby", "overlap": {"from": "2018-02-01", "to": "2021-08-31"}, "because": ["Kofi Almeida worked_at Halyard Data", "Odile Fernsby worked_at Halyard Data"]},
+        {"name": "Priya Venkataraman-Holt", "overlap": {"from": "2018-02-01", "to": "2020-03-31"}, "because": ["Kofi Almeida worked_at Halyard Data", "Priya Venkataraman-Holt worked_at Halyard Data"]},
+        {"name": "Tomás Reyes-Oduya", "overlap": {"from": "2018-02-01", "to": "2022-01-31"}, "because": ["Kofi Almeida worked_at Halyard Data", "Tomás Reyes-Oduya worked_at Halyard Data"]}
+      ]
+    },
+    {
+      "name": "Kofi's colleagues anywhere",
+      "template": "founders.json",
+      "question": "colleagues",
+      "values": {"person": "rbx:person:sample-kofi-almeida"},
+      "request": {"op": "overlap", "from": "rbx:person:sample-kofi-almeida", "predicate": "worked_at", "limit": 100},
+      "answers": [
+        {"name": "Bram O’Connell", "overlap": {"from": "2018-02-01", "to": "2019-10-31"}, "because": ["Kofi Almeida worked_at Halyard Data", "Bram O’Connell worked_at Halyard Data"]},
+        {"name": "Idris Calloway", "overlap": {"from": "2018-02-01", "to": "2018-12-31"}, "because": ["Kofi Almeida worked_at Halyard Data", "Idris Calloway worked_at Halyard Data"]},
+        {"name": "Inés Takahashi", "overlap": {"from": "2018-02-01", "to": "2022-01-31"}, "because": ["Kofi Almeida worked_at Halyard Data", "Inés Takahashi worked_at Halyard Data"]},
+        {"name": "Odile Fernsby", "overlap": {"from": "2018-02-01", "to": "2021-08-31"}, "because": ["Kofi Almeida worked_at Halyard Data", "Odile Fernsby worked_at Halyard Data"]},
+        {"name": "Priya Venkataraman-Holt", "overlap": {"from": "2018-02-01", "to": "2020-03-31"}, "because": ["Kofi Almeida worked_at Halyard Data", "Priya Venkataraman-Holt worked_at Halyard Data"]},
+        {"name": "Tomás Reyes-Oduya", "overlap": {"from": "2018-02-01", "to": "2022-01-31"}, "because": ["Kofi Almeida worked_at Halyard Data", "Tomás Reyes-Oduya worked_at Halyard Data"]},
+        {"name": "Wren Castellanos", "overlap": {"from": "2022-02-01", "to": "now"}, "because": ["Kofi Almeida worked_at Copperleaf AI", "Wren Castellanos worked_at Copperleaf AI"]}
+      ]
+    },
+    {
+      "name": "a connection to a firm",
+      "template": "founders.json",
+      "question": "connection_path",
+      "values": {"start": "rbx:person:sample-bram-oconnell", "target": "rbx:company:sample-pebble-ventures"},
+      "request": {"op": "path", "from": "rbx:person:sample-bram-oconnell", "to": "rbx:company:sample-pebble-ventures", "predicates": ["knows", "worked_at", "founded"], "depth": 4},
+      "answers": [
+        {"name": "Pebble Ventures", "because": ["Bram O’Connell worked_at Halyard Data", "Ruth Abernathy-Lowe worked_at Halyard Data", "Ruth Abernathy-Lowe founded Pebble Ventures"]}
+      ]
+    },
+    {
+      "name": "firms at seed",
+      "template": "investors.json",
+      "question": "stage_firms",
+      "values": {},
+      "request": {"op": "discover", "from": {"find": "round", "where": [{"attr": {"predicate": "stage", "eq": "Seed"}}]}, "paths": [[{"dir": "in", "predicates": ["led", "took_part_in"]}], [{"dir": "in", "predicates": ["led", "took_part_in"]}, {"dir": "out", "predicates": ["managed_by"]}]], "kinds": ["company"], "limit": 100},
+      "answers": [
+        {"name": "Pebble Ventures", "because": ["Tidewater Labs Seed stage Seed", "Pebble Fund I led Tidewater Labs Seed", "Pebble Fund I managed_by Pebble Ventures"]},
+        {"name": "Saltmarsh Capital", "because": ["Brightkiln Seed stage Seed", "Saltmarsh Growth III led Brightkiln Seed", "Saltmarsh Growth III managed_by Saltmarsh Capital"]}
+      ]
+    },
+    {
+      "name": "a firm that invested itself and through its fund appears once",
+      "template": "investors.json",
+      "question": "stage_firms",
+      "values": {"stage": "Series B"},
+      "request": {"op": "discover", "from": {"find": "round", "where": [{"attr": {"predicate": "stage", "eq": "Series B"}}]}, "paths": [[{"dir": "in", "predicates": ["led", "took_part_in"]}], [{"dir": "in", "predicates": ["led", "took_part_in"]}, {"dir": "out", "predicates": ["managed_by"]}]], "kinds": ["company"], "limit": 100},
+      "answers": [
+        {"name": "Gale Partners", "because": ["Tern Labs Series B stage Series B", "Gale Partners took_part_in Tern Labs Series B"]},
+        {"name": "Hale Capital", "because": ["Moss Works Series B stage Series B", "Hale Capital took_part_in Moss Works Series B"]}
+      ]
+    },
+    {
+      "name": "firms at seed in 2024",
+      "template": "investors.json",
+      "question": "stage_firms_in_years",
+      "values": {"since": 2024, "until": 2024},
+      "request": {"op": "discover", "from": {"find": "round", "where": [{"attr": {"predicate": "stage", "eq": "Seed"}}, {"edge": {"predicate": "raised", "dir": "in", "start_year": {"from": 2024, "to": 2024}}}]}, "paths": [[{"dir": "in", "predicates": ["led", "took_part_in"]}], [{"dir": "in", "predicates": ["led", "took_part_in"]}, {"dir": "out", "predicates": ["managed_by"]}]], "kinds": ["company"], "limit": 100},
+      "answers": [
+        {"name": "Pebble Ventures", "because": ["Quillwork Seed stage Seed", "Quillwork raised Quillwork Seed", "Pebble Fund II led Quillwork Seed", "Pebble Fund II managed_by Pebble Ventures"]}
+      ]
+    },
+    {
+      "name": "a round without a date is in no year",
+      "template": "investors.json",
+      "question": "stage_firms_in_years",
+      "values": {"stage": "Series B", "since": 1900, "until": 2100},
+      "request": {"op": "discover", "from": {"find": "round", "where": [{"attr": {"predicate": "stage", "eq": "Series B"}}, {"edge": {"predicate": "raised", "dir": "in", "start_year": {"from": 1900, "to": 2100}}}]}, "paths": [[{"dir": "in", "predicates": ["led", "took_part_in"]}], [{"dir": "in", "predicates": ["led", "took_part_in"]}, {"dir": "out", "predicates": ["managed_by"]}]], "kinds": ["company"], "limit": 100},
+      "answers": [
+        {"name": "Gale Partners", "because": ["Tern Labs Series B stage Series B", "Tern Labs raised Tern Labs Series B", "Gale Partners took_part_in Tern Labs Series B"]}
+      ]
+    },
+    {
+      "name": "funds at seed",
+      "template": "investors.json",
+      "question": "stage_funds",
+      "values": {},
+      "request": {"op": "discover", "from": {"find": "round", "where": [{"attr": {"predicate": "stage", "eq": "Seed"}}]}, "paths": [[{"dir": "in", "predicates": ["led", "took_part_in"]}]], "include": [{"dir": "out", "predicates": ["managed_by"]}], "kinds": ["fund"], "limit": 100},
+      "answers": [
+        {"name": "Pebble Fund I", "because": ["Tidewater Labs Seed stage Seed", "Pebble Fund I led Tidewater Labs Seed"]},
+        {"name": "Pebble Fund II", "because": ["Brightkiln Seed stage Seed", "Pebble Fund II took_part_in Brightkiln Seed"]},
+        {"name": "Saltmarsh Growth III", "because": ["Brightkiln Seed stage Seed", "Saltmarsh Growth III led Brightkiln Seed"]}
+      ]
+    },
+    {
+      "name": "people at seed",
+      "template": "investors.json",
+      "question": "stage_people",
+      "values": {},
+      "request": {"op": "discover", "from": {"find": "round", "where": [{"attr": {"predicate": "stage", "eq": "Seed"}}]}, "paths": [[{"dir": "in", "predicates": ["led", "took_part_in"]}]], "kinds": ["person"], "limit": 100},
+      "answers": [
+        {"name": "Ruth Abernathy-Lowe", "because": ["Tidewater Labs Seed stage Seed", "Ruth Abernathy-Lowe took_part_in Tidewater Labs Seed"]}
+      ]
+    },
+    {
+      "name": "people at Series B, without the direct investor",
+      "template": "investors.json",
+      "question": "stage_people",
+      "values": {"stage": "Series B"},
+      "request": {"op": "discover", "from": {"find": "round", "where": [{"attr": {"predicate": "stage", "eq": "Series B"}}]}, "paths": [[{"dir": "in", "predicates": ["led", "took_part_in"]}]], "kinds": ["person"], "limit": 100},
+      "answers": [
+        {"name": "Ivo Penn", "because": ["Moss Works Series B stage Series B", "Ivo Penn took_part_in Moss Works Series B"]}
+      ]
+    },
+    {
+      "name": "who is named in the rounds of Copperleaf",
+      "template": "investors.json",
+      "question": "round_investors",
+      "values": {"company": "rbx:company:sample-copperleaf-ai"},
+      "request": {"op": "discover", "from": "rbx:company:sample-copperleaf-ai", "paths": [[{"dir": "out", "predicates": ["raised"]}, {"dir": "in", "predicates": ["led", "took_part_in"]}]], "include": [{"dir": "out", "predicates": ["managed_by"]}], "kinds": ["person", "company", "fund"], "limit": 100},
+      "answers": [
+        {"name": "Pebble Fund II", "because": ["Copperleaf AI raised Copperleaf AI Seed", "Pebble Fund II led Copperleaf AI Seed"]},
+        {"name": "Priya Venkataraman-Holt", "because": ["Copperleaf AI raised Copperleaf AI Pre-seed", "Priya Venkataraman-Holt led Copperleaf AI Pre-seed"]}
+      ]
+    },
+    {
+      "name": "who invested in Copperleaf directly",
+      "template": "investors.json",
+      "question": "direct_investors",
+      "values": {"company": "rbx:company:sample-copperleaf-ai"},
+      "request": {"op": "discover", "from": "rbx:company:sample-copperleaf-ai", "paths": [[{"dir": "in", "predicates": ["invested_in"]}]], "kinds": ["person", "company"], "limit": 100},
+      "answers": [
+        {"name": "Pebble Ventures", "because": ["Pebble Ventures invested_in Copperleaf AI"]},
+        {"name": "Priya Venkataraman-Holt", "because": ["Priya Venkataraman-Holt invested_in Copperleaf AI"]}
+      ]
+    },
+    {
+      "name": "a direct investment without any round",
+      "template": "investors.json",
+      "question": "direct_investors",
+      "values": {"company": "rbx:company:case-tern-labs"},
+      "request": {"op": "discover", "from": "rbx:company:case-tern-labs", "paths": [[{"dir": "in", "predicates": ["invested_in"]}]], "kinds": ["person", "company"], "limit": 100},
+      "answers": [
+        {"name": "Una Reed", "because": ["Una Reed invested_in Tern Labs"]}
+      ]
+    }
+  ]
+}

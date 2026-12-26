@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "id": "literature",
+  "name": "Poems and motifs",
+  "description": "Which motifs a poem has.",
+  "vocabulary": {
+    "kinds": [
+      { "id": "poem", "one": "Poem", "many": "Poems" },
+      { "id": "motif", "one": "Motif", "many": "Motifs" }
+    ],
+    "predicates": [
+      {
+        "id": "has_motif",
+        "subject_kinds": ["poem"],
+        "object_kind": "motif",
+        "cardinality": "many",
+        "meta": { "label": "Has motif", "inverse": "Appears in", "filterable": true }
+      }
+    ]
+  },
+  "questions": [
+    {
+      "id": "shared_motifs",
+      "show": "connections",
+      "title": "Which motifs do two poems share?",
+      "question": {
+        "op": "shared",
+        "from": { "input": "left" },
+        "to": { "input": "right" },
+        "predicates": ["has_motif"]
+      },
+      "inputs": [
+        { "id": "left", "type": "entry", "label": "Poem", "kinds": ["poem"] },
+        { "id": "right", "type": "entry", "label": "Compare with", "kinds": ["poem"] }
+      ],
+      "profile": { "input": "left", "title": "Shared motifs" }
+    }
+  ]
+}

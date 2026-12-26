@@ -692,6 +692,8 @@ App keys (§26) open the reads and `run`.
 - A page is saved only when all its questions can be asked. The error names the block.
 - The explorer asks again a moment after something changes, and each minute.
 
+**Questions to fill in.** A `connections` block whose `question` has places left open, plus the inputs that fill them, is a reusable question. It is kept in a template file ([TEMPLATES.md](TEMPLATES.md)). Filled in, it is an ordinary body of `POST /v0/graph`, and it is saved as a block here or as an `@graph` view (§16) like any other. So a saved answer never depends on the definition it came from, and does not change when that does.
+
 ## 28. Following a public graph (migrations 0120, 0121 and 0123)
 
 A graph can keep a live copy of a public one, such as a firm's own server of an open graph, with everything private to it on top. People then ask only their own server, so the public graph never learns what they look at, and one question can span both. `apps/api/src/upstream/` holds it.
@@ -728,6 +730,54 @@ A graph can keep a live copy of a public one, such as a firm's own server of an 
 - **Status** is `waiting`, `accepted`, `declined` (with their `reason`), `withdrawn`, `published`, `sending` (no answer came, so it may have arrived) or `lost` (the key used now cannot see that suggestion). The server asks about waiting ones as long as it follows the graph.
 - Only a person can send: not an assistant, an app or a bot. The security log records each send, without what was in it. A takedown here (§20) deletes the record of what was sent about the entry, not what is there.
 
+## 29. Monitors that go on with the browser closed (migration 0130)
+
+A signed-in person can have the server watch a list for them: "tell me when somebody on it leaves a job". It looks while every browser is closed, and what it finds waits for them. Nothing is sent anywhere. A saved view (§16) is never watched by itself; only this call starts one. `apps/api/src/monitors.ts` holds it.
+
+| Method + path | Effect |
+| --- | --- |
+| `GET /v0/me/monitors` | `{monitors: [Monitor]}`, the caller's own |
+| `POST /v0/me/monitors {"question"}` | starts one → 201. The same question again gives the one there is → 200. At most 20 an account |
+| `GET /v0/me/monitors/:id` | one `Monitor` |
+| `PATCH /v0/me/monitors/:id {"paused"}` | pauses it, or goes on. What was recorded during the pause is then found |
+| `DELETE /v0/me/monitors/:id` | stops it and forgets what it found |
+| `GET /v0/me/monitors/:id/events?unread=true&limit=<1-100>&cursor=` | `{monitor, events: [Event], next}`, the last noticed first |
+| `POST /v0/me/monitors/:id/read {"events": [id], "read": true}` | marks up to 100 events read, or unread with `false` → the `Monitor`. Dismissing an event is reading it, and holds on every device |
+
+The question is that of `POST /v0/graph` (§25), and only this much of it can be followed:
+
+```json
+{"question": {"op": "monitor", "network": {"list": "local:list:u5f0c2a91be-7d10"}, "predicate": "worked_at", "event": "ended", "during": {"from": "2024-01-01"}}}
+```
+
+`during` is required, with a fixed `from`, `to` or both. It is about when something happened, not when it was noticed. A date that moves (`today-7d`), a network, single entries, `updated` and `since` are a 400 that says so. A list the caller cannot see is a 404.
+
+```json
+{"monitor": {"id": "k3v7m2qpxw4ztc5n", "question": {"op": "monitor", "network": {"list": "local:list:u5f0c2a91be-7d10"}, "predicate": "worked_at", "event": "ended", "during": {"from": "2024-01-01"}},
+   "list": {"id": "local:list:u5f0c2a91be-7d10", "kind": "list", "name": "Prospects"}, "state": "active", "answer": "complete",
+   "created_at": "2026-12-26T04:40:00.000Z", "checked_at": "2026-12-26T09:12:30.000Z", "unread": 1},
+ "events": [{"id": "b6yq2hs4fjr7udna", "event_at": "2024-03-01T00:00:00.000Z", "noticed_at": "2026-12-26T09:11:52.000Z", "read": false,
+   "entity": {"id": "rbx:person:ana", "kind": "person", "name": "Ana Lopez"}, "facts": [{"predicate": "worked_at", "…": "as in POST /v0/graph"}]}],
+ "next": null}
+```
+
+| `answer` | Meaning | `unread` |
+| --- | --- | --- |
+| `waiting` | the server has not looked yet | 0, or what was found before |
+| `complete` | it has looked at everything; `checked_at` says when | the number |
+| `partial` | there was more than one question reads: at most 500 entries of a list and 12,000 links | what is known; there may be more |
+| `failed` | the last look went wrong. It is tried again | what is known, or null |
+| `unavailable` | the list is gone, or the caller may not see it any more. `list` is null | null |
+
+- **What is an event.** A link of someone on the list ended (or started) on a date inside `during`, and Rebox recorded that after the monitor began. A date in the future is one when it comes. An unknown date never is, nor is another title, a second source for the same date, or what somebody newly added to the list did before.
+- **Once.** An event is known by its monitor, its link with the link's `episode`, and its date. A changed date is a correction of the same event, which keeps its id and stays read, unless the server had seen the link without an end in between; then it is another departure. Two periods with different episodes are two events.
+- **What its owner sees** is asked of the graph again at every read, as they may see it then. A withdrawn fact, a hidden link, an entry that was taken off the list or down, or a list that was deleted is gone from the events and from `unread` at once. The database keeps ids, dates and whether it was read, never a name or a title.
+- **Whose eyes.** Each look has the role and layers its owner has at that moment, never a session, a key or more than that. A closed account is not looked after. Apps, assistants and `X-Rebox-See: team` do not reach monitors.
+- **How often.** The server looks for due monitors every 15 seconds, and at one monitor once a minute at most. It asks the graph only when the change feed (§26) has something about the relationship, the list or a merge, and otherwise once an hour.
+- **When it goes wrong.** Only a whole answer counts as progress. After a failed or partial one the next look starts from the last whole one, after 1, 5, 15 and then 60 minutes. A monitor is held by one process at a time, for five minutes at most, so a restart or a second process neither skips nor repeats an event.
+- **Kept.** Events are kept as long as the monitor. The memory of one that is no longer true goes after 180 days.
+- Its `GET`s count as searches (§52).
+
 ## 50. Starter templates (migration 0051)
 
 A server set up with `./rebox up` has no vocabulary until its owner picks a template. `GET /v0/server` then carries `needs_template: true`.
@@ -763,7 +813,7 @@ In production every caller has a budget a minute. It refills evenly, so a short 
 
 | What | Visitor, by address | Account or external bot |
 | --- | --- | --- |
-| `GET /v0/search`, `POST /v0/{query,match,graph,resolve,evidence,shared-list,views/run}`, `POST /mcp`, `POST /mcp/me` | 120 | 300 |
+| `GET /v0/search`, `GET /v0/me/monitors…`, `POST /v0/{query,match,graph,resolve,evidence,shared-list,views/run}`, `POST /mcp`, `POST /mcp/me` | 120 | 300 |
 | any other call under `/v0` that is not a GET | 60 | 300 |
 | `/v0/auth/*`, `/v0/setup` | 30 | 30, by address |
 

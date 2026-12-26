@@ -16,6 +16,10 @@ Next to **Views** in the sidebar, choose **+** and write down what you want to k
 
 Ask for changes the same way, or change a block by hand from its menu. The last change can be undone. A view is only yours until you share it with the team, and everyone who opens it is answered with what they may see. Programs use the same calls ([CONTRACTS.md §27](CONTRACTS.md)).
 
+## Reusable questions
+
+A question can be written once with places left open, such as "Which backers do two startups share?", and filled in by whoever asks. [TEMPLATES.md](TEMPLATES.md) describes the file that holds such questions and the words they need. Installing a file and filling in its questions from the explorer are not built yet.
+
 ## Six questions
 
 The examples use sample IDs from the People and Authors and books templates. For another graph, get its vocabulary from `GET /v0/predicates` and look up IDs with `GET /v0/search?q=…`. Send any of these JSON blocks to `POST /v0/graph` with `Content-Type: application/json`. Use the same authorization and lens as for a profile. An MCP client can pass the same body to `explore_graph` in its `question` argument.
@@ -105,6 +109,7 @@ A network can also be `{"list":"local:list:…"}` or `{"ids":["…"]}`. The netw
 - `event_at` is when the change happened. `during` filters that date.
 - `noticed_at` is the later of the event and the time Rebox recorded that boundary. `since` is an exclusive cutoff on this value. For late reports about older events, choose **All dates**.
 - The web app checks saved monitors while visible and shows counts in the sidebar. **Mark all read** saves the complete answer's `as_of` as the new cutoff. It is unavailable for partial answers. An API client can keep the same cutoff between polls. Monitors read currently visible links. Withdrawn facts disappear. There are no email or push notifications.
+- To have the server watch a list while no browser is open, a program can use `POST /v0/me/monitors` ([CONTRACTS.md §29](CONTRACTS.md)). The app has no button for it yet.
 
 ## What the evidence means
 

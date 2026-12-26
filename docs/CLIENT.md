@@ -17,6 +17,8 @@ From a clone of this repository, build it with `pnpm install && pnpm --filter @r
 
 `connect` takes an app key made for the source `sessions`, or your account token. With an account token it makes an app key that can write sessions and nothing else, keeps that, and forgets the token. The first person to connect must be a steward or owner, because the client then adds its kinds and fields to the graph.
 
+Every command below starts with `node rebox-client.mjs`, or the path to where you put that file.
+
 | Command | What it does |
 | --- | --- |
 | `preview [--json]` | shows what would be sent; `--json` shows every field |
@@ -33,9 +35,9 @@ From a clone of this repository, build it with `pnpm install && pnpm --filter @r
 Only you, until you say otherwise.
 
 ```bash
-rebox-client share mwufi/rebox team      # you and your team see this repo's sessions
-rebox-client share ~/Work off            # nothing in this folder is sent
-rebox-client share --default off         # send only what has a rule
+node rebox-client.mjs share mwufi/rebox team      # you and your team see this repo's sessions
+node rebox-client.mjs share ~/Work off            # nothing in this folder is sent
+node rebox-client.mjs share --default off         # send only what has a rule
 ```
 
 - Sharing needs an app key with `team`, so connect with `--team`, and the role editor. "Your team" is every editor, steward and owner of the graph.

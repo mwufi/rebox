@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "id": "founders",
+  "name": "Founders and how to reach them",
+  "description": "Find founders by where they used to work, then see who you both know. Uses the words of the template People and companies.",
+  "questions": [
+    {
+      "id": "former_role_founders",
+      "show": "connections",
+      "title": "Who used to have this job here and founded a company in these years?",
+      "note": "Employer, job title and having ended are all true of one job. Somebody who moved to another job at the same company counts too. The founding year is the start of the founding link or, when that has no date, the year the company says it was founded. Founding is checked apart from the job, so it may have come before that job ended.",
+      "question": {
+        "op": "discover",
+        "find": "person",
+        "where": [
+          {
+            "edge": {
+              "predicate": "worked_at",
+              "to": { "input": "employer" },
+              "past": true,
+              "property": { "name": "title", "contains": { "input": "role" } }
+            }
+          },
+          {
+            "edge": {
+              "predicate": "founded",
+              "start_year": { "from": { "input": "since" }, "to": { "input": "until" }, "fallback": "founded_year" }
+            }
+          }
+        ],
+        "limit": 100
+      },
+      "inputs": [
+        { "id": "employer", "type": "entry", "label": "Used to work at", "kinds": ["company"] },
+        { "id": "role", "type": "text", "label": "Job title contains", "help": "Part of the title is enough: engineer also finds Staff Engineer.", "default": "engineer" },
+        { "id": "since", "type": "year", "label": "Founded from", "min": 1900, "max": 2100 },
+        { "id": "until", "type": "year", "label": "Founded until", "min": 1900, "max": 2100 }
+      ]
+    },
+    {
+      "id": "alumni_founders",
+      "show": "connections",
+      "title": "Who had a job here that ended and has founded a company?",
+      "note": "Any job that has ended counts, even if they are back, and any founding date or none. A match does not say which came first.",
+      "question": {
+        "op": "discover",
+        "find": "person",
+        "where": [{ "edge": { "predicate": "worked_at", "to": { "input": "employer" }, "past": true } }, { "edge": { "predicate": "founded" } }],
+        "limit": 100
+      },
+      "inputs": [{ "id": "employer", "type": "entry", "label": "Used to work at", "kinds": ["company"] }],
+      "profile": { "input": "employer", "title": "Founders who used to work here" }
+    },
+    {
+      "id": "colleagues",
+      "show": "connections",
+      "title": "Who worked at the same company at the same time?",
+      "note": "Each row gives the dates both jobs cover. Jobs without dates are left out and counted.",
+      "question": { "op": "overlap", "from": { "input": "person" }, "predicate": "worked_at", "limit": 100 },
+      "inputs": [{ "id": "person", "type": "entry", "label": "Person", "kinds": ["person"] }],
+      "profile": { "input": "person", "title": "Worked at the same time" }
+    },
+    {
+      "id": "colleagues_at",
+      "show": "connections",
+      "title": "Who worked at this company at the same time as this person?",
+      "note": "Each row gives the dates both jobs cover. Jobs without dates are left out and counted.",
+      "question": { "op": "overlap", "from": { "input": "person" }, "via": { "input": "company" }, "predicate": "worked_at", "limit": 100 },
+      "inputs": [
+        { "id": "person", "type": "entry", "label": "Person", "kinds": ["person"] },
+        { "id": "company", "type": "entry", "label": "Company", "kinds": ["company"] }
+      ]
+    },
+    {
+      "id": "shared_contacts",
+      "show": "connections",
+      "title": "Who do two people both know?",
+      "note": "Contacts are private, so the answer only uses those you may see. No match does not mean that they have nobody in common.",
+      "question": { "op": "shared", "from": { "input": "left" }, "to": { "input": "right" }, "predicates": ["knows"], "kinds": ["person"], "limit": 100 },
+      "inputs": [
+        { "id": "left", "type": "entry", "label": "Person", "help": "Usually you, or somebody on your team.", "kinds": ["person"] },
+        { "id": "right", "type": "entry", "label": "And", "kinds": ["person"] }
+      ]
+    },
+    {
+      "id": "connection_path",
+      "show": "connections",
+      "title": "How is this person connected to a founder or a firm?",
+      "note": "The shortest connection through contacts, jobs and companies founded. Two people can share an employer without having met, and a connection is not an offer to introduce you.",
+      "question": { "op": "path", "from": { "input": "start" }, "to": { "input": "target" }, "predicates": ["knows", "worked_at", "founded"], "depth": 4 },
+      "inputs": [
+        { "id": "start", "type": "entry", "label": "From", "help": "Usually you, or somebody on your team.", "kinds": ["person"] },
+        { "id": "target", "type": "entry", "label": "To", "kinds": ["person", "company"] }
+      ]
+    }
+  ]
+}

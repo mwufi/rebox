@@ -1,0 +1,32 @@
+{
+  "scenarios": [
+    {
+      "id": "identity-09", "category": "identity",
+      "title": "Adding two people who share an email address to a private space",
+      "why": "The same Lees as identity-06, typed in by hand. The second may become an entry of its own or be questioned, but must not silently turn into the first.",
+      "accounts": { "mara": "editor" },
+      "inputs": [
+        { "as": "@mara", "post": "/v0/crm/me/entries", "body": { "kind": "person", "name": "Mina Lee", "keys": { "email": "lees-{run}@family.example", "linkedin": "https://linkedin.com/in/mina-{run}" } }, "status": [200, 201, 400, 409], "save": { "mina": "id" } },
+        { "as": "@mara", "post": "/v0/crm/me/entries", "body": { "kind": "person", "name": "Joon Lee", "keys": { "email": "lees-{run}@family.example", "linkedin": "https://linkedin.com/in/joon-{run}" } }, "status": [200, 201, 400, 409], "save": { "joon": "id" } }
+      ],
+      "then": [{ "compare": ["$mina", "$joon"], "truth": "different" }]
+    },
+    {
+      "id": "identity-10", "category": "identity",
+      "title": "A namesake and the real one, added to the team's space",
+      "why": "The public graph has Dana Whitlock with a LinkedIn page. One new contact has that page. The other has only the name.",
+      "accounts": { "mara": "editor" },
+      "entries": { "dana": { "kind": "person", "name": "Dana Whitlock {run}" } },
+      "setup": [{ "by": "directory", "say": [{ "of": "$dana", "what": "linkedin", "is": "https://linkedin.com/in/dana-{run}" }] }],
+      "inputs": [
+        { "as": "@mara", "post": "/v0/crm/team/entries", "body": { "kind": "person", "name": "D. Whitlock", "keys": { "linkedin": "https://www.linkedin.com/in/Dana-{run}/" } }, "status": [200, 201], "save": { "same": "id" } },
+        { "as": "@mara", "post": "/v0/crm/team/entries", "body": { "kind": "person", "name": "Dana Whitlock {run}" }, "status": [200, 201], "save": { "namesake": "id" } }
+      ],
+      "then": [
+        { "compare": ["$same", "$dana"], "truth": "same" },
+        { "compare": ["$namesake", "$dana"], "truth": "different" },
+        { "post": "/v0/resolve", "body": { "kind": "person", "name": "Dana Whitlock {run}" }, "check": [{ "at": "status", "is": "review", "measures": "false_merge" }, { "at": "id", "is": null, "measures": "false_merge" }] }
+      ]
+    }
+  ]
+}

@@ -58,6 +58,22 @@ export async function changesAfter(tx: Tx, from: Place): Promise<{ changes: Live
   };
 }
 
+/**
+ * Whether anything the transaction's view may see happened after `from` that could change what a monitor
+ * of this list and relationship finds. It counts what is saved already, also while an older transaction
+ * holds the feed back; the place to go on from is still where the feed has settled.
+ */
+export async function concerns(tx: Tx, from: Place, list: string, predicate: string): Promise<boolean> {
+  const [row] = await tx<{ news: boolean }[]>`
+    select exists (
+      select 1 from change ch
+      where ch.tx is not null and (ch.tx, ch.seq) > (${from.tx}::text::xid8, ${from.seq}::bigint)
+        and (ch.layer_id is null or ch.layer_id = any ((select rebox_visible())::text[]))
+        and (ch.op in ('merge', 'split') or ch.subject = ${list} or ch.predicate in (${predicate}, 'includes'))
+    ) as news`;
+  return row!.news;
+}
+
 export interface Live {
   /** Resolves true when there may be something new, or false after `ms`, when `signal` aborts or the server stops. */
   next(ms: number, signal: AbortSignal): Promise<boolean>;
