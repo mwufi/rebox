@@ -96,8 +96,8 @@ export async function fakeServer(opts: { team?: boolean; graph?: string } = {}) 
       if (space === 'team') unlink('me', `${r.kind} ${r.key}`);
     }
     for (const { kind, key, fields, links } of body.entries) {
-      // A field that is left out stays as it was, also when the entry comes from the other space.
-      const before = spaces[space]!.get(`${kind} ${key}`) ?? spaces[other]!.get(`${kind} ${key}`);
+      // A field that is left out stays as it was, also in a move to "me". A move to the team takes only what is sent.
+      const before = spaces[space]!.get(`${kind} ${key}`) ?? (space === 'me' ? spaces.team!.get(`${kind} ${key}`) : undefined);
       const now = Object.fromEntries(Object.entries({ ...before?.fields, ...fields }).filter(([, value]) => value !== null));
       spaces[space]!.set(`${kind} ${key}`, { fields: now, links: structuredClone(links) });
       spaces[other]!.delete(`${kind} ${key}`);
