@@ -9,10 +9,11 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, Deps } from '../app.js';
-import { actorId, adminView, requireCan } from '../auth.js';
+import { actorId, adminView, requireCan, requireRole } from '../auth.js';
 import type { Tx } from '../db.js';
 import { entityRefs, type EntityRef } from '../entities.js';
 import { badRequest, notFound } from '../errors.js';
+import { decide, heldBody, heldFor, settledByMerge, written, type HeldItem } from '../held.js';
 import { mergeInto, splitFrom } from '../merge.js';
 
 const STATUSES = ['open', 'merged', 'dismissed'] as const;
@@ -30,6 +31,8 @@ export interface ReviewItem {
   resolved_at: string | null;
   /** EntityRefs for entity_ids, in the same order; ids that no longer exist are omitted. */
   candidates: EntityRef[];
+  /** People from a source's records who wait for this, one by one. */
+  held: HeldItem[];
 }
 
 interface ReviewRow {
@@ -64,6 +67,7 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
 
 async function toItems(tx: Tx, rows: ReviewRow[]): Promise<ReviewItem[]> {
   const refs = await entityRefs(tx, rows.flatMap((r) => r.entity_ids));
+  const held = await heldFor(tx, rows.map((r) => r.id));
   return rows.map((r) => ({
     id: Number(r.id),
     kind: r.kind,
@@ -78,6 +82,7 @@ async function toItems(tx: Tx, rows: ReviewRow[]): Promise<ReviewItem[]> {
       const ref = refs.get(id);
       return ref ? [ref] : [];
     }),
+    held: held.get(r.id) ?? [],
   }));
 }
 
@@ -142,7 +147,8 @@ export function adminRoutes(deps: Deps) {
       }
 
       const seq = await mergeInto(tx, from, into, actorId(c.get('principal')));
-      if (review) {
+      // Records that wait for this pair are settled by it, once no two candidates are left.
+      if (review && (await settledByMerge(tx, review, into, actorId(c.get('principal'))))) {
         await tx`update review_item set status = 'merged', resolved_by = ${actorId(c.get('principal'))}, resolved_at = now() where id = ${reviewId}::bigint`;
       }
       await tx`
@@ -182,5 +188,22 @@ export function adminRoutes(deps: Deps) {
     return c.json(item);
   });
 
+  app.post('/v0/admin/held/:id', async (c) => {
+    const view = await admin(c);
+    const { entity } = parse(heldBody, await jsonBody(c));
+    return c.json(await db.withView(view, (tx) => decide(tx, heldId(c), entity, actorId(c.get('principal')))));
+  });
+
+  app.post('/internal/held/:id/written', async (c) => {
+    requireRole(c.get('principal'), 'ingest');
+    return c.json(await db.withView(await adminView(db), (tx) => written(tx, heldId(c))));
+  });
+
   return app;
+}
+
+function heldId(c: { req: { param(name: 'id'): string } }): string {
+  const id = c.req.param('id');
+  if (!/^\d{1,18}$/.test(id)) throw badRequest('held id must be an integer');
+  return id;
 }
