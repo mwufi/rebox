@@ -4,23 +4,35 @@ import type { GraphAnswer, GraphQuestion } from '../api';
 import { SkelRows } from '../components/bits';
 import { KeepQuestion, QueryEditor } from '../components/ExploreActions';
 import { ExploreFilters } from '../components/ExploreFilters';
+import { ExploreQuestion } from '../components/ExploreQuestion';
 import { ExploreResults } from '../components/ExploreResults';
 import { choices, makeQuestion, operations, selection, type Choices, type Values } from '../lib/explore';
 import { dayText, displayName, kindLabel } from '../lib/format';
 import { useAgain, useApi, useAsync, useDebounced, usePredicates, useTitle } from '../lib/hooks';
+import { ASK, inputKey, isInputKey, nameOf, useFilled, useQuestions, type InstalledQuestion } from '../lib/questions';
 import { useSession } from '../lib/session';
 import { findView, GRAPH_VIEW, useViews, viewHref } from '../lib/views';
 import { Button, PageHeader, Tabs, toast } from '../ui';
 import '../styles/explore.css';
 
-function Hint({ text, p, v, change }: { text: string; p: Values; v: Choices; change: (values: Values) => void }) {
-  const api = useApi();
+/** An entry the reader could start with: which control it goes in, and its kind. */
+interface Suggest {
+  key: string;
+  kind: string;
+}
+
+function suggestion(p: Values, v: Choices): Suggest | undefined {
   const { op, target } = selection(p, v);
   const key = op === 'overlap' ? 'via' : !p.from ? 'from' : 'to';
   const kind = op === 'overlap' ? target?.object_kind : (p.from?.split(':')[1] ?? v.kinds[0]);
-  const suggest = op !== 'discover' && !p.code && !p.year && p.scope !== 'list' && !p[key] && kind && kind !== '*';
-  const { data } = useAsync(suggest ? `suggest:${kind}` : null, (signal) => api.query({ find: kind!, where: [], limit: 6 }, { signal }));
-  const entries = (data?.results ?? []).filter((e) => e.name && ![p.from, p.to].includes(e.id)).slice(0, 4);
+  return op !== 'discover' && !p.code && !p.year && p.scope !== 'list' && !p[key] && kind && kind !== '*' ? { key, kind } : undefined;
+}
+
+function Hint({ text, suggest, p, change }: { text: string; suggest?: Suggest; p: Values; change: (values: Values) => void }) {
+  const api = useApi();
+  const kind = suggest?.kind;
+  const { data } = useAsync(kind ? `suggest:${kind}` : null, (signal) => api.query({ find: kind!, where: [], limit: 6 }, { signal }));
+  const entries = (data?.results ?? []).filter((e) => e.name && !Object.values(p).includes(e.id)).slice(0, 4);
   return (
     <div className="explore-empty">
       <p>{text}</p>
@@ -28,7 +40,7 @@ function Hint({ text, p, v, change }: { text: string; p: Values; v: Choices; cha
         <div className="explore-examples">
           <span>{kindLabel(kind!, 1)}</span>
           {entries.map((entity) => (
-            <Button key={entity.id} variant="ghost" size="sm" onClick={() => change({ [key]: entity.id })}>
+            <Button key={entity.id} variant="ghost" size="sm" onClick={() => change({ [suggest!.key]: entity.id })}>
               {displayName(entity)}
             </Button>
           ))}
@@ -145,7 +157,10 @@ function Matches({
 
 function parameters(values: Values) {
   const params = new URLSearchParams();
-  for (const [k, v] of Object.entries(values)) if (v && k !== 'view') params.set(k, v);
+  for (const [k, v] of Object.entries(values)) {
+    // An input that was cleared differs from one nobody touched, which has its default.
+    if ((v || (v === '' && isInputKey(k))) && k !== 'view') params.set(k, v);
+  }
   return params;
 }
 
@@ -165,11 +180,19 @@ export default function ExplorePage() {
   const navigate = useNavigate();
   const p = Object.fromEntries(params);
   const v = useMemo(() => choices(list, card?.kinds ?? []), [list, card]);
-  const { op, preset, stage, predicate, find } = selection(p, v);
+  const installed = useQuestions();
+  const asking = p.op === ASK && !p.code;
+  const chosen = asking ? (p.q ? installed.questions?.find((q) => nameOf(q) === p.q) : installed.questions?.[0]) : undefined;
+  const given = useMemo(() => Object.fromEntries((chosen?.inputs ?? []).map((i) => [i.id, params.get(inputKey(i.id)) ?? undefined])), [chosen, params]);
+  const filled = useFilled(chosen, given, p.v);
+  const about = asking && filled.question ? chosen!.inputs.flatMap((i) => (i.type === 'entry' && given[i.id] ? [given[i.id]!] : [])) : [];
+  const { data: named } = useAsync(about.length ? `names:${about.join()}` : null, (signal) => client.entities(about, { signal }));
+  const { op: filter, preset, stage, predicate, find } = selection(p, v);
+  const { question, hint } = asking ? filled : makeQuestion(p, v);
+  const op = (asking && question?.op) || filter;
   const monitor = op === 'monitor';
   const { turn, refresh } = useRefresh(monitor);
-  const ready = !loading && !!card;
-  const { question, hint } = makeQuestion(p, v);
+  const ready = !loading && !!card && !(asking && !installed.questions && !installed.error);
   const raw = question && JSON.stringify(question);
   const input = useDebounced(raw, 180);
   const waiting = input !== raw;
@@ -179,9 +202,10 @@ export default function ExplorePage() {
   const request = { ...asked, data: useSteady((!waiting && input) || null, asked.data, monitor) };
   const open = findView(store.views, params.get('view'));
   const saved = open?.kind === GRAPH_VIEW && !open.shared ? open : undefined;
-  const next = parameters(p);
+  // A filled-in question is kept as what it asks, so that it goes on meaning that when the question changes.
+  const next = parameters(asking ? { code: raw } : p);
   next.set('op', op);
-  if (!p.code) {
+  if (!p.code && !asking) {
     if (op === 'discover') {
       next.set('preset', preset);
       if (preset === 'investors') next.set('stage', stage);
@@ -206,7 +230,14 @@ export default function ExplorePage() {
           navigate(viewHref(after), { replace: true });
         }
       : undefined;
-  const name = op === 'discover' && !p.code ? v.presets.find((o) => o.value === preset)!.label : operations.find((o) => o.id === op)!.label;
+  const ask = (q: InstalledQuestion) => change({ op: ASK, q: nameOf(q), v: q.revision }, true);
+  const suggest = asking ? filled.missing.flatMap((i): Suggest[] => (i.type === 'entry' ? [{ key: inputKey(i.id), kind: i.kinds[0]! }] : []))[0] : suggestion(p, v);
+  const failed = request.error?.message ?? (asking ? (installed.error?.message ?? filled.error) : undefined);
+  // Its form says what is wrong with a question that cannot be asked.
+  const stopped = asking && !question && (!chosen || filled.changed || !!chosen.issues?.length || filled.problems.size > 0);
+  const tab = asking ? ASK : op;
+  const tabs = [...operations, ...(asking || installed.questions?.length ? [{ id: ASK, label: 'Questions' }] : [])];
+  const name = chosen ? [named?.map(displayName).join(', '), chosen.title].filter(Boolean).join(' · ').slice(0, 120) : op === 'discover' && !p.code ? v.presets.find((o) => o.value === preset)!.label : operations.find((o) => o.id === op)!.label;
   useTitle(saved?.name ?? 'Explore');
   const content = (
     <>
@@ -217,6 +248,20 @@ export default function ExplorePage() {
             Back to filters
           </Button>
         </div>
+      ) : asking ? (
+        !installed.error && (
+          <ExploreQuestion
+            questions={installed.questions ?? []}
+            question={chosen}
+            given={given}
+            filled={filled}
+            pick={ask}
+            change={(values) =>
+              change({ q: nameOf(chosen!), v: chosen!.revision, ...Object.fromEntries(Object.entries(values).map(([id, value]) => [inputKey(id), value])) })
+            }
+            update={() => change({ v: chosen!.revision })}
+          />
+        )
       ) : (
         <ExploreFilters p={p} v={v} change={change} />
       )}
@@ -232,18 +277,18 @@ export default function ExplorePage() {
           </Button>
         </div>
       )}
-      {request.error ? (
+      {failed ? (
         <p className="explore-warning" role="alert">
-          {request.error.message}
+          {failed}
         </p>
-      ) : hint ? (
-        <Hint text={hint} p={p} v={v} change={change} />
+      ) : stopped ? null : hint ? (
+        <Hint text={hint} suggest={suggest} p={p} change={change} />
       ) : request.data && question ? (
         <Matches
           key={JSON.stringify([server.key, lens, card?.you.id, raw, request.data.as_of])}
           question={question}
           first={request.data}
-          preset={p.code ? 'custom' : preset}
+          preset={p.code || asking ? 'custom' : preset}
           mark={mark}
           refresh={refresh}
         />
@@ -279,8 +324,8 @@ export default function ExplorePage() {
       <div className="explore-body">
         <Tabs
           label="Graph operations"
-          tabs={operations.map((item) => ({ ...item, content: item.id === op && ready ? content : null }))}
-          value={op}
+          tabs={tabs.map((item) => ({ ...item, content: item.id === tab && ready ? content : null }))}
+          value={tab}
           onChange={(id) =>
             change({ op: id, from: !p.code && id !== 'discover' ? p.from : undefined, to: id === 'path' || id === 'shared' ? p.to : undefined }, true)
           }

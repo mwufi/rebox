@@ -18,7 +18,13 @@ Ask for changes the same way, or change a block by hand from its menu. The last 
 
 ## Reusable questions
 
-A question can be written once with places left open, such as "Which backers do two startups share?", and filled in by whoever asks. [TEMPLATES.md](TEMPLATES.md) describes the file that holds such questions and the words they need. Installing a file and filling in its questions from the explorer are not built yet.
+A question can be written once with places left open, such as "Which backers do two startups share?", and filled in by whoever asks. [TEMPLATES.md](TEMPLATES.md) describes the file that holds such questions and the words they need.
+
+- **Add them.** A steward opens **Settings → Questions → Add questions** and chooses or pastes a file. The next screen lists what it would add or change, or what is wrong with it. Nothing changes until **Add to this graph**.
+- **Ask them.** **Explore → Questions** lists what is installed. Fill in a question and the answer follows, with **Query**, the facts behind each row and **Save view**, as for any other search.
+- **On a page.** A question with a `profile` is also asked on the page of each entry it is about. It replaces the built-in section that asks the same.
+
+A saved view holds the whole question, so later changes to the file never alter it. It opens under Custom query, without the inputs. A copied address names the question and its revision instead: when the question has changed since, Explore says so before asking it.
 
 ## Six questions
 

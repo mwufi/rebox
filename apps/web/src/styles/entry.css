@@ -738,6 +738,17 @@
 }
 .connection-preview strong { font-weight: 550; }
 .connection-preview > span:last-child > span { color: var(--ink-2); font-size: var(--t-sm); }
+.entry-question {
+  margin-bottom: 28px;
+}
+.entry-asked[data-told] > div:nth-last-child(2) .entry-question {
+  margin-bottom: 0;
+}
+.entry-question-inputs {
+  display: grid;
+  gap: 12px;
+  padding: 6px 0 10px;
+}
 .entry-queries {
   display: flex;
   flex-wrap: wrap;

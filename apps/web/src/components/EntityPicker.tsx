@@ -8,7 +8,8 @@ import { PrivateMark } from '../ui';
 
 export interface SuggestProps {
   q: string;
-  kind?: string;
+  /** One kind, or several. */
+  kind?: string | readonly string[];
   open: boolean;
   onPick: (hit: EntityRef) => void;
   onClose: () => void;
@@ -26,6 +27,7 @@ export function Suggest({ q, kind, open, onPick, onClose, children, limit = 8, e
   const [active, setActive] = useState(0);
   const [navigated, setNavigated] = useState(false);
   const listId = useId();
+  const kinds = typeof kind === 'string' ? kind : (kind?.join() ?? '');
 
   useEffect(() => {
     if (!debounced) {
@@ -33,16 +35,15 @@ export function Suggest({ q, kind, open, onPick, onClose, children, limit = 8, e
       return;
     }
     const ctl = new AbortController();
-    client
-      .search(debounced, { kind, limit, signal: ctl.signal })
-      .then((h) => {
-        setHits(h);
+    Promise.all(kinds.split(',').map((k) => client.search(debounced, { kind: k || undefined, limit, signal: ctl.signal })))
+      .then((found) => {
+        setHits(found.length > 1 ? found.flat().sort((a, b) => b.score - a.score).slice(0, limit) : found[0]!);
         setActive(0);
         setNavigated(false);
       })
       .catch(() => {});
     return () => ctl.abort();
-  }, [client, debounced, kind, limit]);
+  }, [client, debounced, kinds, limit]);
 
   const visible = open && q.trim() !== '' && hits.length > 0;
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -102,7 +103,7 @@ export function EntityPicker({
   label,
 }: {
   value: string;
-  kind?: string;
+  kind?: string | readonly string[];
   onChange: (id: string) => void;
   /** What is typed while nothing is picked. */
   onType?: (text: string) => void;
@@ -124,17 +125,17 @@ export function EntityPicker({
     const ctl = new AbortController();
     client
       .entities([value], { signal: ctl.signal })
-      .then((r) => setRef(r[0] ?? { id: value, kind: kind ?? 'unknown', name: null }))
+      .then((r) => setRef(r[0] ?? { id: value, kind: value.split(':')[1] ?? 'unknown', name: null }))
       .catch(() => {});
     return () => ctl.abort();
-  }, [client, value, kind, ref?.id]);
+  }, [client, value, ref?.id]);
 
   if (value) {
     return (
       <div className="picker">
         <div className="picked">
           <span className="elink" title={value}>
-            <span className="kind-glyph" data-kind={ref?.kind ?? kind} aria-hidden="true" />
+            <span className="kind-glyph" data-kind={ref?.kind ?? value.split(':')[1]} aria-hidden="true" />
             <span className={`elink-name${ref?.name ? '' : ' unnamed'}`}>{ref ? displayName(ref) : value}</span>
           </span>
           <button
