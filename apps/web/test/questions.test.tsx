@@ -243,6 +243,30 @@ describe('on the page of an entry', () => {
     expect(asked()).toEqual([FILLED[0]!.request]);
   });
 
+  it('names the defaults and conditions behind an answer', async () => {
+    const f = file('works.json');
+    const [q] = f.questions.filter((x) => x.profile?.input === 'work');
+    q!.inputs = [
+      ...q!.inputs,
+      { id: 'since', type: 'year', label: 'From', default: 2015 },
+      { id: 'level', type: 'choice', label: 'Level', options: [{ value: 'hi', label: 'High & dry' }, { value: 'lo' }], default: 'hi' },
+    ];
+    open('/e/rbx:poem:raven', [installed(f)], { view: poem });
+    const section = await screen.findByRole('region', { name: 'Works with the same themes' });
+    expect(within(section).getByText('From: 2015 · Level: High & dry')).toBeTruthy();
+    // Nothing is left out by the file itself, so its title is not repeated.
+    expect(within(section).queryByText(q!.title)).toBeNull();
+    cleanup();
+    clearCache();
+    const founders = file('founders.json');
+    const left = founders.questions.find((x) => x.profile)!;
+    open('/e/rbx:company:halyard', [installed(founders)], { view: page('rbx:company:halyard') });
+    const former = await screen.findByRole('region', { name: left.profile!.title });
+    expect(within(former).getByText(left.title)).toBeTruthy();
+    expect(within(former).getByText('Job title contains: engineer')).toBeTruthy();
+    expect(within(former).getByRole('textbox', { name: 'Founded from' })).toBeTruthy();
+  });
+
   it('keeps the built-in section, and takes no room for nothing', async () => {
     open('/e/rbx:poem:raven', [installed(file('ventures.json'))], { view: poem });
     expect(await screen.findByText('Shared themes')).toBeTruthy();
