@@ -351,3 +351,76 @@
   margin: 6px 0 0;
   padding-left: 18px;
 }
+
+.draft {
+  padding-bottom: 20px;
+}
+.draft-ask {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.draft-preview {
+  margin: 18px 0 32px;
+  padding-top: 18px;
+  border-top: 1px solid var(--rule);
+  max-width: 760px;
+}
+.draft-preview h2 {
+  font-size: var(--t-md);
+  font-weight: 600;
+  margin: 0 0 10px;
+}
+.draft-preview h3 {
+  font-size: var(--t-sm);
+  font-weight: 550;
+  color: var(--ink-2);
+  margin: 0 0 6px;
+}
+.draft-preview p {
+  margin: 0 0 8px;
+}
+.draft-preview ul {
+  margin: 0 0 18px;
+  padding-left: 18px;
+}
+.draft-preview .draft-try {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.draft-need {
+  padding: 6px 0;
+}
+.draft-options,
+.draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.draft-query {
+  font-size: var(--t-sm);
+  line-height: 1.5;
+  margin: 0 0 18px;
+  padding: 12px;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--rule-2);
+  border-radius: 6px;
+}
+.draft-ask .explore-field.question {
+  flex: 1 1 220px;
+}
+.draft-preview .draft-try .btn,
+.draft-options .btn {
+  height: auto;
+  min-height: 28px;
+  max-width: 100%;
+  padding-block: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
