@@ -79,6 +79,7 @@ rebox-worker workers list           # who wrote what
 | Doc | What |
 | --- | --- |
 | `docs/CONTRACTS.md` | The data model, ids, normalizers, APIs, workers, provenance — the source of truth |
+| `docs/PROTOCOL.md` | Keep a graph up to date from your own program, and follow it live |
 | `docs/SCALE.md` | Read times on a million people, and how to measure them |
 | `docs/STATUS.md` | What's built, what's live, known gaps, what's next |
 | `docs/SOURCES.md` | Each source: what it fetches, cost, terms |

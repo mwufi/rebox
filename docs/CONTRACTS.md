@@ -117,6 +117,7 @@ All responses are JSON. Entity references in responses are `{"id","kind","name"}
 | `POST /v0/resolve` | Resolve visible identity keys or suggest candidates |
 | `POST /v0/evidence` | Inspect sources of a visible fact |
 | `POST /v0/shared-list` | Read a reviewed list snapshot with its secret link (§25) |
+| `GET /v0/live?after=` | The same as it happens, as server-sent events (§26) |
 | `GET /v0/changes?after=0&limit=500` | `{"changes": [{seq, op, layer_id, subject, predicate, object_id, at}], "next": seq}` |
 
 Entity view:
@@ -645,6 +646,14 @@ A connection belongs to one person, reads one outside source every hour, and nev
 - `POST /v0/evidence` accepts `{subject, predicate, object?, value?, offset?}`. Pass the complete value when a key has an episode, or for a many-valued attribute. The response includes up to 40 `sources` and a `next` offset.
 - A repeated link's `value.episode` is a stable 1–100 character key matching `[a-zA-Z0-9_.:-]+`. Preserve it across sources, corrections and withdrawals. The original link may omit it. Server timestamps distinguish recording from valid dates, and worker rechecks keep the last successful check of a source version.
 - `POST /v0/me/list-share` takes `{list, action, revision?}`. A signed-in owner uses `preview`, then `share` with the preview's revision, or `revoke`. `POST /v0/shared-list` takes `{token}`. The list must belong to an active account. Private graph membership is still required. Only the reviewed title and public entry IDs are stored for the reader. Names are resolved in the public view on each read. The security log records `list.shared` and `list.revoked` without the link.
+
+## 26. Programs that keep a graph up to date (migrations 0100, 0101)
+
+[The Rebox protocol](PROTOCOL.md) defines app keys, `POST /v0/vocabulary`, `POST /v0/sync` and `GET /v0/live`.
+
+- Sync writes ordinary claims to `user/<id>/<source>` and `firm/<source>`, with the `source_ref` `sync:<account>` (`sync:<account>:<hash>` for one of many values). `POST /v0/me/claims` refuses that prefix. The writes are not edits by hand: they leave no row in `edit`, and `by` on a Team fact comes from the `source_ref`.
+- `apps/api/src/routes/apps.ts` lists every route an app key opens. A new route is closed to them until it is added there.
+- A place in the live stream is `(change.tx, change.seq)`, read up to the oldest transaction that is still running. One that runs for long holds the stream back for everyone, so keep writes short.
 
 ## 50. Starter templates (migration 0051)
 

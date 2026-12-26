@@ -100,14 +100,16 @@ export interface AccountActor {
   userId: string;
   /** Recorded with a change to the Team space. */
   meta?: EditMeta;
-  /** May write firm/*, and has no limit on their own layers. */
+  /** May write firm/*. */
   team: boolean;
+  /** There is an end to what they may keep in their own layers. */
+  limited: boolean;
   /** The private layers this account sees, so its claims may refer to what is in them. */
   visible: readonly string[];
 }
 
 type Ref = z.infer<typeof refSchema>;
-type ClaimIn = z.infer<typeof claimSchema>;
+export type ClaimIn = z.infer<typeof claimSchema>;
 
 export interface WriteResult {
   written: number;
@@ -235,6 +237,11 @@ interface ParsedBody {
   worker: string | null;
   runId: string | null;
   claims: ClaimIn[];
+}
+
+function checkRefs(actor: Actor, claims: ClaimIn[]): ErrorDetail[] {
+  if (actor.kind !== 'user') return [];
+  return claims.flatMap((c, index) => (c.source_ref.startsWith('sync:') ? [{ index, message: 'source_ref: sync: is for POST /v0/sync' }] : []));
 }
 
 function parseBody(body: unknown, actor: Actor): ParsedBody {
@@ -366,7 +373,7 @@ function collectMints(claims: ClaimIn[]): { mints: Map<string, MintRequest>; det
   return { mints, details };
 }
 
-async function ensureLayer(tx: Tx, layer: ParsedLayer, actor: Actor): Promise<boolean> {
+export async function ensureLayer(tx: Tx, layer: ParsedLayer, actor: Actor): Promise<boolean> {
   const [existing] = await tx<{ scope: string }[]>`select scope::text from layer where id = ${layer.id}`;
   if (existing) return false;
   if (actor.kind === 'user' || (actor.kind === 'worker' && layer.scope === 'firm')) {
@@ -510,7 +517,7 @@ function compactEvidence(e: Evidence): Evidence {
 /** What a member may keep in their own layers. On an open graph anyone can be one, so it has an end. */
 export const MEMBER_LIMITS = { layers: 20, claims: 50_000, crmBytes: 50_000_000 };
 
-async function checkRoom(tx: Tx, userId: string): Promise<void> {
+export async function checkRoom(tx: Tx, userId: string): Promise<void> {
   const layers = (await tx<{ id: string }[]>`select id from layer where scope = 'user' and owner = ${userId}`).map((l) => l.id);
   if (layers.length > MEMBER_LIMITS.layers) throw conflict(`a member may have ${MEMBER_LIMITS.layers} layers of their own`);
   const [row] = await tx<{ full: boolean }[]>`
@@ -522,7 +529,7 @@ async function checkRoom(tx: Tx, userId: string): Promise<void> {
 async function upsertPersonClaims(tx: Tx, layer: ParsedLayer, actor: AccountActor | PeopleActor, rows: ClaimRow[]): Promise<number> {
   if (layer.scope === 'user') {
     const written = await upsertClaims(tx, layer.id, null, null, rows);
-    if (actor.kind === 'user' && !actor.team && written) await checkRoom(tx, actor.userId);
+    if (actor.kind === 'user' && actor.limited && written) await checkRoom(tx, actor.userId);
     return written;
   }
   const keys = rows.map((r) => r.row as unknown as ClaimKey);
@@ -532,6 +539,36 @@ async function upsertPersonClaims(tx: Tx, layer: ParsedLayer, actor: AccountActo
     written > 0 ? await recordEdits(tx, layer.id, actor.userId, before, await claimStates(tx, layer.id, keys), actor.meta ?? {}) : null;
   if (actor.kind === 'people') await actor.then?.(tx, action);
   return written;
+}
+
+/**
+ * Part of a larger transaction (sync.ts), whose view must be the one `write` would set: the layer,
+ * every public one, and what the account sees that the layer's readers see too. What an account's
+ * programs send is not an edit by hand, so it leaves no history. `claims` are built by the server:
+ * a detail's index is a position in them.
+ */
+export async function writeSynced(tx: Tx, layer: ParsedLayer, claims: ClaimIn[], vocab: Vocab): Promise<number> {
+  const details = checkMints(layer, claims);
+  claims.forEach((c, index) => {
+    for (const message of validateClaim(c, vocab, layer)) details.push({ index, message });
+  });
+  if (details.length) throw validation(details.sort((a, b) => a.index - b.index));
+  // Like a bot, a program goes on finding what was taken down, so that is left out and the rest is kept.
+  const gone =
+    layer.scope === 'user'
+      ? []
+      : await removedClaims(
+          tx,
+          claims.map((c) => ({ subject: refId(c.subject), object: c.object ? refId(c.object) : null, predicate: c.predicate, value: c.value })),
+          [...collectMints(claims).mints.keys()],
+          vocab,
+          null,
+        );
+  const kept = claims.filter((_, i) => !gone[i]);
+  if (kept.length === 0) return 0;
+  await mintEntities(tx, layer, kept, collectMints(kept).mints);
+  await checkReferences(tx, kept);
+  return upsertClaims(tx, layer.id, layer.scope === 'user' ? null : PEOPLE_WORKER, null, claimRows(kept));
 }
 
 export interface Writer {
@@ -548,7 +585,7 @@ export function createWriter(db: Db, vocabCache: VocabCache): Writer {
       const details: ErrorDetail[] = [];
       if (actor.kind === 'user') {
         requireLayerWrite(actor, layer);
-        details.push(...checkMints(layer, claims));
+        details.push(...checkMints(layer, claims), ...checkRefs(actor, claims));
       }
       claims.forEach((c, index) => {
         for (const message of validateClaim(c, vocab, layer)) details.push({ index, message });

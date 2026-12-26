@@ -17,17 +17,21 @@ import { crmRoutes } from './crm/routes.js';
 import type { Db } from './db.js';
 import { ApiError, badRequest, notFound } from './errors.js';
 import { createLimiter } from './limits.js';
+import { createLive, type Live } from './live.js';
 import { accountRoutes } from './routes/accounts.js';
 import { adminRoutes } from './routes/admin.js';
 import { editRoutes } from './routes/edits.js';
 import { auditRoutes } from './routes/audit.js';
 import { assistantRoutes } from './routes/assistants.js';
+import { allowedToApps, appRoutes } from './routes/apps.js';
 import { healthRoutes } from './routes/health.js';
 import { internalRoutes } from './routes/internal.js';
 import { MCP_PATH, MCP_PATHS, mcpRoutes } from './mcp/routes.js';
 import { assistantSignInRoutes, RESOURCE_PATH } from './mcp/signin.js';
 import { importRoutes } from './routes/imports.js';
 import { inviteRoutes } from './routes/invites.js';
+import { LIVE_PATH, liveRoutes } from './routes/live.js';
+import { SYNC_PATH, syncRoutes } from './routes/sync.js';
 import { readRoutes } from './routes/read.js';
 import { removalRoutes } from './routes/removals.js';
 import { PROOF_PATH, SERVER_PATH, serverRoutes } from './routes/server.js';
@@ -52,12 +56,15 @@ export interface Deps {
   /** Static explorer build; served only if the directory exists. */
   publicDir?: string | null;
   log?: (line: Record<string, unknown>) => void;
+  /** Tells open streams of changes; made here when the caller does not need to stop it. */
+  live?: Live;
   /** Wiki generation (S10); absent = disabled. */
   wiki?: WikiSettings;
 }
 
 /** Deps plus what createApp makes from them. */
 export interface RouteDeps extends Deps {
+  live: Live;
   settings: SettingsCache;
   audit: Audit;
 }
@@ -94,7 +101,7 @@ export function explorerPolicy(indexHtml: string): string {
 
 export function createApp(given: Deps) {
   const log = given.log ?? ((line: Record<string, unknown>) => process.stdout.write(`${JSON.stringify(line)}\n`));
-  const deps: RouteDeps = { ...given, settings: createSettings(given.db, given.config), audit: createAudit(given.db, given.config, log) };
+  const deps: RouteDeps = { ...given, live: given.live ?? createLive(given.db), settings: createSettings(given.db, given.config), audit: createAudit(given.db, given.config, log) };
   const app = new Hono<AppEnv>();
   const limiter = deps.config.limits ? createLimiter(deps.config.trustProxy) : null;
 
@@ -122,7 +129,8 @@ export function createApp(given: Deps) {
   app.use(`${MCP_PATH}/*`, bodyLimit({ maxSize: 128 * 1024 }));
   app.use('/auth/*', bodyLimit({ maxSize: 16 * 1024 }));
   app.use('/internal/*', bodyLimit({ maxSize: 16 * 1024 * 1024 }));
-  app.use('/v0/*', bodyLimit({ maxSize: 256 * 1024 }));
+  const [large, usual] = [bodyLimit({ maxSize: 2 * 1024 * 1024 }), bodyLimit({ maxSize: 256 * 1024 })];
+  app.use('/v0/*', (c, next) => (c.req.path === SYNC_PATH ? large : usual)(c, next));
   app.use('*', async (c, next) => {
     c.header('x-content-type-options', 'nosniff');
     // An answer made for one person must not be kept and handed to the next by anything in between.
@@ -133,8 +141,10 @@ export function createApp(given: Deps) {
         deps.config,
         { authorization: c.req.header('authorization'), viewer: c.req.header('x-rebox-viewer'), see: c.req.header('x-rebox-see') },
         deps.db,
+        c.req.path === LIVE_PATH,
       );
       c.set('principal', principal);
+      if (principal.app && !allowedToApps(c.req.method, c.req.path)) throw forbidden('an app key does not open this (docs/PROTOCOL.md)');
       if (principal.assistant && !inside && !MCP_PATHS.includes(c.req.path)) throw forbidden(`an assistant's key works at ${MCP_PATH} only`);
       const wait = inside ? 0 : (limiter?.check(c, principal) ?? 0);
       if (wait > 0) {
@@ -171,6 +181,9 @@ export function createApp(given: Deps) {
   app.route('/', workerRoutes(deps));
   app.route('/', crmRoutes(deps));
   app.route('/', assistantRoutes(deps));
+  app.route('/', appRoutes(deps));
+  app.route('/', syncRoutes(deps));
+  app.route('/', liveRoutes(deps));
   app.route('/', mcpRoutes(deps, (path, init, env) => app.request(path, init, env)));
   app.route('/', assistantSignInRoutes(deps));
   app.route('/', connectRoutes(deps));

@@ -33,7 +33,7 @@ An app key (`rbxc_<id>_<32 hex>`, a Bearer token) lets one program act for one a
 - `source` is the only place the key can write: `user/<account>/<source>`, and `firm/<source>` when `team` is true. Without a `source` the key only reads. `crm`, `lists`, `graphs` and `people` are taken.
 - `team` (default false) needs an editor, now and at every write.
 - `reads`: `own` (the default: what everyone sees, plus what this source wrote), `team` (the Team space too) or `me` (all the account sees).
-- A key opens only: `GET /v0/server`, `/v0/me`, `/v0/stats`, `/v0/predicates`, `/v0/search`, `/v0/entities…`, `/v0/changes`, `/v0/live`; `POST /v0/query`, `/v0/match`, `/v0/graph`, `/v0/resolve`, `/v0/evidence`; and `POST /v0/vocabulary`, `/v0/sync`, `/v0/me/claims`, `/v0/me/forget`. Anything else is a 403, whatever the account's role. It cannot make another key.
+- A key opens only: `GET /v0/server`, `/v0/stats`, `/v0/predicates`, `/v0/search`, `/v0/entities…`, `/v0/changes`, `/v0/live`; `POST /v0/query`, `/v0/match`, `/v0/graph`, `/v0/resolve`, `/v0/evidence`; and `POST /v0/vocabulary`, `/v0/sync`, `/v0/me/claims`, `/v0/me/forget`. Anything else is a 403, whatever the account's role. It cannot make another key.
 - The account's role is read on every request. Whatever ends the rest of an account's access ends its app keys.
 - `GET /v0/server` says who it is: `you.id`, `you.graph_role`, `you.local_ids`, `you.team_ids`, and `you.app` (`{id, name, source, team, reads}`).
 - An account's own token (`rbxu_…`) and a browser session work on all of these routes too.
@@ -50,7 +50,7 @@ An app key (`rbxc_<id>_<32 hex>`, a Bearer token) lets one program act for one a
 ```
 → `{"added": {"kinds": ["session"], "predicates": ["worked_on"]}}`
 
-- A predicate has the shape of `POST /v0/admin/predicates` (CONTRACTS §7). `meta.private` is true unless it says false: a private predicate can never be written to a public layer.
+- A predicate has the shape of `POST /v0/admin/predicates` (CONTRACTS §7). Set `meta.filterable` on what people should be able to filter by. `meta.private` keeps a predicate out of public layers, and also out of the explorer's tables and forms, so leave it out for anything people want to look at.
 - It only adds. What the server has stays as it is, labels included; a kind that an existing predicate does not cover yet is added to it. A new kind gets `name`, `description`, `website`, `avatar` and `related_to`.
 - When nothing is missing, any account or app key gets 200. When something is, the account must be a steward or an owner; otherwise 403 with `missing: {kinds, predicates}`, so a client can say what to ask for.
 - 409 `conflict` when a predicate exists with another shape: link or field, `object_kind`, `cardinality` or `value_type`. Prefix what is particular to you (`session_started_at`).
@@ -78,11 +78,13 @@ An app key (`rbxc_<id>_<32 hex>`, a Bearer token) lets one program act for one a
 - **`fields`** are attributes. A field you leave out stays as it is; `null` clears it; for a field with `cardinality: many`, an array is the whole set. A new entry needs a `name`.
 - **`links`** are edges from this entry. For each predicate you name, the list is the whole set of your links; `[]` clears it. A link has `kind` and `key` (yours), or `id` (any entry you can see), and optionally `props`, `from` and `to`, dates between which it held.
 - A link by `key` has to name an entry of the same request or one sent before: 400 otherwise. From `me` it finds your own entry first and then the team's. From `team` it finds only the team's, since a team fact may not point at something only you can see.
-- **Changing who sees an entry**: send it with the other `visibility`. In the same transaction the server deletes what you wrote about it in the old place, so an entry moved from `team` to `me` is gone for the team unless somebody else syncs it too. It has a new id. Links to it from your own entries in `me` move along when it goes to the team; links from your team entries to an entry that becomes yours alone are deleted. The history the team already has (CONTRACTS §19) still says what was there.
-- **`remove`** deletes what you wrote about those entries in that `visibility`, and your links to them. The entry goes when nobody else says anything about it.
+- **Changing who sees an entry**: send it with the other `visibility`. In the same transaction the server deletes what you wrote about it in the old place, so an entry moved from `team` to `me` is gone for the team unless somebody else syncs it too. It has a new id. Links to it from your own entries in `me` move along when it goes to the team; links from your team entries to an entry that becomes yours alone are deleted. Sync keeps no history, so nothing of what the team saw stays behind on the server.
+- **`remove`** deletes what you wrote about those entries in that `visibility`, and your links to them. The entry goes when nobody else says anything about it. Removing what is not there does nothing. To make something private again, send it with `me` rather than remove it first: one request does both, and your links to it survive.
 - What you write replaces only what *you* wrote through sync. Teammates' facts, and edits made by hand in the explorer, stay. Where two people give one field different values, the newest shows.
+- Something that was taken down on request (CONTRACTS §20) is left out of `team` without an error.
+- A text or other value has at most 2,500 bytes.
 - At most 500 entries and removals, 2,000 facts (each value, link and cleared field is one) and 2 MB a request. All of it is saved or none. 400 `validation` has `details: [{index, message}]`, `index` being the position in `entries`.
-- One request at a time per account and source is applied; others wait their turn.
+- Requests for one source are applied one at a time; others wait their turn.
 
 **Doing it yourself.** `POST /v0/me/claims` and `/v0/me/forget` (CONTRACTS §16) take raw claims into the same two layers, up to 1,000 a request, 256 KB. Use one or the other for a source: sync does not see claims you wrote by hand.
 
@@ -102,7 +104,7 @@ data: {"changes":[{"op":"insert","layer_id":"user/zen/sessions","subject":"local
 - Without `after` it starts now. To go on after a break, send the last cursor, as `after` or as `Last-Event-ID`. Nothing is skipped and nothing comes twice. Cursors are opaque.
 - `op` is `insert`, `update`, `delete`, `merge` or `split`. An event says *what* changed, not the new value: read the entry, or run the query again. One event has up to 500 changes; put them together for a moment before reading again. Changes arrive about a second after they are saved.
 - `: ping` comes every 15 seconds. No byte for 40 seconds means the connection is gone.
-- `event: reset` means the cursor is from another database or too old to follow: read everything again and go on from its `cursor`.
+- `event: reset` means the cursor is from another database: read everything again and go on from its `cursor`.
 - `event: bye` means the server is closing the stream (`{"reason": "signed_out" | "restart"}`). Access is checked again while the stream is open, so losing a role or a key takes effect within seconds.
 - A browser's `EventSource` cannot send a token. Use `fetch` and read the body, as `apps/web/src/lib/live.ts` does. Being connected does not count as using a session (`REBOX_IDLE_MINUTES`).
 - 20 streams for an account, 10 for an address without one; 429 past that.

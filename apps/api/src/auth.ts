@@ -27,6 +27,8 @@ export interface Principal {
   asTeam?: true;
   /** An assistant asks for the account, over MCP only (CONTRACTS §23). */
   assistant?: Assistant;
+  /** A program with an app key asks for the account (docs/PROTOCOL.md). */
+  app?: App;
 }
 
 /** How much an assistant sees: what everyone sees, the Team space as well, or the account's own space too. */
@@ -38,6 +40,19 @@ export interface Assistant {
   name: string;
   sees: Reach;
   writes: boolean;
+}
+
+/** What an app key reads on top of what everyone sees: what its own source wrote, the Team space, or all the account sees. */
+export const APP_READS = ['own', 'team', 'me'] as const;
+
+export interface App {
+  id: string;
+  name: string;
+  /** The one source it writes; null when it only reads. */
+  source: string | null;
+  /** May write that source in the Team space too. */
+  team: boolean;
+  reads: (typeof APP_READS)[number];
 }
 
 /** Whether a caller gets past the door of a graph for members only (CONTRACTS §15). */
@@ -91,6 +106,15 @@ export function mintPrefix(layer: { scope: string; owner: string | null }): stri
   return layer.scope === 'team' ? `g${localIdPrefix(layer.owner!).slice(1)}` : localIdPrefix(layer.owner!);
 }
 
+/** App keys: `rbxc_<app id>_<32 hex>` (docs/PROTOCOL.md). */
+const APP_KEY_RE = /^rbxc_[0-9a-f]{12}_[0-9a-f]{32}$/;
+
+export function newAppKey(): { id: string; key: string; hash: string } {
+  const id = randomBytes(6).toString('hex');
+  const key = `rbxc_${id}_${randomBytes(16).toString('hex')}`;
+  return { id, key, hash: sha256Hex(key) };
+}
+
 function digest(s: string): Buffer {
   return createHash('sha256').update(s).digest();
 }
@@ -130,7 +154,7 @@ export const liveSession = (tx: Tx, idleMinutes: number | undefined) =>
 const notedAfter = (idleMinutes: number | undefined) => Math.min(60, (idleMinutes || Infinity) / 10);
 
 /** An account token is a live session, or the token an owner handed out; both only while the account is active. */
-async function verifyUserToken(db: Db, token: string, { sessionDays, idleMinutes }: Config): Promise<{ id: string; graphRole: GraphRole } | null> {
+async function verifyUserToken(db: Db, token: string, { sessionDays, idleMinutes }: Config, unnoted: boolean): Promise<{ id: string; graphRole: GraphRole } | null> {
   const id = USER_TOKEN_RE.exec(token)?.[1];
   if (!id) return null;
   const hash = sha256Hex(token);
@@ -142,6 +166,7 @@ async function verifyUserToken(db: Db, token: string, { sessionDays, idleMinutes
       from account a left join account_session s on s.account_id = a.id and s.token_hash = ${hash} and ${liveSession(tx, idleMinutes)}
       where a.id = ${id} and a.status = 'active' and (s.token_hash is not null or a.token_hash = ${hash})`;
     if (!row) return null;
+    if (unnoted) return { id, graphRole: row.role };
     if (row.stale && !row.session) await tx`update account set last_seen_at = now(), token_used_at = now() where id = ${id}`;
     if (row.stale && row.session) {
       await tx`
@@ -178,14 +203,33 @@ async function verifyAssistantKey(db: Db, key: string): Promise<Principal | null
   return { role: 'user', viewer: row.account, graphRole: row.role, assistant, ...(sees === 'team' ? { asTeam: true } : {}) };
 }
 
+/** An app acts for its account, with the account's role as it is now. */
+async function verifyAppKey(db: Db, key: string, unnoted: boolean): Promise<Principal | null> {
+  if (!APP_KEY_RE.test(key)) return null;
+  const row = await db.withView(NO_VIEW, async (tx) => {
+    const [found] = await tx<(App & { account: string; role: GraphRole; stale: boolean })[]>`
+      select p.id, p.name, p.source, p.team, p.reads, a.id as account, a.role,
+             coalesce(p.last_used_at, '-infinity') < now() - interval '1 minute' as stale
+      from app p join account a on a.id = p.account_id
+      where p.token_hash = ${sha256Hex(key)} and a.status = 'active'`;
+    if (found?.stale && !unnoted) await tx`update app set last_used_at = now() where id = ${found.id}`;
+    return found;
+  });
+  if (!row) return null;
+  const { id, name, source, team, reads } = row;
+  return { role: 'user', viewer: row.account, graphRole: row.role, app: { id, name, source, team, reads } };
+}
+
 /**
- * Resolves the caller from headers. A Bearer token that matches no configured token (nor a live
+ * Resolves the caller from headers. `unnoted`: being connected is not using an account, so nothing
+ * is written down and no session is renewed (the live stream). A Bearer token that matches no configured token (nor a live
  * external worker token) is a 401, never a silent downgrade to anonymous.
  */
 export async function authenticate(
   config: Config,
   headers: { authorization?: string | undefined; viewer?: string | undefined; see?: string | undefined },
   db?: Db,
+  unnoted = false,
 ): Promise<Principal> {
   let role: Role = 'anonymous';
   let workerId: string | undefined;
@@ -204,7 +248,7 @@ export async function authenticate(
       role = 'worker';
       workerId = id;
     } else if (db && token.startsWith('rbxu_')) {
-      const account = await verifyUserToken(db, token, config);
+      const account = await verifyUserToken(db, token, config, unnoted);
       if (!account) throw unauthorized();
       role = 'user';
       viewer = account.id;
@@ -213,6 +257,11 @@ export async function authenticate(
       const assistant = await verifyAssistantKey(db, token);
       if (!assistant) throw unauthorized();
       return assistant;
+    } else if (db && token.startsWith('rbxc_')) {
+      const app = await verifyAppKey(db, token, unnoted);
+      if (!app) throw unauthorized();
+      if (headers.see?.trim()) throw badRequest('an app key has one reach, set when it was made; leave X-Rebox-See out');
+      return app;
     } else throw unauthorized();
   }
 
@@ -256,6 +305,8 @@ export function can(p: Principal, writes: Writes): Can {
   const editor = rank >= 1;
   const steward = rank >= 2;
   const owner = rank >= 3;
+  // An app writes its own source and makes sure its words are known; the rest of a role is for the person.
+  if (p.app) return { suggest: false, publish: false, team: editor && p.app.team, review: false, vocabulary: steward, manage: false, remove: false };
   return {
     suggest: editor || (rank === 0 && writes !== 'closed'),
     publish: editor || (rank === 0 && writes === 'open'),
@@ -298,10 +349,21 @@ export async function viewerLayers(db: Db, viewer: string): Promise<string[]> {
 
 /** The layers a caller sees on top of the public ones (CONTRACTS §2, §17). */
 export async function privateLayers(db: Db, p: Principal): Promise<string[]> {
+  if (p.app) return appLayers(db, p, p.app);
   const own = p.viewer && !p.asTeam ? await viewerLayers(db, p.viewer) : [];
   if (can(p, 'closed').team) return [...(await db.withView(NO_VIEW, teamLayers)), ...own];
   if (p.role === 'worker') return db.withView(NO_VIEW, (tx) => workerLayers(tx, p.workerId!));
   return own;
+}
+
+async function appLayers(db: Db, p: Principal, app: App): Promise<string[]> {
+  const editor = can({ role: 'user', viewer: p.viewer, ...(p.graphRole ? { graphRole: p.graphRole } : {}) }, 'closed').team;
+  const [team, own] = await Promise.all([editor ? db.withView(NO_VIEW, teamLayers) : [], viewerLayers(db, p.viewer!)]);
+  const written = [`user/${p.viewer}/${app.source}`, ...(app.team ? [`firm/${app.source}`] : [])];
+  return [
+    ...team.filter((id) => app.reads !== 'own' || written.includes(id)),
+    ...own.filter((id) => app.reads === 'me' || written.includes(id)),
+  ];
 }
 
 async function teamLayers(tx: Tx): Promise<string[]> {
