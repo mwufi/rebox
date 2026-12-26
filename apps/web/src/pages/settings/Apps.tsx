@@ -21,11 +21,15 @@ const READS: { value: AppKey['reads']; label: string; team?: true }[] = [
 /** What a client needs to find this graph and get in. */
 export const settingsFor = (address: string, key: string) => `REBOX_URL=${address} REBOX_KEY=${key}`;
 
+/** The source rebox-client writes to (docs/CLIENT.md), which every server hands out. */
+const SESSIONS = 'sessions';
+const clientCommand = (address: string) => `curl -fsSLO ${address}/rebox-client.mjs && node rebox-client.mjs connect ${address} && node rebox-client.mjs start`;
+
 function ConnectDialog({ onClose }: { onClose: (made: boolean) => void }) {
   const client = useApi();
   const { card } = useSession();
   const group = useId();
-  const [choice, setChoice] = useState<AppChoice>({ name: '', source: '', team: false, reads: 'own' });
+  const [choice, setChoice] = useState<AppChoice>({ name: 'Agent sessions', source: SESSIONS, team: false, reads: 'own' });
   const [named, setNamed] = useState(false);
   const [key, setKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -49,6 +53,9 @@ function ConnectDialog({ onClose }: { onClose: (made: boolean) => void }) {
     return (
       <Dialog open onOpenChange={() => onClose(true)} title={`Connect ${choice.name.trim()}`} description="Give these to the app. The key is shown only now.">
         <div className="invite-form">
+          {choice.source === SESSIONS && (
+            <Labeled label="For Claude Code and Codex sessions, run this and paste the key">{() => <CopyLink quiet label="Command" link={clientCommand(address)} />}</Labeled>
+          )}
           <Labeled label="Address">{() => <CopyLink quiet label="Address" link={address} />}</Labeled>
           <Labeled label="Key">{() => <CopyLink label="Key" link={key} />}</Labeled>
           <Labeled label="Both, for a command line">{() => <CopyLink quiet label="Command line settings" link={settingsFor(address, key)} />}</Labeled>
@@ -64,7 +71,6 @@ function ConnectDialog({ onClose }: { onClose: (made: boolean) => void }) {
               id={id}
               maxLength={60}
               autoComplete="off"
-              placeholder="Agent sessions"
               value={choice.name}
               onChange={(e) => setChoice({ ...choice, name: e.target.value, source: named ? choice.source : slug(e.target.value) })}
             />

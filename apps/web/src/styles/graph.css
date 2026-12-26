@@ -164,6 +164,10 @@
   background: color-mix(in srgb, var(--frame) 72%, transparent);
 }
 
+.graph-node .private-mark {
+  color: var(--on-frame-2);
+}
+
 .graph-node[data-main] > .node-name {
   font-size: calc(13px * var(--inv));
   font-weight: 600;

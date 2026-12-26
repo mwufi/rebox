@@ -187,10 +187,12 @@ describe('Apps', () => {
       },
     });
     await user.click(await screen.findByRole('button', { name: 'Connect an app' }));
-    await user.type(await screen.findByLabelText('Name'), 'Agent sessions');
+    expect(((await screen.findByLabelText(/^Source/)) as HTMLInputElement).value).toBe('sessions');
+    await user.clear(screen.getByLabelText('Name'));
+    await user.type(screen.getByLabelText('Name'), 'My notes');
     expect((screen.getByRole('radio', { name: /^Only me/ }) as HTMLInputElement).checked).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Make a key' }));
-    await waitFor(() => expect(sent).toHaveBeenCalledWith({ name: 'Agent sessions', source: 'agent-sessions', team: false, reads: 'own' }));
+    await waitFor(() => expect(sent).toHaveBeenCalledWith({ name: 'My notes', source: 'my-notes', team: false, reads: 'own' }));
     expect(((await screen.findByLabelText('Command line settings')) as HTMLInputElement).value).toBe(`REBOX_URL=${window.location.origin} REBOX_KEY=rbxc_KEY`);
   });
 });
