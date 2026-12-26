@@ -1,18 +1,22 @@
-import { House, Inbox, List, Plus, Search, Users } from 'lucide-react';
-import { Link, NavLink, useSearchParams } from 'react-router-dom';
+import { House, Inbox, LayoutDashboard, List, Plus, Search, Users } from 'lucide-react';
+import { useState } from 'react';
+import { Link, NavLink, useMatch, useSearchParams } from 'react-router-dom';
 import { AccessIcon, accessName } from '../components/Audience';
+import { AskForView } from '../components/AskForView';
 import { AccountMenu } from '../components/AccountMenu';
 import { KindGlyph } from '../components/bits';
 import { useAddEntry } from '../components/AddEntry';
 import { LensSwitch } from '../components/Lens';
 import { AddServer, GraphTile, ServerSwitcher } from '../components/Servers';
 import { CrmNav } from '../crm';
+import { askAgain } from '../lib/hooks';
+import { useLive } from '../lib/live';
 import { useMonitorCounts } from '../lib/monitors';
 import { kindLabel } from '../lib/format';
 import { hostLabel, serverHref } from '../lib/servers';
 import { useSession } from '../lib/session';
 import { useKindCounts } from '../lib/stats';
-import { findView, GRAPH_VIEW, useViews, viewHref } from '../lib/views';
+import { findView, GRAPH_VIEW, PAGE_VIEW, useViews, viewHref, VIEWS_KEY } from '../lib/views';
 import { IconButton, Popover, Tooltip } from '../ui';
 
 /** Every graph this browser knows, as tiles. */
@@ -115,15 +119,25 @@ function ExploreIcon() {
 function Views() {
   const { views } = useViews();
   const [params] = useSearchParams();
-  const open = findView(views, params.get('view'));
+  const page = useMatch('/v/:id')?.params.id;
+  const open = findView(views, page ?? params.get('view'));
   const changes = useMonitorCounts(views, open);
-  if (views.length === 0) return null;
+  const { card } = useSession();
+  const [asking, setAsking] = useState(false);
+  const canAdd = card?.you.role === 'user' && Boolean(card.you.spaces?.length);
+  // One that an assistant makes, or somebody on the team, shows up by itself.
+  useLive((all) => all.some((c) => c.predicate?.startsWith('view_')) && askAgain(VIEWS_KEY));
+  if (views.length === 0 && !canAdd) return null;
   return (
     <div className="side-group">
-      <div className="side-heading">Views</div>
+      <div className="side-heading">
+        Views
+        {canAdd && <IconButton size="sm" variant="frame" label="New view" icon={<Plus size={14} />} onClick={() => setAsking(true)} />}
+      </div>
+      {asking && <AskForView onClose={() => setAsking(false)} />}
       {views.map((v) => (
         <Link key={v.id} to={viewHref(v)} className={`side-item${v === open ? ' active' : ''}`} aria-current={v === open ? 'page' : undefined}>
-          {v.kind === GRAPH_VIEW ? <ExploreIcon /> : <KindGlyph kind={v.kind} />}
+          {v.kind === GRAPH_VIEW ? <ExploreIcon /> : v.kind === PAGE_VIEW ? <LayoutDashboard size={16} aria-hidden /> : <KindGlyph kind={v.kind} />}
           <span className="side-label">{v.name}</span>
           {changes?.has(v) && <span className="side-hint" title="Matching changes">{changes.get(v)}</span>}
           {v.shared && <Users size={13} className="side-hint" aria-label="Shared with the team" />}

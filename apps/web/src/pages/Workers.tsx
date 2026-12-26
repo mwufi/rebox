@@ -58,7 +58,7 @@ const hourLabel = (t: number) => new Date(t).toLocaleString('en-US', { weekday: 
 const columnsOf = (points: { t: number; n: number }[]): ColumnDatum[] => points.map((p) => ({ key: String(p.t), label: hourLabel(p.t), value: p.n }));
 
 function Hours({ points }: { points: { t: number; n: number }[] }) {
-  return <Columns data={columnsOf(points)} unit="fact" over={`last ${HOURS} hours`} ticks={(i) => (i % 12 === 0 && points[i] ? hourLabel(points[i].t) : null)} />;
+  return <Columns data={columnsOf(points)} unit={(n) => (n === 1 ? 'fact' : 'facts')} over={`last ${HOURS} hours`} ticks={(i) => (i % 12 === 0 && points[i] ? hourLabel(points[i].t) : null)} />;
 }
 
 /** Facts written per hour by each bot. */

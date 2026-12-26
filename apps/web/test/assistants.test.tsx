@@ -91,7 +91,7 @@ describe('Assistants', () => {
 
   it('is in the security log in plain words', () => {
     const event = { id: 1, at: '', actor: { id: 'ines', name: 'Ines' }, target: null, address: null } as never as Parameters<typeof whatHappened>[0];
-    expect(whatHappened({ ...event, action: 'assistant.connected', detail: { name: 'Claude', sees: 'team', writes: true } })).toBe('connected the assistant Claude, which sees the Team space and can add notes');
+    expect(whatHappened({ ...event, action: 'assistant.connected', detail: { name: 'Claude', sees: 'team', writes: true } })).toBe('connected the assistant Claude, which sees the Team space and can add notes and views');
     expect(whatHappened({ ...event, action: 'assistant.connected', detail: { name: 'Claude', sees: 'team', writes: false, from: 'claude.ai' } })).toBe('connected the assistant Claude from claude.ai, which sees the Team space');
     expect(whatHappened({ ...event, action: 'assistant.ended', detail: { name: 'Claude', reason: 'token_reused' } })).toMatch(/^lost the assistant Claude: its token was used twice/);
     expect(whatHappened({ ...event, action: 'assistant.ended', detail: { name: 'Claude' } })).toBe('ended the assistant Claude');

@@ -20,7 +20,7 @@ function reachesOf(everyone: string, team: boolean): { sees: Reach; name: string
   ];
 }
 
-/** What to call an assistant, how much it sees, and whether it may add notes. */
+/** What to call an assistant, how much it sees, and whether it may add notes and make views. */
 export function AssistantFields({ value, onChange }: { value: AssistantChoice; onChange: (value: AssistantChoice) => void }) {
   const { card } = useSession();
   const group = useId();
@@ -43,9 +43,9 @@ export function AssistantFields({ value, onChange }: { value: AssistantChoice; o
       </div>
       {value.sees !== 'everyone' && (
         <label className="check-line">
-          <Checkbox label="Let it add notes" checked={value.writes} onChange={(writes) => onChange({ ...value, writes })} />
+          <Checkbox label="Let it add notes and make views" checked={value.writes} onChange={(writes) => onChange({ ...value, writes })} />
           <span>
-            Let it add notes
+            Let it add notes and make views
             <span className="muted small"> signed with your name and its own</span>
           </span>
         </label>
@@ -153,7 +153,7 @@ function Row({ assistant: a, onEnded }: { assistant: Assistant; onEnded: () => v
         <span className="muted small">
           {a.from && `${a.from === 'localhost' ? 'On a computer' : a.from} · `}
           {a.last_used_at ? `Used ${relativeTime(a.last_used_at)}` : 'Not used yet'}
-          {a.writes && ' · can add notes'}
+          {a.writes && ' · can add notes and make views'}
         </span>
       </span>
       <Audience space={a.sees === 'everyone' ? null : a.sees} label={reach.name} />

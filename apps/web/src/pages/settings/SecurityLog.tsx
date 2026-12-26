@@ -88,7 +88,7 @@ export function whatHappened({ action, actor, target, detail: d }: SecurityEvent
     case 'alert.tested':
       return 'sent a test alert';
     case 'assistant.connected':
-      return `connected the assistant ${d.name}${d.from ? (d.from === 'localhost' ? ' on a computer' : ` from ${d.from}`) : ''}, which sees ${REACH[String(d.sees)] ?? d.sees}${d.writes ? ' and can add notes' : ''}`;
+      return `connected the assistant ${d.name}${d.from ? (d.from === 'localhost' ? ' on a computer' : ` from ${d.from}`) : ''}, which sees ${REACH[String(d.sees)] ?? d.sees}${d.writes ? ' and can add notes and views' : ''}`;
     case 'assistant.ended':
       return d.reason === 'token_reused' ? `lost the assistant ${d.name}: its token was used twice, so somebody may have a copy` : `ended the assistant ${d.name}`;
     case 'bot.made':

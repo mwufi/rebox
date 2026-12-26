@@ -43,6 +43,7 @@ export function GraphCanvas({
   covered,
   preds,
   onPick,
+  inPage,
   children,
 }: {
   graph: Graph;
@@ -55,6 +56,8 @@ export function GraphCanvas({
   covered: { right: number; bottom: number };
   preds?: PredicateIndex;
   onPick: (node: GNode) => void;
+  /** Part of a longer page, which goes on scrolling over it. */
+  inPage?: boolean;
   children?: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -134,7 +137,7 @@ export function GraphCanvas({
     const el = box.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
-      if ((e.target as Element).closest('.graph-panel')) return;
+      if ((e.target as Element).closest('.graph-panel') || (inPage && !e.ctrlKey && !e.metaKey)) return;
       e.preventDefault();
       const r = el.getBoundingClientRect();
       if (e.ctrlKey || e.metaKey) zoom(Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top);
@@ -142,7 +145,7 @@ export function GraphCanvas({
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [zoom, pan]);
+  }, [zoom, pan, inPage]);
 
   const fingers = useRef(new Map<number, Point>());
   const held = useRef<{ id: string | null; moved: boolean; x: number; y: number }>({ id: null, moved: false, x: 0, y: 0 });
@@ -203,6 +206,7 @@ export function GraphCanvas({
     <div
       ref={box}
       className="graph-canvas"
+      data-in-page={inPage || undefined}
       data-dim={near ? '' : undefined}
       data-far={cam.k < 0.6 ? '' : undefined}
       style={{ '--inv': 1 / Math.min(1, cam.k) } as CSSProperties}
