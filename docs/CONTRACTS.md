@@ -279,6 +279,7 @@ Every decision writes `resolution_log`. Batch-local cache so one batch resolves 
 | `X_BEARER_TOKEN` | worker (optional) | enables live X connectors |
 | `ANTHROPIC_API_KEY` | worker (parsers), api (wiki) | enables AI parsing and wikis |
 | `EXA_API_KEY` | worker (optional) | enables Exa discovery |
+| `COSIGN_URL` | worker (optional) | a server with Cosign's shape to read; cosign.co is refused (SOURCES.md). The compose file does not pass it on |
 | `PARSER_MODEL` | worker | `claude-haiku-5-5` |
 | `WIKI_MODEL` | api | `claude-haiku-5-5` |
 | `WIKI_PUBLIC` | api | `false` (true lets anonymous viewers generate wikis) |

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .base import Connector, Ctx, fixtures_root, is_enabled, is_scheduled
+from .cosign import Cosign
 from .exa import Exa
 from .exa_parse import ExaParse
 from .example import Example
@@ -25,6 +26,7 @@ REGISTRY: dict[str, type] = {
     Wikidata.name: Wikidata,
     Hn.name: Hn,
     GitHub.name: GitHub,
+    Cosign.name: Cosign,
     X.name: X,
     XSpider.name: XSpider,
     Exa.name: Exa,

@@ -2,13 +2,14 @@
 
 What each public connector fetches, under which terms, how politely, how often, into which layer, and which predicates it writes. Code: `apps/worker/rebox_worker/connectors/<name>.py`. Fixtures: `fixtures/raw/<name>/`.
 
-Every connector sends `USER_AGENT` (default `rebox-bot/0.1`; set it to `rebox-bot/0.1 (+https://github.com/rebox)` or similar, and never to a personal email). Each one waits between requests and backs off exponentially on 429/5xx, honouring `Retry-After` / rate-limit reset headers. It supports `--limit N` for dev runs. `extract` is pure and stable. Identity facts (`wikidata`, `domain`, `github`, `x_handle`, `hn_user`, `hn_story`) are written as ordinary claims. No connector writes a `meta.private` predicate.
+Every connector sends `USER_AGENT` (default `rebox-bot/0.1`; set it to `rebox-bot/0.1 (+https://github.com/rebox)` or similar, and never to a personal email). Each one waits between requests and backs off exponentially on 429/5xx, honouring `Retry-After` / rate-limit reset headers. It supports `--limit N` for dev runs. `extract` is pure and stable. Identity facts (`wikidata`, `domain`, `github`, `x_handle`, `hn_user`, `hn_story`, `cosign_id`) are written as ordinary claims. No connector writes a `meta.private` predicate.
 
 | Source | Layer | Schedule (`interval_s`) | Needs |
 | --- | --- | --- | --- |
 | Wikidata | `public/wikidata` | weekly (604800) | nothing |
 | Hacker News launches | `public/hn` | hourly (3600) | nothing |
 | GitHub | `public/github` | weekly (604800) | `GITHUB_TOKEN` (disabled without it) |
+| Cosign | `public/cosign` | daily (86400) | `COSIGN_URL` (disabled without it; cosign.co itself is refused) |
 | X profiles | `public/x` | weekly (604800) | `X_BEARER_TOKEN` (disabled without it) |
 | X following-graph spider | `public/x_spider` | on demand only (`scheduled = False`, paid API) | `X_BEARER_TOKEN`, `config/seeds.yaml` |
 | Exa discovery | `public/exa` | daily (86400) | `EXA_API_KEY` (disabled without it), `config/seeds.yaml` |
@@ -18,6 +19,7 @@ Every connector sends `USER_AGENT` (default `rebox-bot/0.1`; set it to `rebox-bo
 | Source | Last check | Failed attempt | Due | Reads an old record again |
 | --- | --- | --- | --- | --- |
 | GitHub | yes | yes: missing, rate limit, no answer | yes | after `REBOX_REFRESH_DAYS`, and weekly while the search finds the profile |
+| Cosign | yes | yes: missing, rate limit, no answer | yes | when the directory shows a new date, and after `REBOX_REFRESH_DAYS` |
 | Wikidata, X profiles | yes | for the run, not the record | unknown | weekly while the item is still in the set |
 | Hacker News launches | yes | for the run, not the record | unknown | only stories of the last 7 days before the cursor |
 | Exa, X spider and the parsers | when they read it | for the run, not the record | unknown | no promise; the X spider runs on demand only, so its checks are off |
@@ -94,6 +96,29 @@ One raw record per organization (`external_id = <QID>`), holding all of its bind
 - edge: person `worked_at` company (no dates). A plain-text company is ignored.
 
 **source_ref.** `github:user:<login>:<predicate>[:<org>]`, `github:org:<login>:<predicate>`.
+
+---
+
+## Cosign — `cosign`
+
+**It does not read cosign.co.** Cosign's terms do not allow programs without written permission, so the connector refuses that host and has only ever read the invented companies of its tests (`apps/worker/tests/connectors/made_up_cosign.py`). It runs only when `COSIGN_URL` names another server that answers in the same shape. The graph needs the template **Companies and products** (`market`).
+
+**Fetch.** The public directory in pages, then each profile that is new, has a new date, or was last checked more than `REBOX_REFRESH_DAYS` ago. The address of a whole profile is a placeholder until it is agreed with Cosign how records are handed over; `Reader` in `cosign.py` is the only code that knows it. One raw record per company, `company:<id>`, holding only the fields used below.
+
+**Writes.**
+
+- company: `name`, `cosign_id`, `company_type`, `description`, `website`, `domain`, `x_handle`, `linkedin`, `founded_year`, `company_size` (a range, as text), `industry`; `based_in` → place, for a city listed in `parsers/places.py` and no other
+- round: `name`, `cosign_id`, `stage`, `announced`, and in US dollars only `amount` and `valuation`, with `valuation_basis`; `post_money` only when that is the basis. Cancelled rounds are left out
+- product: `name`, `cosign_id`, `description`, `website`, `part_of_product` and `built_with` → product
+- edges: company `raised` round, firm `led` / `took_part_in` round, investor `invested_in` company, company `makes` product
+
+**Not taken:** people, pictures, posts, votes, reputation. They are not stored either.
+
+**Identity.** `cosign_id` is a strong key: two records with different ids are never taken for one thing, even with the same website.
+
+**Withdrawals.** What a profile does not say any more is taken back the same night. A profile that is not in the directory has to be missing again at least 12 hours later, and its page has to be gone, before what it said is taken back (CONTRACTS §8, "Withdrawals").
+
+**Evidence.** The profile's page on every fact, and the original articles on a round's.
 
 ---
 
