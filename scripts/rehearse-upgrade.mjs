@@ -157,7 +157,7 @@ class Server {
 const projects = ['a', 'b'].map((x) => `rebox-rehearse-${opt.port}-${x}`);
 function cleanup() {
   for (const p of projects) {
-    for (const [list, remove] of [[['ps', '-aq'], ['rm', '-f']], [['volume', 'ls', '-q'], ['volume', 'rm']], [['network', 'ls', '-q'], ['network', 'rm']]]) {
+    for (const [list, remove] of [[['ps', '-aq'], ['rm', '-f', '-v']], [['volume', 'ls', '-q'], ['volume', 'rm']], [['network', 'ls', '-q'], ['network', 'rm']]]) {
       const ids = run('docker', [...list, '--filter', `label=com.docker.compose.project=${p}`]).split('\n').filter(Boolean);
       if (ids.length) run('docker', [...remove, ...ids]);
     }

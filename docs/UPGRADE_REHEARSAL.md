@@ -6,11 +6,12 @@ What happens when a server from before the programmable graph moves to a later v
 
 | From | To | New migrations | Facts | Checks |
 | --- | --- | --- | --- | --- |
-| `d2d7e28` (PR 124) | `42253d7` (main, PR 131) | 0081 to 0123, 14 of them | 201,031 | 52 of 52 |
+| `d2d7e28` (PR 124) | `2cd3227` (main, PR 137) | 0081 to 0130, 15 of them | 201,031 | 52 of 52 |
+| `d2d7e28` (PR 124) | `42253d7` (PR 131) | 0081 to 0123, 14 of them | 201,031 | 52 of 52 |
 | `d2d7e28` (PR 124) | `a1f39a3` (PR 127) | 0081 to 0095, 7 of them | 2,041 | 51 of 51 |
-| `a1f39a3` (PR 127) | `42253d7` (main, PR 131) | 0100 to 0123, 7 of them | 2,041 | 51 of 51 |
+| `a1f39a3` (PR 127) | `42253d7` (PR 131) | 0100 to 0123, 7 of them | 2,041 | 51 of 51 |
 
-Run on 26 December 2026.
+Run on 26 December 2026. The times and sizes below are from the first row.
 
 ## Checklist for an upgrade
 
@@ -43,22 +44,22 @@ In a git clone, check out the old version yourself before `./rebox rollback` or 
 
 On a 4-core cloud machine with 16 GB of memory, with the new images already on it. A release has to be downloaded first, which happens after the backup and lengthens step 4 but, without a pause, not the time offline.
 
-| 51,013 entries, 201,031 facts, database of 265 MB | Seconds |
+| 51,013 entries, 201,031 facts, database of 266 MB | Seconds |
 | --- | --- |
-| Backup (6.6 MB; invented text compresses well) | 1.6 |
+| Backup (6.6 MB; invented text compresses well) | 1.5 |
 | Upgrade, all of it | 5.5 |
-| Offline during it, with writers paused | 4.7 |
+| Offline during it, with writers paused | 5.5 |
 | From the first new migration to the last | 0.8 |
-| Rollback, all of it | 12.7 |
-| Offline during it | 8.9 |
-| A version that does not start, until `./rebox upgrade` gives up | 62 |
-| Offline from that failure to the end of the rollback | 81 |
+| Rollback, all of it | 14.0 |
+| Offline during it | 10.2 |
+| A version that does not start, until `./rebox upgrade` gives up | 65 |
+| Offline from that failure to the end of the rollback | 84 |
 
 The last four were measured while a second test server was busy on the same machine, so they are a little high.
 
 For this fixture, plan 10 seconds for an upgrade that works and a minute and a half for one that does not. A larger graph takes longer to back up and restore, and these numbers do not say how much.
 
-**Disk.** The database's files grew by at most 34 MB while the migrations ran, 0094's new index included, from 752 to 786 MB with the write-ahead log. The backups folder briefly held 11 MB more for a 6.6 MB backup.
+**Disk.** The database's files grew by at most 34 MB while the migrations ran, 0094's new index included, from 753 to 787 MB with the write-ahead log. The backups folder briefly held 11 MB more for a 6.6 MB backup.
 
 ## What was checked
 
@@ -83,7 +84,7 @@ Where 0090 cleared an end date, the real one was never known. For links from bef
 
 ## Changes made after the backup
 
-`./rebox upgrade` makes its backup while the server still runs. With a client adding one entry after another, the old version accepted 10 to 23 more between the backup and the switch. The upgrade kept all of them, and about 40 attempts got no connection. **A rollback drops them**, with everything written on the new version.
+`./rebox upgrade` makes its backup while the server still runs. With a client adding one entry after another, the old version accepted 10 to 24 more between the backup and the switch. The upgrade kept all of them, and 33 to 51 attempts got no connection. **A rollback drops them**, with everything written on the new version.
 
 They are not gone. The rollback first saves what is there as `rebox-…-before-restore.tar`. The old version refuses to load that file, rightly, because its schema is newer. To get the changes back, upgrade again and run `./rebox restore` with it. That was tested. It replaces the whole graph, so changes made on the old version in the meantime are lost unless you add them again: nothing merges the two.
 
@@ -109,4 +110,4 @@ Found by the rehearsal and not made here, because they are in shared files:
 node scripts/rehearse-upgrade.mjs --from d2d7e28 --to <candidate> --people 50000 --out result.json
 ```
 
-It needs Docker, git, Node 22 and both revisions in the clone, and takes about 3 minutes after the images are built. Everything it makes is named after its port (`--port`, 3950 unless you say otherwise), so runs on different ports can go side by side. It keeps the images and removes the rest. A failed check ends with status 1.
+It needs Docker, git, Node 22 and both revisions in the clone, and takes about 3 minutes after the images are built. Everything it makes is named after its port (`--port`, 3950 unless you say otherwise), so runs on different ports can go side by side. It keeps the images and removes the rest, except for one or two empty volumes without a name that Compose leaves behind when it replaces a container. A failed check ends with status 1.
