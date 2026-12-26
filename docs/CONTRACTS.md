@@ -628,6 +628,7 @@ A connection belongs to one person, reads one outside source every hour, and nev
 - The link is a secret: no route returns it and no message repeats it. It is stored as it is, so whoever can read the database can read the calendar.
 - The server follows only `https` links to public addresses, on port 443, at most 20 MB and three redirects. `REBOX_ENV=dev` lifts this.
 - Somebody who leaves the team keeps their connection but it is no longer read. They can still remove it.
+- With `X-Rebox-See: team` (§15) these routes answer 403, as the person's own space does.
 - Another source is one file that returns the same items as `apps/api/src/connect/calendar.ts`.
 
 ## 50. Starter templates (migration 0051)

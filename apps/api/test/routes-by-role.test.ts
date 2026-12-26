@@ -35,6 +35,8 @@ interface Walk {
   route: string;
   allowed: Caller[];
   path?: string;
+  /** About the caller's own space, which is out of sight as the team. */
+  own?: true;
   /** Sent with an invalid body where the call would change something: past the role check it is a 400 or 404. */
   body?: unknown;
 }
@@ -134,13 +136,13 @@ const ROUTES: Walk[] = [
   { route: 'PATCH /v0/admin/users/:id', allowed: owners, path: '/v0/admin/users/none' },
   { route: 'POST /v0/admin/users/:id/token', allowed: owners, path: '/v0/admin/users/NONE/token' },
   { route: 'DELETE /v0/admin/users/:id/token', allowed: owners, path: '/v0/admin/users/NONE/token' },
-  { route: 'GET /v0/connections', allowed: signedIn },
-  { route: 'POST /v0/connections', allowed: team },
-  { route: 'PATCH /v0/connections/:id', allowed: team },
-  { route: 'DELETE /v0/connections/:id', allowed: signedIn },
-  { route: 'POST /v0/connections/:id/sync', allowed: team },
-  { route: 'GET /v0/connections/:id/people', allowed: team },
-  { route: 'POST /v0/connections/:id/people', allowed: team },
+  { route: 'GET /v0/connections', allowed: signedIn, own: true },
+  { route: 'POST /v0/connections', allowed: team, own: true },
+  { route: 'PATCH /v0/connections/:id', allowed: team, own: true },
+  { route: 'DELETE /v0/connections/:id', allowed: signedIn, own: true },
+  { route: 'POST /v0/connections/:id/sync', allowed: team, own: true },
+  { route: 'GET /v0/connections/:id/people', allowed: team, own: true },
+  { route: 'POST /v0/connections/:id/people', allowed: team, own: true },
   { route: 'GET /v0/crm/:space', allowed: team },
   { route: 'PATCH /v0/crm/:space', allowed: leads },
   { route: 'POST /v0/crm/:space/templates', allowed: leads },
@@ -266,7 +268,7 @@ describe('every route, every caller', () => {
     for (const caller of CALLERS) {
       const { status } = await call(t, w, caller);
       const refused = status === 401 || status === 403;
-      expect([caller, refused ? status : 'allowed']).toEqual([caller, w.allowed.includes(caller === 'asTeam' ? 'owner' : caller) ? 'allowed' : caller === 'visitor' || caller === 'seeing' ? 401 : 403]);
+      expect([caller, refused ? status : 'allowed']).toEqual([caller, w.allowed.includes(caller === 'asTeam' ? 'owner' : caller) && !(w.own && caller === 'asTeam') ? 'allowed' : caller === 'visitor' || caller === 'seeing' ? 401 : 403]);
       expect(status).not.toBe(500);
     }
     expect([w.route, (await call(closed, w, 'visitor')).status === 401]).toEqual([w.route, !OPEN.includes(w.route)]);

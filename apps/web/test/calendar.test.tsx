@@ -63,3 +63,12 @@ it('is not offered to someone outside the team, or by a server that has none', a
   await screen.findByRole('tab', { name: 'You' });
   await waitFor(() => expect(screen.queryByRole('tab', { name: 'Calendar' })).toBeNull());
 });
+
+it('is out of sight while its owner sees what the team sees', async () => {
+  const connections = vi.fn(() => ({ connections: [CONNECTION] }));
+  open({ 'GET /v0/server': () => ({ ...card(true), you: { ...card(true).you, seeing: 'team' } }), 'GET /v0/connections': connections });
+  await screen.findByRole('tab', { name: 'You' });
+  await waitFor(() => expect(connections).toHaveBeenCalled());
+  await new Promise((r) => setTimeout(r, 50));
+  expect(screen.queryByRole('tab', { name: 'Calendar' })).toBeNull();
+});

@@ -1,6 +1,7 @@
 /** `/v0/connections`: what the caller connected from outside (CONTRACTS §24). Nobody else can see or change it. */
 import { Hono, type Context } from 'hono';
 import type { AppEnv, RouteDeps } from '../app.js';
+import { forbidden } from '../auth.js';
 import { badRequest } from '../errors.js';
 import { identityOf } from '../identity.js';
 import { addConnection, addPeople, listConnections, missingPeople, removeConnection, syncConnection, updateConnection, type ConnectDeps } from './connections.js';
@@ -16,7 +17,11 @@ export const connectDeps = ({ config, db, vocab, writer }: Pick<RouteDeps, 'conf
 export function connectRoutes(given: RouteDeps) {
   const app = new Hono<AppEnv>();
   const deps = connectDeps(given);
-  const me = (c: Context<AppEnv>) => c.get('principal');
+  const me = (c: Context<AppEnv>) => {
+    const p = c.get('principal');
+    if (p.asTeam) throw forbidden('your own calendar is out of sight while you see what your team sees');
+    return p;
+  };
   const json = (c: Context<AppEnv>): Promise<unknown> =>
     c.req.json().catch(() => {
       throw badRequest('body must be JSON');

@@ -169,6 +169,14 @@ describe('a connected calendar', () => {
     }
   });
 
+  it('is out of sight while its owner sees what the team sees', async () => {
+    const asTeam = { ...zen.auth, 'x-rebox-see': 'team' };
+    for (const call of [t.get('/v0/connections', asTeam), t.get(`/v0/connections/${id}/people`, asTeam), t.del(`/v0/connections/${id}`, asTeam)]) {
+      expect((await call).status).toBe(403);
+    }
+    expect((await ok(t.get('/v0/connections', zen.auth))).connections).toHaveLength(1);
+  });
+
   it('shares titles, or nothing, when its owner says so', async () => {
     await ok(t.patch(`/v0/connections/${id}`, { share: 'title' }, zen.auth));
     expect((await panel(bob)).meetings.map((m: any) => m.title)).toEqual(['Board', 'Dinner', 'Secret raise']);
