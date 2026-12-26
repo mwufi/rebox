@@ -692,6 +692,8 @@ App keys (§26) open the reads and `run`.
 - A page is saved only when all its questions can be asked. The error names the block.
 - The explorer asks again a moment after something changes, and each minute.
 
+**Questions to fill in.** A `connections` block whose `question` has places left open, plus the inputs that fill them, is a reusable question. It is kept in a template file ([TEMPLATES.md](TEMPLATES.md)). Filled in, it is an ordinary body of `POST /v0/graph`, and it is saved as a block here or as an `@graph` view (§16) like any other. So a saved answer never depends on the definition it came from, and does not change when that does.
+
 ## 28. Following a public graph (migrations 0120, 0121 and 0123)
 
 A graph can keep a live copy of a public one, such as a firm's own server of an open graph, with everything private to it on top. People then ask only their own server, so the public graph never learns what they look at, and one question can span both. `apps/api/src/upstream/` holds it.

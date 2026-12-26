@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "id": "works_by_theme",
+  "name": "Works by theme",
+  "description": "Uses the words of the template Authors and books.",
+  "questions": [
+    {
+      "id": "works_by_theme",
+      "show": "connections",
+      "title": "Which works explore a theme?",
+      "question": {
+        "op": "discover",
+        "from": { "input": "theme" },
+        "paths": [[{ "dir": "in", "predicates": ["explores"] }]],
+        "include": [{ "dir": "in", "predicates": ["wrote", "composed"] }],
+        "kinds": ["book", "poem"]
+      },
+      "inputs": [{ "id": "theme", "type": "entry", "label": "Theme", "kinds": ["concept"] }],
+      "profile": { "input": "theme", "title": "Works" }
+    },
+    {
+      "id": "similar_works",
+      "show": "connections",
+      "title": "Which works share the most themes with this one?",
+      "question": { "op": "similar", "from": { "input": "work" }, "predicates": ["explores"], "kinds": ["book", "poem"] },
+      "inputs": [{ "id": "work", "type": "entry", "label": "Work", "kinds": ["book", "poem"] }],
+      "profile": { "input": "work", "title": "Works with the same themes" }
+    }
+  ]
+}
