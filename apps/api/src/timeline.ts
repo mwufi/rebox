@@ -246,7 +246,7 @@ function attributeEvents(facts: Fact[], rows: FoldedRow[], vocab: Vocab, founder
       return;
     }
     const p = vocab.predicates.get(r.predicate);
-    if (!(p?.meta as { timeline?: boolean } | undefined)?.timeline) return;
+    if (!p?.meta.timeline) return;
     const atIso = iso(at);
     events.push({
       key: `attr|${r.predicate}|${r.layer_id}|${JSON.stringify(r.value)}`,
