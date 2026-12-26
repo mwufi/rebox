@@ -2,7 +2,7 @@
 
 A template file holds questions that people fill in, and the kinds, fields and links those questions need. It is data: one JSON file that works on any graph, with no change to Rebox. This is version 1 of the format.
 
-**What works today:** the format, its checks, installing a file on a running graph, filling questions in, and taking a file to another graph, all over HTTP. **Proposed, not built:** drawing the inputs in the explorer. The starter templates (CONTRACTS §50) are something else, and stay as they are.
+**What works today:** the format, its checks, installing a file on a running graph, filling questions in, and taking a file to another graph, over HTTP and in the explorer ([GRAPH.md](GRAPH.md), "Reusable questions"). The starter templates (CONTRACTS §50) are something else, and stay as they are.
 
 ## An example
 
@@ -140,6 +140,8 @@ jq --slurpfile p preview.json '{template: ., basis: $p[0].basis}' my.json | post
 - **Filling in reads no entries.** It cannot tell whether one exists. `POST /v0/graph` answers as it does everyone.
 
 There is no route to remove a template yet.
+
+The address of a question in the explorer is `/explore?op=ask&q=<template>.<question>&v=<revision>&in.<input>=<value>`. Without `v` it is the installed question. An input that is left out takes its default.
 
 ## Export
 
