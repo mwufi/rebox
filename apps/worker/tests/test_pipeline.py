@@ -479,3 +479,35 @@ def test_exact_origin_survives_an_unchanged_sync(deps, owner):
     assert before
     run_sync(get_connector("example"), deps)
     assert owner.execute(query).fetchall() == before
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        "value = '\"Corrected\"'::jsonb",
+        "valid_from = '2020-01-01'",
+        "valid_to = '2022-12-31'",
+        """evidence = '[{"url":"https://example.org/correction"}]'::jsonb""",
+    ],
+)
+def test_origin_never_attaches_to_a_different_version(deps, owner, monkeypatch, edit):
+    from rebox_worker import pipeline
+    from rebox_worker.freshness import remember_origins
+
+    def change_then_record(db, layer, worker, records, items, accepted):
+        # A second write between the writer's commit and the source annotation.
+        owner.execute(
+            f"update claim set {edit}, updated_at = clock_timestamp() "
+            "where layer_id = %s and predicate = 'name'",
+            (layer,),
+        )
+        remember_origins(db, layer, worker, records, items, accepted)
+
+    monkeypatch.setattr(pipeline, "remember_origins", change_then_record)
+    run_sync(get_connector("example"), deps)
+    counts = owner.execute(
+        """select count(*) filter (where predicate = 'name') as mismatched,
+                  count(*) filter (where predicate <> 'name') as ok
+             from claim_origin o join claim c on c.id = o.claim_id and c.updated_at = o.version_at"""
+    ).fetchone()
+    assert counts["ok"] > 0 and counts["mismatched"] == 0

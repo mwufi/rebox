@@ -27,9 +27,8 @@ For every entity described by an ``EntityRef`` the resolver decides, in order (C
      the id already exists (an earlier run minted it), it is a match, not a new entity.
 
 Every decision becomes a ``resolution_log`` row. A batch-local cache makes one batch resolve
-consistently: the same identity value, the same identity-less (kind, name, context), or the
-same folded company name (pass 3/4), always gets the same id, even before the writer has
-stored it.
+consistently. Only reuse unambiguous keys. An identity-less (kind, name, context)
+is local to its source record. Convergent company names have their own cache (pass 3/4).
 
 Claims are pre-checked against the vocabulary with the writer's rules (CONTRACTS §5) so one
 bad claim is reported and dropped instead of failing the whole write batch with a 400.
@@ -246,8 +245,8 @@ class _Batch:
     # (id, predicate) -> values of its strong keys, in the DB and in this batch.
     strong: dict[tuple[str, str], set[str]] = field(default_factory=dict)
     # Batch-local cache: decisions already made in this batch.
-    by_pair: dict[tuple[str, str, str], Resolved] = field(default_factory=dict)  # (kind, pred, value)
-    by_name: dict[tuple[str, str, tuple[str, ...]], Resolved] = field(default_factory=dict)
+    by_pair: dict[tuple[str, str, str], set[Resolved]] = field(default_factory=dict)  # (kind, pred, value)
+    by_name: dict[tuple[str, str, str, tuple[str, ...]], Resolved] = field(default_factory=dict)
     # id -> (record that minted it, its ref, evidence of the claim that minted it), for the
     # generated name claim.
     minted: dict[str, tuple[str, EntityRef, list[Evidence] | None]] = field(default_factory=dict)
@@ -286,6 +285,15 @@ class _Ref:
             and bool(self.folded)
             and not is_placeholder_company(self.folded)
         )
+
+    @property
+    def conflicting_key(self) -> str | None:
+        for key in STRONG_FACTS:
+            if key == "x_id" and self.kind != "person":
+                continue
+            if sum(p == key for p, _ in self.pairs) > 1:
+                return key
+        return None
 
     @property
     def mints_by_name(self) -> bool:
@@ -465,9 +473,11 @@ class Resolver:
         if ref.id is not None:
             return Resolved(ref.id, minted=False)
         r = self._normalize(ref)
-        context_ids = self._context_ids(batch, r)
+        if r.conflicting_key:
+            raise RejectedClaim(f"multiple {r.conflicting_key} values for one {r.kind}")
+        context_ids = self._context_ids(batch, r, record)
 
-        cached = self._cached(batch, r, context_ids)
+        cached = self._cached(batch, r, context_ids, record)
         if cached is not None:
             return cached  # decided (and logged) earlier in this batch
 
@@ -514,10 +524,10 @@ class Resolver:
         if d.resolved.minted:
             batch.minted.setdefault(d.resolved.id, (record, ref, evidence))
             batch.known.setdefault(d.resolved.id, Candidate(d.resolved.id, r.kind, None))
-        self._remember(batch, r, context_ids, d.resolved)
+        self._remember(batch, r, context_ids, record, d.resolved)
         return d.resolved
 
-    def _context_ids(self, batch: _Batch, r: _Ref) -> tuple[str, ...]:
+    def _context_ids(self, batch: _Batch, r: _Ref, record: str) -> tuple[str, ...]:
         """Ids of the ref's context entities that already exist (in the DB or this batch).
 
         Context is only a hint for pass 2: it is looked up by id or hard key, never minted,
@@ -529,7 +539,9 @@ class Resolver:
                 ids.add(c.id)
                 continue
             cr = self._normalize(c)
-            d = self._cached(batch, cr, ()) or self._hard_keys(batch, cr, {})
+            if cr.conflicting_key:
+                continue
+            d = self._cached(batch, cr, (), record) or self._hard_keys(batch, cr, {})
             if isinstance(d, Resolved):
                 ids.add(d.id)
             elif d is not None and d.decision != "review":
@@ -544,9 +556,10 @@ class Resolver:
         evidence: list[dict[str, Any]] = []
         for pred, value in r.pairs:
             hits = [c for c in batch.db_hits.get((pred, value), []) if c.kind == r.kind]
-            local = batch.by_pair.get((r.kind, pred, value))
-            if local is not None and local.id not in {c.id for c in hits}:
-                hits.append(batch.known[local.id])
+            existing = {c.id for c in hits}
+            for local in sorted(batch.by_pair.get((r.kind, pred, value), ()), key=lambda x: x.id):
+                if local.id not in existing:
+                    hits.append(batch.known[local.id])
             if len(hits) > MAX_HOLDERS:
                 why = f"{len(hits)} entities have it"
                 ignored[(pred, value)] = {"pass": "ignored", "predicate": pred, "value": value, "why": why}
@@ -769,24 +782,35 @@ class Resolver:
 
     # ── batch cache ──
 
-    def _cached(self, batch: _Batch, r: _Ref, context_ids: tuple[str, ...]) -> Resolved | None:
-        """An entity this batch already resolved: same identity value, or same identity-less
-        (kind, name, context). Pass 1 handles refs that hit the cache on only some keys."""
-        if r.pairs:
-            hits = {batch.by_pair.get((r.kind, p, v)) for p, v in r.pairs} - {None}
-            fully_cached = all((r.kind, p, v) in batch.by_pair for p, v in r.pairs)
-            if len(hits) == 1 and fully_cached:
-                return hits.pop()
-            return None
-        return batch.by_name.get((r.kind, r.name_key, context_ids)) if r.name_key else None
-
-    def _remember(self, batch: _Batch, r: _Ref, context_ids: tuple[str, ...], resolved: Resolved) -> None:
+    def _cached(self, batch: _Batch, r: _Ref, context_ids: tuple[str, ...], record: str) -> Resolved | None:
+        """Only a complete, unambiguous set of keys can bypass the hard-key check."""
+        if not r.pairs:
+            return batch.by_name.get((record, r.kind, r.name_key, context_ids)) if r.name_key else None
+        hit: Resolved | None = None
         for p, v in r.pairs:
-            batch.by_pair.setdefault((r.kind, p, v), resolved)
+            local = batch.by_pair.get((r.kind, p, v))
+            if not local or len(local) != 1:
+                return None
+            candidate = next(iter(local))
+            if hit and hit != candidate:
+                return None
+            # A previous input could disambiguate a shared key using a second, stronger one.
+            if any(c.kind == r.kind and c.id != candidate.id for c in batch.db_hits.get((p, v), ())):
+                return None
+            hit = candidate
+        return hit
+
+    def _remember(
+        self, batch: _Batch, r: _Ref, context_ids: tuple[str, ...], record: str, resolved: Resolved
+    ) -> None:
+        for p, v in r.pairs:
+            holders = batch.by_pair.setdefault((r.kind, p, v), set())
+            if len(holders) <= MAX_HOLDERS:
+                holders.add(resolved)
             if p in STRONG_FACTS:
                 batch.strong.setdefault((resolved.id, p), set()).add(v)
         if not r.pairs and r.name_key:
-            batch.by_name.setdefault((r.kind, r.name_key, context_ids), resolved)
+            batch.by_name.setdefault((record, r.kind, r.name_key, context_ids), resolved)
 
     # ── identity values ──
 

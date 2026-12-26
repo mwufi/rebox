@@ -48,7 +48,8 @@ def remember_origins(
     """Tie a claim to its input without modifying the graph or the worker's raw data.
 
     A shared source_ref (e.g. an org in many user profiles) is not enough to infer the
-    document. Skip those ambiguous refs. Never expose private storage paths or API URLs.
+    document. Skip ambiguous refs and any versions changed since the write was accepted.
+    Never expose private storage paths or API URLs.
     """
     refs: dict[str, set[str]] = {}
     for external_id, c in items:
@@ -70,6 +71,10 @@ def remember_origins(
                 "episode": (
                     claim.value.get("episode", "") if claim.object and isinstance(claim.value, dict) else ""
                 ),
+                "value": claim.value,
+                "valid_from": claim.valid_from,
+                "valid_to": claim.valid_to,
+                "evidence": [e.to_request() for e in claim.evidence] if claim.evidence else None,
                 "source": rec.source,
                 "external_id": rec.external_id,
                 "content_hash": rec.content_hash,
@@ -87,11 +92,14 @@ def remember_origins(
                       x.content_hash, x.seen, x.url
                  from jsonb_to_recordset(%s::jsonb) as x(ref text, subject text, predicate text,
                       object text, episode text, source text, external_id text, content_hash text,
-                      seen timestamptz, url text)
+                      seen timestamptz, url text, value jsonb, evidence jsonb,
+                      valid_from timestamptz, valid_to timestamptz)
                  join claim c on c.layer_id = %s and c.source_ref = x.ref and c.subject = x.subject
                    and c.predicate = x.predicate and coalesce(c.object_id,'') = x.object
                    and rebox_episode(c.object_id, c.value) = x.episode
                    and c.worker_id = %s and not c.retract
+                   and (c.value, c.valid_from, c.valid_to, c.evidence)
+                       is not distinct from (x.value, x.valid_from, x.valid_to, x.evidence)
                 order by c.id, x.seen desc
                on conflict (claim_id) do update set
                  version_at = excluded.version_at, source = excluded.source,
