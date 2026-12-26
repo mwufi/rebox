@@ -31,6 +31,7 @@ x-worker-env: &worker-env
   REBOX_ENV: ${REBOX_ENV:-dev}
   USER_AGENT: ${USER_AGENT:-rebox-bot/0.1 (+https://github.com/rebox)}
   GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+  REBOX_REFRESH_DAYS: ${REBOX_REFRESH_DAYS:-30}
   X_BEARER_TOKEN: ${X_BEARER_TOKEN:-}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   EXA_API_KEY: ${EXA_API_KEY:-}

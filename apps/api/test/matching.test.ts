@@ -50,6 +50,18 @@ describe('Identity across sources', () => {
     expect(r.body.entries[0]).toMatchObject({ same: null, named: [], review: true });
     expect(r.body.entries[1].same.id).toBe(a);
   });
+  it('holds conflicting stable keys and ignores an identifier shared by many people', async () => {
+    const r = await t.post('/v0/match', { entries: [
+      { kind: 'person', keys: { x_id: ['772002', '444555'], x_handle: ['alex_v'] } },
+      { kind: 'person', keys: { x_id: ['772002', '772002'] } },
+    ] });
+    expect(r.body.entries[0]).toMatchObject({ same: null, review: true });
+    expect(r.body.entries[1].same.id).toBe(a);
+    const crowd = Array.from({length: 12}, () => uid('person'));
+    const w = await t.write('public/lookup', crowd.flatMap((id) => [nameClaim(id, id), key(id, 'github', 'everyone')]));
+    expect(w.status).toBe(200);
+    expect((await resolve({ github:'everyone' })).body).toMatchObject({ status:'unmatched', ignored:['github'], candidates:[] });
+  });
   it('only matches identifiers the viewer can see, including retractions', async () => {
     const headers = { 'x-rebox-viewer': 'alex' };
     const mail = { email: 'alex@startup.test' };

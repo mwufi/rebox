@@ -47,6 +47,7 @@ export function choices(predicates: Predicate[], kinds: string[]) {
   ];
   const relations = [
     {value:'all', label:'All relationships'},
+    ...(jobs.length && has('knows') ? [{value:'network', label:'People and work'}] : []),
     ...(jobs.length > 1 ? [{value:'work', label:'Work and investment'}] : []),
     ...edges.map((p) => ({value:p.id, label:p.meta.label ?? p.id})).sort((a,b) => a.label.localeCompare(b.label)),
   ];
@@ -61,7 +62,8 @@ export function selection(p: Values, v: Choices) {
   const source = kindOf(p.from);
   const byTheme = v.books.includes(source) && v.has('explores');
   const professional = source === 'person' && v.jobs.length > 1;
-  const rel = p.rel ?? (op === 'similar' && byTheme ? 'explores' : professional && ['similar','path','monitor'].includes(op) ? 'work' : 'all');
+  const personal = professional && (op === 'path' || op === 'monitor') && v.has('knows');
+  const rel = p.rel ?? (personal ? 'network' : op === 'similar' && byTheme ? 'explores' : professional && ['similar','path','monitor'].includes(op) ? 'work' : 'all');
   const predicate = p.predicate ?? (v.has('worked_at') ? 'worked_at' : v.edges[0]?.id ?? '');
   const find = p.kind ?? v.kinds[0] ?? '';
   const edges = v.edges.filter((e) => e.subject_kinds.includes(find) && e.meta.filterable);
@@ -82,7 +84,7 @@ export function makeQuestion(p: Values, v: Choices, now = new Date()): Plan {
   }
   const { op, preset, stage, rel, predicate, find, byTheme } = selection(p,v);
   const {from, to, via, year} = p;
-  const predicates = rel === 'all' ? undefined : rel === 'work' ? v.jobs : [rel];
+  const predicates = rel === 'all' ? undefined : rel === 'work' ? v.jobs : rel === 'network' ? ['knows', ...v.jobs] : [rel];
   const limit = 100;
   if (year && !validYear(year)) return {hint:'Enter a four-digit year.'};
   if (op === 'discover') {
@@ -140,7 +142,7 @@ export function makeQuestion(p: Values, v: Choices, now = new Date()): Plan {
   if (op === 'similar') return {question:{op,from,predicates,kinds:byTheme ? v.books : undefined,limit}};
   if (from === to) return {hint:'Choose two different entries.'};
   if (op === 'path') return {question:{op,from,to:to!,predicates,depth:Number(p.depth ?? 4)}};
-  return {question:{op,from,to:to!,predicates,limit}};
+  return {question:{op,from,to:to!,predicates,kinds:p.show ? [p.show] : undefined,limit}};
 }
 
 export const optionOfKind = (k: string) => ({value:k, label:titled(kindLabel(k))});

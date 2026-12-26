@@ -129,9 +129,11 @@ export default function ExplorePage() {
     draft(update);
     setParams(update,{replace:true});
   };
-  const mark = saved && !p.code && saved.params === next.toString() && request.data ? async () => {
+  const since = question?.op === 'monitor' ? question.since : undefined;
+  const mark = saved && saved.params === next.toString() && request.data && question?.op === 'monitor' ? async () => {
     const newer = new URLSearchParams(next);
-    newer.set('since',request.data!.as_of);
+    if (p.code) newer.set('code',JSON.stringify({...question,since:request.data!.as_of}));
+    else newer.set('since',request.data!.as_of);
     const after = await store.save({...saved,params:newer.toString()});
     navigate(viewHref(after),{replace:true});
   } : undefined;
@@ -141,9 +143,9 @@ export default function ExplorePage() {
     {p.code ? <div className="explore-custom"><span>Custom query</span>
       <Button size="sm" onClick={() => change({op},true)}>Back to filters</Button></div>
       : <ExploreFilters p={p} v={v} change={change}/>}
-    {monitor && p.since && <div className="explore-custom">
-      <span>Changes first reported after {dayText(p.since)}</span>
-      <Button size="sm" variant="ghost" onClick={() => change({since:undefined})}>Show earlier changes</Button>
+    {monitor && since && <div className="explore-custom">
+      <span>Changes first reported after {dayText(since)}</span>
+      <Button size="sm" variant="ghost" onClick={() => change(p.code ? {code:JSON.stringify({...question,since:undefined})} : {since:undefined})}>Show earlier changes</Button>
     </div>}
     {request.error ? <p className="explore-warning" role="alert">{request.error.message}</p>
       : hint ? <Hint text={hint} p={p} v={v} change={change}/>

@@ -39,6 +39,7 @@ export const telling = (w: Wanted) => w.keys.filter((k) => !isShared(w.kind, k.p
 export async function findByName(tx: Tx, wanted: readonly { kind: string; name: string }[]): Promise<string[][]> {
   if (wanted.length === 0) return [];
   const rows = wanted.map((w, i) => ({ i, kind: w.kind, name: w.name.trim().toLowerCase() }));
+  if (rows.every((r) => !r.name)) return rows.map(() => []);
   const hits = await tx<{ i: number; id: string }[]>`
     with x as materialized (select * from jsonb_to_recordset(${tx.json(rows as never)}::jsonb) as x(i int, kind text, name text)),
     own as materialized (
@@ -49,10 +50,16 @@ export async function findByName(tx: Tx, wanted: readonly { kind: string; name: 
     union
     select x.i, e.id from x join own o on o.name = x.name join entity e on e.id = o.subject and e.kind = x.kind`;
   const canon = await canonicalIds(tx, hits.map((h) => h.id));
+  // The search index can still contain a previous name, a merged alias, or a name
+  // overridden in this view. Check the actual winning name before offering it.
+  const names = new Map<string, string>();
+  for (const f of await foldFacts(tx, { roots: [...new Set(canon.values())], dir: 'out', attributesOnly: true, predicates: ['name'] })) {
+    if (typeof f.value === 'string') names.set(f.root, f.value.trim().toLowerCase());
+  }
   const out: string[][] = wanted.map(() => []);
   for (const h of hits) {
-    const id = canon.get(h.id) ?? h.id;
-    if (!out[h.i]!.includes(id)) out[h.i]!.push(id);
+    const id = canon.get(h.id);
+    if (id && names.get(id) === rows[h.i]!.name && !out[h.i]!.includes(id)) out[h.i]!.push(id);
   }
   return out;
 }
@@ -82,14 +89,24 @@ export async function inspectKeys(tx: Tx, wanted: readonly Wanted[], publicOnly 
     return [];
   }));
   if (!rows.length) return result;
-  const hits = await tx<{ i: number; predicate: string; value: string; id: string }[]>`
-    select distinct x.i, x.predicate, x.value, coalesce(m.root, e.id) as id
+  // Never fold an unbounded set of candidates for a shared key. Count distinct
+  // canonical holders, not the sources repeating one person's identifier.
+  const buckets = await tx<{ i: number; predicate: string; value: string; ids: string[] }[]>`
+    select distinct x.i, x.predicate, x.value, array(
+      select distinct coalesce(m.root, e.id) as id
+      from claim c join entity e on e.id = c.subject and e.kind = x.kind
+      left join entity_merge m on m.member = e.id
+      where c.predicate = x.predicate and c.value_text = x.value and c.object_id is null and not c.retract
+        and ${publicOnly ? tx`c.layer_id in (select id from layer where scope = 'public')` : tx`true`}
+      limit ${MAX_HOLDERS + 1}
+    ) as ids
     from jsonb_to_recordset(${tx.json(rows as never)}::jsonb) as x(i int, kind text, predicate text, value text)
-    join claim c on c.predicate = x.predicate and c.value_text = x.value and c.object_id is null and not c.retract
-    join entity e on e.id = c.subject and e.kind = x.kind
-    left join entity_merge m on m.member = e.id
-    where ${publicOnly ? tx`c.layer_id in (select id from layer where scope = 'public')` : tx`true`}
-    order by x.i, id`;
+    order by x.i, x.predicate, x.value`;
+  const hits = buckets.flatMap(({ i, predicate, value, ids }) => {
+    if (ids.length <= MAX_HOLDERS) return ids.sort().map((id) => ({ i, predicate, value, id }));
+    if (!result[i]!.ignored.includes(predicate)) result[i]!.ignored.push(predicate);
+    return [];
+  });
   const roots = [...new Set(hits.map((h) => h.id))];
   const values = new Map<string, Set<string>>();
   const predicates = [...new Set([...stable, ...rows.map((k) => k.predicate)])];
@@ -99,15 +116,8 @@ export async function inspectKeys(tx: Tx, wanted: readonly Wanted[], publicOnly 
     values.set(k, (values.get(k) ?? new Set()).add(f.value));
   }
   const active = hits.filter((h) => values.get(`${h.id} ${h.predicate}`)?.has(h.value));
-  const count = new Map<string, number>();
-  const key = (h: typeof hits[number]) => `${h.i} ${h.predicate} ${h.value}`;
-  for (const h of active) count.set(key(h), (count.get(key(h)) ?? 0) + 1);
   for (const h of active) {
     const out = result[h.i]!;
-    if (count.get(key(h))! > MAX_HOLDERS) {
-      if (!out.ignored.includes(h.predicate)) out.ignored.push(h.predicate);
-      continue;
-    }
     let candidate = out.candidates.find((c) => c.id === h.id);
     if (!candidate) {
       const w = wanted[h.i]!;
@@ -122,7 +132,15 @@ export async function inspectKeys(tx: Tx, wanted: readonly Wanted[], publicOnly 
     }
     if (!candidate.matched.includes(h.predicate)) candidate.matched.push(h.predicate);
   }
-  for (const out of result) {
+  for (const [i, out] of result.entries()) {
+    const w = wanted[i]!;
+    const ambiguous = stable.filter((p) => (p !== 'x_id' || w.kind === 'person') &&
+      new Set(w.keys.filter((k) => k.predicate === p).map((k) => k.value)).size > 1);
+    if (ambiguous.length) {
+      out.review = true;
+      for (const c of out.candidates) c.conflicts = [...new Set([...c.conflicts, ...ambiguous])];
+      continue;
+    }
     out.candidates.sort((a, b) => Math.min(...a.matched.map(rank)) - Math.min(...b.matched.map(rank)));
     const valid = out.candidates.filter((c) => !c.conflicts.length);
     // A stable id can distinguish two successive owners of the same handle.

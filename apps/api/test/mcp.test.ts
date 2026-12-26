@@ -76,13 +76,16 @@ beforeAll(async () => {
   }
 });
 
-const READS = ['about_graph', 'find_entries', 'get_entry', 'search'];
+const READS = ['about_graph', 'explore_graph', 'find_entries', 'get_entry', 'inspect_sources', 'resolve_identity', 'search'];
 
 describe('what an assistant sees', () => {
   /** Everything the reading tools have to say. */
   async function all(a: Awaited<ReturnType<typeof connect>>) {
     const answers = [
       await a.use('about_graph'),
+      await a.use('explore_graph', { question: { op: 'discover', find: 'company', where: [{ name: 'Osprey' }] } }),
+      await a.use('inspect_sources', { subject: acme, predicate: 'description' }),
+      await a.use('resolve_identity', { kind: 'company', name: `Osprey ${OWN}` }),
       await a.use('search', { text: 'Osprey' }),
       await a.use('search', { text: 'Acme' }),
       await a.use('get_entry', { id: acme }),
@@ -108,6 +111,27 @@ describe('what an assistant sees', () => {
     expect(said).toContain('Acme Robots');
     expect({ team: said.includes(TEAM), own: said.includes(OWN) }).toEqual(sees);
     expect((await a.tools()).filter((x) => x !== 'read_pipeline')).toEqual(READS);
+  });
+
+  it('uses the same graph questions and evidence with an assistant key', async () => {
+    const a = await connect((await key(person.owner, 'me')).key);
+    const path = await a.use('explore_graph', { question: { op:'path', from:founder, to:acme } });
+    expect(path).toMatchObject({ truncated:false, results:[{entity:{id:acme}, facts:[{predicate:'founded',who_can_see:'Everyone'}]}] });
+    const find = await a.use('explore_graph', { question: {
+      op:'discover', find:'person', where:[{edge:{predicate:'founded',to:acme,started:{from:'2019-01-01'}}}],
+    } });
+    expect(find.results[0].entity.id).toBe(founder);
+    const sources = await a.use('inspect_sources', { subject:acme, predicate:'description' });
+    expect(sources.sources).toMatchObject([
+      { verdict:'selected', fact:{value:OWN,who_can_see:'Only me'} },
+      { verdict:'differs', fact:{value:TEAM,who_can_see:'Team'} },
+    ]);
+    const check = await a.use('resolve_identity', {kind:'company',name:'Acme Robots'});
+    expect(check).toMatchObject({status:'review',id:null,candidates:[{entity:{id:acme}}]});
+    const visitor = await connect();
+    expect((await visitor.use('inspect_sources', {subject:acme,predicate:'description'})).error).toBeTruthy();
+    expect((await visitor.use('explore_graph',{question:{op:'path',from:founder,to:diary}})).error).toBeTruthy();
+    expect((await visitor.use('resolve_identity',{kind:'company',name:`Osprey ${OWN}`})).candidates).toEqual([]);
   });
 
   it('says who can see each thing', async () => {

@@ -5,7 +5,7 @@ import { isIsoDate, isoToMs } from '../dates.js';
 import { entityRefs, getEntity, type EntityRef } from '../entities.js';
 import { badRequest } from '../errors.js';
 import { foldEdgePage, type FoldedRow } from '../fold.js';
-import { dateRange, planQuery, POINT_IN_TIME, runQuery } from '../query.js';
+import { dateRange, filterSchema, planQuery, POINT_IN_TIME, runQuery } from '../query.js';
 import { toFacts, type Fact } from '../views.js';
 import type { Vocab } from '../vocab.js';
 import { Neighborhood, reverse, type Link } from './links.js';
@@ -27,7 +27,7 @@ const network = z.union([
 const step = z.object({ dir: z.enum(['in', 'out']), predicates: z.array(predicate).min(1).max(16) }).strict();
 const traversal = z.object({
   op: z.literal('discover'),
-  from: z.union([id, z.object({ find: predicate, where: z.array(z.unknown()).max(10) }).strict()]),
+  from: z.union([id, z.object({ find: predicate, where: z.array(filterSchema).max(10) }).strict()]),
   paths: z.array(z.array(step).min(1).max(4)).min(1).max(4),
   include: z.array(step).max(4).optional(),
   kinds: z.array(predicate).min(1).max(16).optional(),
@@ -35,12 +35,12 @@ const traversal = z.object({
 }).strict();
 
 export const graphRequest = z.discriminatedUnion('op', [
-  z.object({ op: z.literal('shared'), ...walk, to: id, limit }).strict(),
+  z.object({ op: z.literal('shared'), ...walk, to: id, kinds: z.array(predicate).min(1).max(16).optional(), limit }).strict(),
   z.object({ op: z.literal('path'), ...walk, to: id, depth: z.number().int().min(1).max(6).default(4) }).strict(),
   z.object({ op: z.literal('similar'), ...walk, kinds: z.array(predicate).min(1).max(16).optional(), limit }).strict(),
   z.object({ op: z.literal('overlap'), from: id.optional(), via: id.optional(), predicate,
     during: dateRange.optional(), limit }).strict(),
-  z.object({ op: z.literal('discover'), find: predicate, where: z.array(z.unknown()).max(10), include: z.array(step).max(4).optional(), cursor: z.string().nullish(), limit }).strict(),
+  z.object({ op: z.literal('discover'), find: predicate, where: z.array(filterSchema).max(10), include: z.array(step).max(4).optional(), cursor: z.string().nullish(), limit }).strict(),
   z.object({ op: z.literal('monitor'), network, predicate, event: z.enum(['started', 'ended', 'updated']),
     during: dateRange.optional(), since: z.string().refine(isIsoDate).optional(), limit }).strict(),
 ]).or(traversal);
@@ -75,6 +75,7 @@ async function shared(g: Neighborhood, q: Request<'shared'>): Promise<Match[]> {
   const left = new Map(links.filter((l) => l.at === a).map((l) => [l.next, l]));
   const pairs = new Map<string, Match>();
   for (const link of links) {
+    if (q.kinds && !q.kinds.includes(link.next.split(':')[1]!)) continue;
     const other = left.get(link.next);
     if (link.at === b && other && !pairs.has(link.next)) {
       pairs.set(link.next, { entity: link.next, links: [other, link] });
@@ -83,22 +84,35 @@ async function shared(g: Neighborhood, q: Request<'shared'>): Promise<Match[]> {
   return g.cap([...pairs.values()].sort((a, b) => cmp(a.entity, b.entity)), q.limit);
 }
 
-/** Breadth first, expand each canonical entry only once, never invent an inferred edge. */
+/** Meet in the middle. Two people connected through a large company can meet
+ * at the company without scanning all its employees. Keep the original facts. */
 async function path(g: Neighborhood, q: Request<'path'>): Promise<Match[]> {
   const [start, end] = await g.resolve([q.from, q.to]);
   if (start === end) return [{ entity: end!, links: [] }];
-  const seen = new Map<string, Link[]>([[start!, []]]);
-  let frontier = [start!];
-  for (let i = 0; i < q.depth && frontier.length; i++) {
-    const step = await g.links(frontier, q.dir, q.predicates);
-    frontier = [];
+  const side = (id: string) => ({ seen: new Map<string, Link[]>([[id, []]]), frontier: [id] });
+  const left = side(start!), right = side(end!);
+  for (let i = 0; i < q.depth; i++) {
+    const forwards = left.frontier.length === right.frontier.length ? i % 2 === 0 : left.frontier.length < right.frontier.length;
+    const here = forwards ? left : right;
+    const there = forwards ? right : left;
+    const step = await g.links(here.frontier, forwards ? q.dir : reverse(q.dir), q.predicates);
+    here.frontier = [];
     for (const link of step) {
-      if (seen.has(link.next)) continue;
-      const links = [...seen.get(link.at)!, link];
-      if (link.next === end) return [{ entity: end, links }];
-      seen.set(link.next, links);
-      frontier.push(link.next);
+      if (here.seen.has(link.next)) continue;
+      const route = [...here.seen.get(link.at)!, link];
+      here.seen.set(link.next, route);
+      if (there.seen.has(link.next)) {
+        return [{ entity: end!, links: [...left.seen.get(link.next)!, ...[...right.seen.get(link.next)!].reverse()] }];
+      }
+      here.frontier.push(link.next);
     }
+    // A direct link may be beyond the first page of a hub. Probe the other
+    // endpoint before accepting a longer path, even when depth is only one.
+    if (!i && g.truncated) {
+      const direct = (await g.links([end!], reverse(q.dir), q.predicates)).find((link) => link.next === start);
+      if (direct) return [{ entity: end!, links: [direct] }];
+    }
+    if (!here.frontier.length) break;
   }
   return [];
 }

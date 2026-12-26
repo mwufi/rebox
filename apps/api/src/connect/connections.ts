@@ -5,7 +5,8 @@
 import { z } from 'zod';
 import { requireCan, requireRole, type GraphRole, type Principal } from '../auth.js';
 import { openSpace, ownLayer, TEAM_LAYER, type Space } from '../crm/access.js';
-import { addRecords, findByKeys, makeEntries, normalizeKey, placeOf, refsWithLabels, type Wanted } from '../crm/entries.js';
+import { inspectKeys } from '../matching.js';
+import { addRecords, makeEntries, normalizeKey, placeOf, refsWithLabels, type Wanted } from '../crm/entries.js';
 import { touch } from '../crm/notes.js';
 import { ensureSpace, idParam, logEvents, newId, parse } from '../crm/util.js';
 import { NO_VIEW, type Db, type Tx, type View } from '../db.js';
@@ -158,11 +159,28 @@ async function entriesOf(tx: Tx, s: Space, v: Vocab, emails: readonly string[]):
       }),
     );
   });
-  const found = await findByKeys(tx, wanted);
+  const found = await inspectKeys(tx, wanted);
   const typed = await tx<{ email: string; id: string }[]>`
     select v.value_key as email, v.subject as id from crm_value v join crm_field f on f.id = v.field_id
     where v.layer_id = ${s.layer} and f.type = 'email' and f.kind is not null and v.value_key = any(${[...emails]}::text[])`;
-  const pairs = [...wanted.flatMap((w, i) => found[i]!.map((id) => ({ email: w.email, id }))), ...typed];
+  // A meeting may belong on both a person and a company. Two people with the
+  // same address, even across a graph key and a CRM field, are ambiguous.
+  const groups = new Map<string, { email: string; ids: Set<string>; blocked: boolean }>();
+  function group(email: string, kind: string) {
+    const key = `${kind}:${email}`;
+    let g = groups.get(key);
+    if (!g) groups.set(key, (g = { email, ids: new Set(), blocked: false }));
+    return g;
+  }
+  for (const [i, w] of wanted.entries()) {
+    const g = group(w.email, w.kind);
+    const match = found[i]!;
+    if (match.id) g.ids.add(match.id);
+    if (match.review || match.ignored.length) g.blocked = true;
+  }
+  for (const { email, id } of typed) group(email, id.split(':')[1]!).ids.add(id);
+  const pairs = [...groups.values()].flatMap(({ email, ids, blocked }) =>
+    !blocked && ids.size === 1 ? [{ email, id: [...ids][0]! }] : []);
   const kept = await tx<{ entity_id: string }[]>`
     select entity_id from crm_record where layer_id = ${s.layer} and entity_id = any(${[...new Set(pairs.map((x) => x.id))]}::text[])`;
   const here = new Set(kept.map((r) => r.entity_id));
@@ -263,9 +281,13 @@ export async function missingPeople(deps: ConnectDeps, p: Principal, id: string)
       .filter((x) => !known(x.email) && !isShared('person', 'email', x.email, null))
       .sort((a, b) => b.times - a.times || b.last_at.localeCompare(a.last_at))
       .slice(0, MAX_MISSING);
-    const found = await findByKeys(tx, missing.map((x) => ({ kind: kinds[0]!, name: x.name, keys: [{ predicate: 'email', value: x.email }] })));
-    const refs = await refsWithLabels(tx, s, found.flatMap((ids) => ids.slice(0, 1)));
-    return missing.map((x, i) => ({ ...x, entity: found[i]![0] ? refs.get(found[i]![0])! : null }));
+    const found = await inspectKeys(tx, missing.map((x) => ({ kind: kinds[0]!, name: x.name, keys: [{ predicate: 'email', value: x.email }] })));
+    const refs = await refsWithLabels(tx, s, found.flatMap((m) => m.id ? [m.id] : []));
+    return missing.flatMap((x, i) => {
+      const match = found[i]!;
+      if (match.review || match.ignored.length) return [];
+      return [{ ...x, entity: match.id ? refs.get(match.id)! : null }];
+    });
   });
 }
 

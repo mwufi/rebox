@@ -83,7 +83,7 @@ export function KeepQuestion({saved,store,params,initial,monitor,disabled,show}:
     {deleting ? <p>The entries will stay in the graph.</p> : <>
       <Input value={name} maxLength={120} aria-label="Name" placeholder="Name" autoFocus onFocus={(e) => e.target.select()} onChange={(e) => set(e.target.value)}
         onKeyDown={(e) => {if (e.key === 'Enter' && !busy && !disabled && name.trim()) void commit();}}/>
-      <p className="muted">{monitor ? 'Check for changes every minute while open. Mark results as read to see only new changes next time.' : 'Reopen this search from Views to see current results.'}</p>
+      <p className="muted">{monitor ? 'Rebox checks for changes while the app is open. Mark results as read to see only new changes next time.' : 'Reopen this search from Views to see current results.'}</p>
     </>}
     {error && <p role="alert" className="field-error">{error}</p>}
   </Dialog>;

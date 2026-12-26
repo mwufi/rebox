@@ -327,6 +327,20 @@ def test_strong_conflicts_rules():
 # ── phase 1: shared identity keys ──
 
 
+def test_literary_identifiers_join_authors_but_hold_disputed_books(db, client, merger, g, owner):
+    template = Path(__file__).resolve().parents[3] / "db/templates/books.sql"
+    owner.execute(template.read_text())
+    author = g.entity("author", "poe", "Poe", open_library="OL1A", wikidata="Q1")
+    other = g.entity("author", "also-poe", "Edgar Poe", open_library="OL1A")
+    first = g.entity("book", "one", "One", isbn="9781234567897", open_library="OL1W")
+    second = g.entity("book", "two", "Two", isbn="9781234567897", open_library="OL2W")
+    dedupe(db, client, merger, kinds=("author", "book"))
+    assert merged(owner) == {other: author}
+    held = reviews(owner)
+    assert len(held) == 1 and sorted(held[0]["entity_ids"]) == sorted([first, second])
+    assert "open_library" in held[0]["reason"]
+
+
 def test_auto_merge_on_shared_domain_through_admin_api(db, client, merger, admin, g, owner):
     exa = g.entity("company", "figmaexa", "Figma", layer="public/exa", domain="figma.com")
     wd = g.entity("company", "figmawd", "Figma, Inc.", wikidata="Q96186334", domain="figma.com")

@@ -89,6 +89,19 @@ describe('Explore',()=>{
     expect(await screen.findByText('1 result')).toBeTruthy();
   });
 
+  it('preserves a custom network across a read and a reset',async()=>{
+    const q = {op:'monitor',network:{ids:[person.id]},event:'ended',predicate:'worked_at'};
+    const requests = open('/explore?op=monitor&code='+encodeURIComponent(JSON.stringify(q)));
+    await screen.findByText('1 result');
+    await userEvent.click(screen.getByRole('button',{name:'Save monitor'}));
+    const dialog=await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button',{name:'Save monitor'}));
+    await userEvent.click(await screen.findByRole('button',{name:'Mark all read'}));
+    await waitFor(()=>expect(requests().at(-1)).toEqual({...q,since:clock}));
+    await userEvent.click(await screen.findByText('Show earlier changes'));
+    await waitFor(()=>expect(requests().at(-1)).toEqual(q));
+  });
+
   it('never advances a partial monitor past unseen events',async()=>{
     open('/explore?op=monitor&from='+peer.id,true);
     await screen.findByText(/reached its limit/);
@@ -107,6 +120,7 @@ it('uses the vocabulary for filters and professional, literary and custom relati
   expect(makeQuestion({op:'discover',preset:'investors',stage:'Seed',show:'company'},v).question).toMatchObject({
     from:{find:'round',where:[{attr:{predicate:'stage',eq:'Seed'}}]},paths:[[{dir:'in',predicates:['led','took_part_in']}],[{}, {dir:'out',predicates:['managed_by']}]],
   });
+  expect(makeQuestion({op:'shared',from:person.id,to:peer.id,show:'person'},v).question).toMatchObject({kinds:['person']});
   const from='rbx:poem:raven';
   expect(makeQuestion({op:'similar',from},v).question).toMatchObject({predicates:['explores'],kinds:['book','poem']});
   expect(makeQuestion({op:'discover',preset:'themes',show:'author'},v).question).toMatchObject({paths:[[{dir:'in',predicates:['explores']},{dir:'in',predicates:['wrote','composed']}]]});

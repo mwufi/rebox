@@ -7,6 +7,7 @@ import { useAddEntry } from '../components/AddEntry';
 import { LensSwitch } from '../components/Lens';
 import { AddServer, GraphTile, ServerSwitcher } from '../components/Servers';
 import { CrmNav } from '../crm';
+import { useMonitorCounts } from '../lib/monitors';
 import { kindLabel } from '../lib/format';
 import { hostLabel, serverHref } from '../lib/servers';
 import { useSession } from '../lib/session';
@@ -115,6 +116,7 @@ function Views() {
   const { views } = useViews();
   const [params] = useSearchParams();
   const open = findView(views, params.get('view'));
+  const changes = useMonitorCounts(views, open);
   if (views.length === 0) return null;
   return (
     <div className="side-group">
@@ -123,6 +125,7 @@ function Views() {
         <Link key={v.id} to={viewHref(v)} className={`side-item${v === open ? ' active' : ''}`} aria-current={v === open ? 'page' : undefined}>
           {v.kind === GRAPH_VIEW ? <ExploreIcon /> : <KindGlyph kind={v.kind} />}
           <span className="side-label">{v.name}</span>
+          {changes?.has(v) && <span className="side-hint" title="Matching changes">{changes.get(v)}</span>}
           {v.shared && <Users size={13} className="side-hint" aria-label="Shared with the team" />}
         </Link>
       ))}

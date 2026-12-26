@@ -26,7 +26,7 @@ export async function inspectEvidence(tx: Tx, vocab: Vocab, q: z.infer<typeof ev
   // A multivalued attribute's other values are independent facts, not contradictions.
   const same = target
     ? tx`c.object_id in (select ${target}::text union all select member from entity_merge where root = ${target})
-          and coalesce(c.value->>'episode','') = ${episode(q.value)}`
+          and rebox_episode(c.object_id, c.value) = ${episode(q.value)}`
     : p.cardinality === 'many'
       ? tx`c.object_id is null and c.value = ${tx.json((q.value ?? null) as never)}::jsonb`
       : tx`c.object_id is null`;

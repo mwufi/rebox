@@ -43,7 +43,7 @@ export function ExploreFilters({p,v,change}:Props) {
     <Field label={label} size="year"><Input aria-label={label} inputMode="numeric" maxLength={4} placeholder="Any year"
       value={p.year ?? ''} onChange={(e) => change({year:e.target.value.replace(/\D/g,'')})} /></Field>;
   const by = select('rel',op === 'monitor' ? 'Network links' : 'Compare by',v.relations,rel);
-  const relation = select('predicate','Relationship',v.relations.filter((o) => !['all','work'].includes(o.value)),predicate,{via:undefined,from:op === 'monitor' ? p.from : undefined});
+  const relation = select('predicate','Relationship',v.relations.filter((o) => !['all','work','network'].includes(o.value)),predicate,{via:undefined,from:op === 'monitor' ? p.from : undefined});
   const list = p.scope === 'list' || !!p.list;
   const toKind = target?.object_kind ?? undefined;
   const fromKind = target?.subject_kinds.length === 1 ? target.subject_kinds[0] : undefined;
@@ -98,6 +98,7 @@ export function ExploreFilters({p,v,change}:Props) {
       {pick('from',op === 'similar' ? 'Similar to' : op === 'path' ? 'From' : 'First entry')}
       {op !== 'similar' && pick('to',op === 'path' ? 'To' : 'Second entry')}
       {by}
+      {op === 'shared' && select('show','Show',[all('All types'),...v.kinds.map(optionOfKind)])}
       {op === 'path' && select('depth','Maximum links',asOptions(['1','2','3','4','5','6']),p.depth ?? '4')}
     </>}
   </div>;

@@ -14,14 +14,14 @@ These are the interfaces between services. Every slice builds against this file.
 - A predicate with `object_kind` set is an **edge** type; claims using it must have `object_id`. With `object_kind` null it is an **attribute** type; claims must have `value` and no `object_id`.
 - Attribute `value` is a JSON scalar (or array) — except predicates with `meta.value_type = "json"` (e.g. `milestone`), whose value is a JSON object. Edge `value` is an object of edge props, or null.
 - Every entity has a `name` claim (predicate `name`, value a JSON string). Search uses it.
-- `cardinality = 'one'`: the fold keeps one winner per subject+predicate. `'many'`: keeps every distinct object/value.
+- `cardinality = 'one'`: the fold keeps one winner per subject+predicate. `'many'`: keeps every distinct object/value. For links, an optional `value.episode` distinguishes separate periods with the same object (§25).
 
 Schema: `db/migrations/0001_core.sql` (+ `0004_rls_indexes.sql`, see §2a). Operational tables (change feed, jobs, connector state, raw index, resolution log, review queue, merge log): `db/migrations/0002_ops.sql`. Vocabulary: the starter templates in `db/templates/` (§50); a development database starts with the people one, `db/seed/0001_vocabulary.sql`.
 
 ## 2. Layers and access
 
 - Layer ids: `public/<source>` (e.g. `public/wikidata`), `firm/<source>` (the Team space, §17), `team/<team>/<source>` (reserved, unused), `user/<user>/<source>`.
-- Precedence for the fold (narrowest wins): `user` > `team` > `firm` > `public`; ties within a scope break by newest `updated_at`.
+- Precedence for the fold (narrowest wins): `user` > `team` > `firm` > `public`; ties within a scope break by worker trust, newest `updated_at`, directness and claim ID.
 - **Database access always goes through role `rebox_app`** (RLS applies; superusers bypass it). Owner/superuser URLs are only for migrations and test setup.
 - **Every transaction must first call** `select rebox_set_view(visible text[], writable text[])`. With nothing set, a session sees and writes nothing.
 - v0 viewers:
@@ -51,7 +51,7 @@ Under RLS, Postgres uses an index only when the operator is leakproof. `value #>
 - Format: `rbx:<kind>:<id>` where `<id>` matches `[a-z0-9-]+`. Entities first written in a private layer use `local:<kind>:<prefix><id>`.
 - **Private ids.** A private layer mints only `local:` ids that carry its prefix: `t-` for `firm/*`, `u` + the first 10 hex of sha256(owner) + `-` for `user/<owner>/*`, `g` + the same for `team/<owner>/*`. The writer refuses anything else, for bots too (a bot may still name an entity that already exists and that it can see). So a private layer never takes an id a public source would mint, and no refusal tells anyone what a private layer tracks. If an older private layer did mint an `rbx:` id, the first public write that mints it takes the entity over (`rebox_publish_entities`): its home becomes the public layer, and the private claims stay private.
 - Ids are minted by the **worker resolver** and are deterministic, so retries never create duplicates:
-  - `id = base32_lower_nopad(sha256(f"{kind}|{key}|{normalized_value}"))[:20]`, using the entity's strongest identity key in this order: `wikidata`, `domain`, `github`, `x_id`, `x_handle`, `linkedin`, `hn_user`, `hn_story`, `url`, `website`, `email`, then — for minting only — `name`. (`x_id` comes before `x_handle` because a handle can pass to somebody else. Entities minted before that change keep their ids; they are found by their keys.) Keys that do not count (§4) or that pass 1 set aside (§8) are never minted from.
+  - `id = base32_lower_nopad(sha256(f"{kind}|{key}|{normalized_value}"))[:20]`, using the entity's strongest identity key in this order: `wikidata`, `open_library`, `isbn`, `domain`, `github`, `x_id`, `x_handle`, `linkedin`, `hn_user`, `hn_story`, `url`, `website`, `email`, then — for minting only — `name`. (`x_id` comes before `x_handle` because a handle can pass to somebody else. Entities minted before that change keep their ids; they are found by their keys.) Keys that do not count (§4) or that pass 1 set aside (§8) are never minted from.
   - `name` applies only to a `company` with no identity key whose folded name is not a placeholder ("stealth", "self-employed", …) and has ≥ 2 tokens or ≥ 6 characters; value = the folded name. `name` is never an identity key.
   - Any other entity with no key: `sha256(f"{kind}|src|{source}|{record}#{kind}:{normalize_name(name)}")`, where `record` is the raw record's external_id.
   - Folded name: NFKC, casefold, strip accents, trim, collapse whitespace; companies also drop one trailing `(...)`, trailing punctuation except closing brackets, a leading `the `, and trailing legal suffixes (`inc, llc, l.l.c., ltd, corp, corporation, co, gmbh, s.a., sa, plc, pbc`) repeatedly, never down to nothing. Reference: `apps/worker/rebox_worker/names.py`.
@@ -96,7 +96,7 @@ Name matching (resolver fuzzy pass): lowercase, strip punctuation and accents, c
 - If `layer` matches `public/<source>` and does not exist, the writer creates it (`scope='public', source=<source>`).
 - Optional per claim: `valid_from`, `valid_to` (ISO dates/timestamps), `retract` (bool).
 - Validation per claim: predicate exists; edge/attribute shape matches; subject kind ∈ `subject_kinds`; object kind = `object_kind`; predicates with `meta.private = true` are rejected in `public/*` layers; identity predicates have normalized values.
-- Semantics: one transaction for the whole batch (max 1000 claims). Upsert on (layer, source_ref, subject, predicate, object): same key = same claim, latest write wins.
+- Semantics: one transaction for the whole batch (max 1000 claims). Upsert on `(layer, source_ref, subject, predicate, object, episode)`. The last write to the same key wins. Empty episode covers attributes and the original link.
 - Response `200`: `{"written": n, "minted": m}`. Response `400`: `{"error": "validation", "details": [{"index": i, "message": "..."}]}` and nothing is written. `index` is the claim's position in the request, also for claims the database refuses (a failed batch is re-checked claim by claim; for a duplicated key, the last occurrence). `index: -1` only for request-level problems: body, worker, layer, run, permissions, or a database error no single claim causes. Clients drop the named claims and resend the rest.
 
 ## 6. Read API v0 (public, anonymous)
@@ -113,6 +113,10 @@ All responses are JSON. Entity references in responses are `{"id","kind","name"}
 | `GET /v0/entities?ids=a,b` | `[EntityRef]` |
 | `GET /v0/entities/:id/edges?predicate=&dir=out\|in&limit=50&cursor=` | `{"edges": [Fact], "next": cursor\|null}` |
 | `POST /v0/query` | Query (below) |
+| `POST /v0/graph` | Explore links and monitor events (§25) |
+| `POST /v0/resolve` | Resolve visible identity keys or suggest candidates |
+| `POST /v0/evidence` | Inspect sources of a visible fact |
+| `POST /v0/shared-list` | Read a reviewed list snapshot with its secret link (§25) |
 | `GET /v0/changes?after=0&limit=500` | `{"changes": [{seq, op, layer_id, subject, predicate, object_id, at}], "next": seq}` |
 
 Entity view:
@@ -124,12 +128,13 @@ Entity view:
   "incoming_counts": {"based_in": 2277},   // same, incoming
   "counts_capped": [] }                     // predicates whose total stopped at 10,000: there are more
 ```
-`facts`/`incoming` hold every attribute plus at most 12 edges per edge predicate, ordered by predicate and then the other entity's id; `GET /v0/entities/:id/edges` uses the same order, so a client continues where the view stops. An edge whose other side was merged is listed at the first of the ids it was written with, and shows the un-merged entity.
+`facts`/`incoming` hold every attribute plus at most 12 edges per edge predicate, ordered by predicate, the other entity's id and episode; `GET /v0/entities/:id/edges` uses the same order, so a client continues where the view stops. An edge whose other side was merged is listed at the first of the ids it was written with, and shows the un-merged entity.
 Fact:
 ```json
 { "predicate": "worked_at", "value": {"title": "CTO"}, "object": EntityRef | null,
   "subject": EntityRef, "valid_from": "...", "valid_to": null,
-  "layer": "public/wikidata", "source": "wikidata", "source_ref": "...", "updated_at": "..." }
+  "layer": "public/wikidata", "source": "wikidata", "source_ref": "...",
+  "observed_at": "...", "recorded_at": "...", "updated_at": "..." }
 ```
 
 Query (AND of filters; v0):
@@ -145,7 +150,7 @@ Query (AND of filters; v0):
   "limit": 50, "cursor": null }
 ```
 → `{"results": [{ "id", "kind", "name", "reasons": ["worked_at Stripe 2019–2021"] }], "next": cursor|null}`
-- `edge.to` optional (any object); `dir: "in"` matches edges pointing at the result entity; `during` = validity overlaps the range.
+- `edge.to` optional (any object); `dir: "in"` matches edges pointing at the result entity; `during` requires a known date overlapping the range. `started`, `ended`, `past`, `property` and `start_year` constrain the same link. `explain: true` adds matching facts to each row (§25).
 - `attr` supports `eq`, `gte`, `lte`, `contains` (text, case-insensitive).
 - `crm` filters by what a private space keeps: pipeline, owner, custom fields (§21).
 - Result rows are EntityRefs, so they carry `avatar` when there is one.
@@ -213,7 +218,7 @@ ClaimInput = {"subject": EntityRef, "predicate": str, "object": EntityRef | None
 Extractors emit identity facts as ordinary claims too (e.g. a `wikidata` claim), so identities are queryable.
 
 **Resolver** (worker, reads DB as `rebox_app` with all public layers visible): for each unresolved EntityRef, in order:
-1. **hard keys**: normalized identity value matches an existing identity claim → that entity (following `merged_into`). Several distinct entities → open a `review_item` (`ambiguous_match`) and use the oldest. Set aside, with the reason in the log row's evidence: a value more than 5 entities carry, a match whose `wikidata` differs from the incoming one, and an `x_handle` match whose `x_id` differs. If one handle belongs to several X accounts, a mention of the bare handle means the account seen with it last.
+1. **hard keys**: normalized identity value matches an existing identity claim → that entity (following `merged_into`). Several distinct entities open an `ambiguous_match` review. People and authors wait for review before claims are written. Other kinds keep the oldest candidate while pending. Set aside, with the reason in the log row's evidence: a value more than 5 entities carry, a different `wikidata` or `open_library` ID, and a conflicting `x_id` for a person or an `x_handle` match. If one handle belongs to several X accounts, a mention of the bare handle means the account seen with it last.
 2. **scoped fuzzy**: if `context` entities resolved, a same-kind entity with equal normalized name that has any edge to a context entity → match (confidence 0.8).
 3. **company name** (`company` refs with no identity key; never persons): un-merged companies with a visible public `name` that folds equal (candidates via `search_name`). A keyed candidate is a target only if *safe*: a `wikidata` claim, or a `domain` whose registrable label equals the folded name without spaces/punctuation, or ≥ 5 distinct subjects with non-`follows` edges to it. One keyed and safe → match (0.7). Several keyed with a safe one → the oldest safe one, plus a `possible_duplicate` review item (once per entity set). Else, if the name converges (§3) → the name-only company with the most claims, tie oldest (0.6).
 4. **mint**: deterministic id (section 3).
@@ -599,7 +604,7 @@ Editors and up. A member may not, even where public editing is open (§17): a fi
 - A refresh token that is used again after its successor was ends the assistant (`assistant.ended`, reason `token_reused`). Within a minute it is only refused, and while the successor is unused it gives another pair, since the first answer may have been lost. One that has not been back for 90 days has to ask again.
 - Claude on the web calls from Anthropic's network, so it can only connect to a graph with an address and a certificate that work on the internet. Claude Code signs in from the person's own computer.
 
-**Tools.** `about_graph`, `search`, `get_entry`, `find_entries` for everyone; `read_pipeline` when a private space is in sight; `add_note` when `writes`.
+**Tools.** `about_graph`, `search`, `get_entry`, `find_entries`, `explore_graph`, `inspect_sources` and `resolve_identity` for everyone. Use `read_pipeline` for a visible private space. `add_note` requires `writes`.
 
 - A tool has no access of its own. It calls the routes in this document inside the same process, as the caller, so row-level security and every check on a role hold for it as they do for a browser. A new tool must do the same.
 - Answers are JSON in words a person uses, and each fact says `who_can_see` it: Everyone (All members), Team, Only me. Entries say it when it is not everyone.
@@ -630,6 +635,16 @@ A connection belongs to one person, reads one outside source every hour, and nev
 - Somebody who leaves the team keeps their connection but it is no longer read. They can still remove it.
 - With `X-Rebox-See: team` (§15) these routes answer 403, as the person's own space does.
 - Another source is one file that returns the same items as `apps/api/src/connect/calendar.ts`.
+
+## 25. Programmable graph (migrations 0090–0094)
+
+[Graph queries and examples](GRAPH.md) define the public request shapes, limits, time semantics, and source verdicts. HTTP and MCP use the caller's view and the same canonical IDs as the entry page.
+
+- `POST /v0/graph` reads one of `shared`, `path`, `similar`, `overlap`, `discover` or `monitor`. A result has `entity` and `facts` with optional `context`. A response with `truncated: true` is partial. Follow `next` for paged discovery. Saved questions use `view_kind = "@graph"` and URL-encoded `view_params` (§16).
+- `POST /v0/resolve` accepts `{kind, keys?, name?}` and returns `{status, id, candidates, ignored}`. A name alone can only suggest candidates. `POST /v0/match` sets `review: true` for conflicting identifiers.
+- `POST /v0/evidence` accepts `{subject, predicate, object?, value?, offset?}`. Pass the complete value when a key has an episode, or for a many-valued attribute. The response includes up to 40 `sources` and a `next` offset.
+- A repeated link's `value.episode` is a stable 1–100 character key matching `[a-zA-Z0-9_.:-]+`. Preserve it across sources, corrections and withdrawals. The original link may omit it. Server timestamps distinguish recording from valid dates, and worker rechecks keep the last successful check of a source version.
+- `POST /v0/me/list-share` takes `{list, action, revision?}`. A signed-in owner uses `preview`, then `share` with the preview's revision, or `revoke`. `POST /v0/shared-list` takes `{token}`. The list must belong to an active account. Private graph membership is still required. Only the reviewed title and public entry IDs are stored for the reader. Names are resolved in the public view on each read. The security log records `list.shared` and `list.revoked` without the link.
 
 ## 50. Starter templates (migration 0051)
 
@@ -666,7 +681,7 @@ In production every caller has a budget a minute. It refills evenly, so a short 
 
 | What | Visitor, by address | Account or external bot |
 | --- | --- | --- |
-| `GET /v0/search`, `POST /v0/query`, `POST /mcp` | 120 | 300 |
+| `GET /v0/search`, `POST /v0/{query,match,graph,resolve,evidence,shared-list}`, `POST /mcp`, `POST /mcp/me` | 120 | 300 |
 | any other call under `/v0` that is not a GET | 60 | 300 |
 | `/v0/auth/*`, `/v0/setup` | 30 | 30, by address |
 

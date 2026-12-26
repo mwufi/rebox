@@ -313,7 +313,7 @@ export interface Walk {
 }
 export interface GraphStep { dir: 'in' | 'out'; predicates: string[] }
 export type GraphQuestion =
-  | ({ op: 'shared'; to: string; limit?: number } & Walk)
+  | ({ op: 'shared'; to: string; kinds?: string[]; limit?: number } & Walk)
   | ({ op: 'path'; to: string; depth?: number } & Walk)
   | ({ op: 'similar'; kinds?: string[]; limit?: number } & Walk)
   | { op: 'overlap'; from?: string; via?: string; predicate: string; during?: GraphDates; limit?: number }

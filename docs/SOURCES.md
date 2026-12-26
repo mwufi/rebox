@@ -68,6 +68,8 @@ One raw record per organization (`external_id = <QID>`), holding all of its bind
 
 **Fetched.** `GET /search/users?q=location:"San Francisco" followers:<range> type:user` over follower ranges 100–149, 150–199, 200–299, 300–499, 500–999, 1000–2999 and ≥3000. Search returns at most 1,000 results per query, and a range above that is logged as truncated. Then `GET /users/<login>` for each, and `GET /orgs/<org>` for a `company` of the form `@org` (once per run; a 404 means no edge). One raw record per user (`external_id = user:<login>`) with its org.
 
+**Rechecks.** Full syncs reserve up to 25 profiles older than `REBOX_REFRESH_DAYS` (default 30, zero disables the extra pass). Profiles outside the current search get another lookup. The oldest checks run first. A reservation prevents duplicate attempts for a day. A missing profile leaves its history intact. An unchanged response updates only the check time. Limited runs skip the extra pass.
+
 **Cursor.** `{"last_login"}`, the last login written, so an interrupted or `--limit` run resumes. It resets after a complete pass.
 
 **License / terms.** GitHub API terms. Only public profile fields are stored. Emails are never requested or stored.

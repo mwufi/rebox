@@ -4,10 +4,11 @@ For every entity described by an ``EntityRef`` the resolver decides, in order (C
 
   1. **Hard keys.** A normalized identity value (``domain``, ``github``, ``wikidata``, ...)
      equals an existing identity claim -> that entity (following ``merged_into``).
-     Several distinct entities -> open an ``ambiguous_match`` review item, use the oldest.
+     Several distinct entities -> queue review. Hold claims for ambiguous people and authors.
+     Other kinds retain the oldest match pending review.
      Values that identify nobody are left out (``keys.why_shared``, or carried by more than
      ``keys.MAX_HOLDERS`` entities), and so is a match that a stronger key contradicts: another
-     Wikidata item, or the same X handle on another X account (handles get passed on).
+     Wikidata or Open Library item, or the same X handle on another X account (handles get passed on).
   2. **Scoped fuzzy.** The ref's ``context`` entities resolved, and a same-kind entity with
      an equal normalized name has an edge to one of them -> match (confidence 0.8).
   3. **Company name** (``company`` refs with no identity key only; persons never). Un-merged

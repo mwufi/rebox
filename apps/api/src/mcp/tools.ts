@@ -8,6 +8,9 @@ import type { entryPanel } from '../crm/entries.js';
 import type { loadSettings } from '../crm/settings.js';
 import { entriesIn, holdsEntries, MAX_RATING, type Field } from '../crm/values.js';
 import type { EntityRef } from '../entities.js';
+import { evidenceRequest, type inspectEvidence } from '../evidence.js';
+import { graphRequest } from '../graph/operations.js';
+import { resolveRequest, type resolveIdentity } from '../matching.js';
 import type { QueryResult } from '../query.js';
 import type { Settings } from '../settings.js';
 import { VIEW_EDGES_PER_PREDICATE, type EntityView, type Fact } from '../views.js';
@@ -222,6 +225,85 @@ export function graphServer({ ask, graph, vocab, p, origin, version }: Graph): M
           };
         }),
       }));
+    },
+  );
+
+  // Reuse the HTTP contracts. The caller's principal is carried through by ask.
+  const witness = (f: Fact) => known({
+    subject: entry(f.subject),
+    predicate: f.predicate,
+    object: f.object && entry(f.object),
+    value: f.value,
+    valid_from: f.valid_from,
+    valid_to: f.valid_to,
+    observed_at: f.observed_at,
+    recorded_at: f.recorded_at,
+    updated_at: f.updated_at,
+    who_can_see: whoSees(f.layer),
+    from: f.by?.name ?? f.source,
+    source: f.evidence?.[0]?.url,
+  });
+  server.registerTool(
+    'explore_graph',
+    {
+      title: 'Explore connections',
+      description: [
+        'Use entry IDs and predicate IDs from about_graph and search.',
+        'shared finds mutual connections (use kinds to restrict results). path follows up to six links. similar ranks common relationships.',
+        'overlap compares dated links via one destination or from one entry. discover matches all where filters or follows paths in order.',
+        'monitor reads changes for a network or list. during filters actual event dates and since filters when Rebox could first report them.',
+        'A truncated result is partial. Follow next as cursor for paged discovery. Check who_can_see before sharing any facts.',
+      ].join(' '),
+      inputSchema: z.object({ question: graphRequest }),
+      annotations: READS,
+    },
+    async ({ question }) => {
+      type Result = { entity: EntityRef; related?: EntityRef; facts?: Fact[]; context?: Fact[] };
+      const { results, ...page }: { results: Result[] } = await ask('/v0/graph', question);
+      return say({
+        ...page,
+        visible_to: sees,
+        results: results.map(({ entity, related, facts, context, ...details }) => ({
+          ...details,
+          entity: entry(entity),
+          ...(related && { related: entry(related) }),
+          facts: (facts ?? []).map(witness),
+          ...(context && { context: context.map(witness) }),
+        })),
+      });
+    },
+  );
+  server.registerTool(
+    'inspect_sources',
+    {
+      title: 'Compare sources for a fact',
+      description: 'Give subject and predicate IDs. Include the object ID for a link, and value for a repeated link or multi-value field. Returns the selected account, corroboration, disagreements and withdrawals. Use next as offset.',
+      inputSchema: evidenceRequest,
+      annotations: READS,
+    },
+    async (args) => {
+      const { sources, next }: Awaited<ReturnType<typeof inspectEvidence>> = await ask('/v0/evidence', args);
+      return say({
+        next,
+        sources: sources.map(({ fact, ...details }) => ({
+          ...details,
+          fact: witness(fact),
+          evidence: fact.evidence,
+        })),
+      });
+    },
+  );
+  server.registerTool(
+    'resolve_identity',
+    {
+      title: 'Check an identity',
+      description: 'Look up normalized identity keys, such as github or domain, for one kind. Review candidates are uncertain. A name alone never confirms identity.',
+      inputSchema: resolveRequest,
+      annotations: READS,
+    },
+    async (args) => {
+      const { candidates, ...answer }: Awaited<ReturnType<typeof resolveIdentity>> = await ask('/v0/resolve', args);
+      return say({ ...answer, visible_to: sees, candidates: candidates.map(({ entity, ...why }) => ({ entity: entry(entity), ...why })) });
     },
   );
 

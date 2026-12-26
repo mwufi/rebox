@@ -23,7 +23,7 @@ export async function forgetClaims(tx: Tx, layer: Pick<ParsedLayer, 'id' | 'scop
      and (x.predicate is null or c.predicate = x.predicate)
      and (x.object is null or c.object_id = x.object)
      and (x.value is null or jsonb_typeof(x.value) = 'null' or c.value = x.value)
-     and (x.episode is null or coalesce(c.value->>'episode', '') = x.episode)
+     and (x.episode is null or rebox_episode(c.object_id, c.value) = x.episode)
      and (x.source_ref is null or c.source_ref = x.source_ref)
     where c.layer_id = ${layer.id}`;
   const gone = await claimStates(tx, layer.id, keys);

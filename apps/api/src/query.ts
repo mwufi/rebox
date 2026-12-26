@@ -58,7 +58,7 @@ const scalar = z.union([z.string(), z.number(), z.boolean()]);
 const isoDate = z.string().refine(isIsoDate, 'must be an ISO date or timestamp');
 
 export const dateRange = z.object({ from: isoDate.nullish(), to: isoDate.nullish() }).strict()
-  .refine((d) => !d.from || !d.to || isoToMs(d.from) <= isoToMs(d.to), 'from must not be after to');
+  .refine((d) => !d.from || !d.to || isoToMs(d.from) <= isoToMs(d.to) + (d.to.length === 10 ? 86_399_999 : 0), 'from must not be after to');
 
 const nameFilter = z.object({ name: z.string().trim().min(1).max(200) }).strict();
 const edgeFilter = z
@@ -95,7 +95,7 @@ const attrFilter = z
       }),
   })
   .strict();
-const filterSchema = z.union([nameFilter, edgeFilter, attrFilter, crmFilterSchema]);
+export const filterSchema = z.union([nameFilter, edgeFilter, attrFilter, crmFilterSchema]);
 
 export const querySchema = z
   .object({
@@ -268,7 +268,7 @@ function filterSource(tx: Tx, cf: ClaimFilter, anchorExpr: Frag) {
   // The targets are one entity and what was merged into it, so they share a key.
   if (cf.type === 'edge') {
     const same = cf.targets ? tx`c2.other = any(${cf.targets}::text[])` : tx`${canonOf(tx, tx`c2.other`)} = ${canonOf(tx, tx`c.other`)}`;
-    sameKey = tx`and ${same} and coalesce(c2.value->>'episode','') = coalesce(c.value->>'episode','')`;
+    sameKey = tx`and ${same} and rebox_episode(c2.other, c2.value) = rebox_episode(c.other, c.value)`;
   } else if (cf.type === 'attr' && cf.p.cardinality === 'many') sameKey = tx`and c2.value = c.value`;
 
   return tx`

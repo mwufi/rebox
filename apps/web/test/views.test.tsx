@@ -19,6 +19,7 @@ function open(you: ServerCard['you'], path: string, kept: Record<string, Record<
     'GET /v0/server': () => ({ rebox: 'v0', name: 'North Beam', description: null, access: 'public', kinds: ['company', 'person', 'graph', 'list', 'view'], you }),
     'GET /v0/predicates': () => PREDICATES,
     'GET /v0/stats': () => ({ entities: { company: 1 }, claims: 1, layers: [], predicates: [], last_seq: 0 }),
+    'POST /v0/graph': () => ({op:'monitor', results:[{},{}], truncated:true}),
     'POST /v0/me/claims': (body) => {
       for (const c of (body as { claims: MyClaim[] }).claims) if ('mint' in c.subject) (kept[c.subject.mint.id] ??= {})[c.predicate] = c.value;
       return { written: 3, minted: 1 };
@@ -45,6 +46,17 @@ function open(you: ServerCard['you'], path: string, kept: Record<string, Record<
 beforeEach(() => {
   clearCache();
   localStorage.clear();
+});
+
+it('shows a lower bound on changes for a saved personal monitor, keeping team views out of the polling loop', async () => {
+  const params = 'op=monitor&from=rbx:person:test&days=all';
+  open(EDITOR, '/t/company', {
+    'local:view:u1-checked': {view_kind:'@graph', view_name:'My departures', view_params:params},
+    'local:view:t-external': {view_kind:'@graph', view_name:'Shared search', view_params:params},
+  });
+  const changes = await screen.findByText('2+');
+  expect(changes.closest('a')?.textContent).toContain('My departures');
+  expect(screen.getByText('Shared search').closest('a')?.textContent).not.toContain('2+');
 });
 
 it('saves a view to the account, and shares it with the team', async () => {

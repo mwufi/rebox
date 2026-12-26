@@ -92,7 +92,7 @@ export class Neighborhood {
     const rows = await foldFacts(tx, { roots: ordinary, dir, edgesOnly: true, predicates });
     this.remaining -= rows.length;
     for (const root of hubs) {
-      if (!this.remaining || this.hubReads-- <= 0) { this.truncated = true; break; }
+      if (this.remaining <= 0 || this.hubReads-- <= 0) { this.truncated = true; break; }
       const limit = Math.min(this.remaining, EACH);
       const page = await foldEdgePage(tx, { root, dir, predicates, after: null, limit: limit + 1 });
       const kept = this.cap(page, limit);

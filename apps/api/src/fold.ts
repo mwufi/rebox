@@ -138,7 +138,7 @@ function candidates(tx: Tx, dir: Dir, from: Frag, root: Frag, direct: Frag) {
     select ${root} as root, ${rankCols(tx, direct)}, c.predicate, c.subject, c.object_id, c.value, c.valid_from, c.valid_to,
            c.retract, c.layer_id, c.source_ref, c.created_at, c.worker_id, c.evidence, l.source,
            case when c.object_id is null then null else coalesce(oc.root, ${otherCol}) end as other,
-           case when p.object_kind is not null then coalesce(oc.root, ${otherCol}) || '|' || coalesce(c.value->>'episode', '')
+           case when p.object_kind is not null then coalesce(oc.root, ${otherCol}) || '|' || rebox_episode(c.object_id, c.value)
                 when p.cardinality = 'many' then c.value::text
                 else '' end as fold_key,
            -- For one-cardinality attributes, only rows with the same value corroborate the winner.
@@ -427,7 +427,7 @@ async function countEdges(tx: Tx, group: readonly string[], dir: Dir, predicates
   if (exact.length) {
     const rows = await tx<{ predicate: string; n: number }[]>`
       with keys as (
-        select c.predicate, coalesce(m.root, ${otherCol}) as other, coalesce(c.value->>'episode', '') as episode, bool_or(c.retract) as any_retract, array_agg(c.id) as ids
+        select c.predicate, coalesce(m.root, ${otherCol}) as other, rebox_episode(c.object_id, c.value) as episode, bool_or(c.retract) as any_retract, array_agg(c.id) as ids
         from claim c left join entity_merge m on m.member = ${otherCol}
         where ${isAnchor} and c.predicate = any(${exact}::text[]) and c.object_id is not null
         group by 1, 2, 3
