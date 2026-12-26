@@ -265,6 +265,25 @@ async function members(g: Neighborhood, network: Request<'monitor'>['network']):
   return [...visited];
 }
 
+/** When the date a link now starts or ends on was first recorded by any source that still says so, by claim id.
+ * The source shown can change to one that only confirms what another said before. */
+async function firstRecorded(tx: Tx, links: Link[], date: 'valid_from' | 'valid_to'): Promise<Map<string, number>> {
+  if (!links.length) return new Map();
+  const rows = await tx<{ id: string; at: Date }[]>`
+    select w.id::text as id, min(coalesce(${date === 'valid_to' ? tx`c.end_recorded_at` : tx`c.start_recorded_at`}, c.updated_at)) as at
+    from unnest(${links.map((l) => l.row.claim_id)}::bigint[], ${links.map((l) => l.at)}::text[], ${links.map((l) => l.next)}::text[]) as x(claim, subject, object)
+    join claim w on w.id = x.claim
+    cross join lateral (select x.subject as id union all select member from entity_merge where root = x.subject) s
+    cross join lateral (select x.object as id union all select member from entity_merge where root = x.object) o
+    cross join lateral (
+      select c.retract, c.valid_from, c.valid_to, c.start_recorded_at, c.end_recorded_at, c.updated_at, c.object_id, c.value
+      from claim c where c.subject = s.id and c.predicate = w.predicate and c.object_id = o.id offset 0
+    ) c
+    where not c.retract and c.${tx(date)} = w.${tx(date)} and rebox_episode(c.object_id, c.value) = rebox_episode(w.object_id, w.value)
+    group by w.id`;
+  return new Map(rows.map((r) => [r.id, r.at.getTime()]));
+}
+
 /** A live view of events on still-visible links. 'since' is the time we could first
  * report an event (the later of occurrence and recording), 'during' its actual date. */
 async function monitor(g: Neighborhood, q: Request<'monitor'>, now: number): Promise<Match[]> {
@@ -272,14 +291,7 @@ async function monitor(g: Neighborhood, q: Request<'monitor'>, now: number): Pro
   const links = await g.links(await members(g, q.network), 'out', [q.predicate]);
   const [lo, hi] = bounds(q.during);
   const since = q.since ? isoToMs(q.since) : -Infinity;
-  const tx = g.tx;
-  const stamps =
-    q.event === 'updated' || !links.length
-      ? []
-      : await tx<{ id: string; at: Date }[]>`
-    select id::text as id, coalesce(${q.event === 'ended' ? tx`end_recorded_at` : tx`start_recorded_at`}, updated_at) as at
-    from claim where id = any(${links.map((l) => l.row.claim_id)}::bigint[])`;
-  const recorded = new Map(stamps.map((s) => [s.id, s.at.getTime()]));
+  const recorded = q.event === 'updated' ? new Map<string, number>() : await firstRecorded(g.tx, links, q.event === 'ended' ? 'valid_to' : 'valid_from');
   const matches: Match[] = [];
   for (const link of links) {
     const f = link.row;

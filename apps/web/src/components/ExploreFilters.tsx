@@ -9,7 +9,7 @@ import { useSession } from '../lib/session';
 type Change = (values: Values, reset?: boolean) => void;
 type Props = { p: Values; v: Choices; change: Change };
 
-function Field({ label, children, size = '' }: { label: string; children: ReactNode; size?: string }) {
+export function Field({ label, children, size = '' }: { label: string; children: ReactNode; size?: string }) {
   return (
     <div className={`explore-field ${size}`}>
       <span>{label}</span>

@@ -11,7 +11,7 @@ import type { ApiError } from './errors.js';
 export const ACTIONS = [
   'sign_in', 'sign_in.refused', 'sign_in.connected', 'sign_out', 'token.refused', 'access.refused',
   'account.made', 'account.changed', 'account.token_made', 'account.token_ended', 'account.link_made', 'invite.made', 'invite.cancelled',
-  'settings.changed', 'template.added', 'sample.removed', 'vocabulary.changed', 'alert.tested',
+  'settings.changed', 'template.added', 'question_template.installed', 'sample.removed', 'vocabulary.changed', 'alert.tested',
   'bot.made', 'bot.changed', 'bot.token_made',
   'assistant.connected', 'assistant.ended', 'app.connected', 'app.ended',
   'upstream.added', 'upstream.key_changed', 'upstream.removed', 'upstream.sent',

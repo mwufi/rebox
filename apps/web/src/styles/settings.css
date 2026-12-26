@@ -449,3 +449,38 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* What a question file would do. */
+.template-preview {
+  display: grid;
+  gap: 20px;
+}
+
+.template-preview h3 {
+  margin-bottom: 4px;
+  font-size: var(--t-sm);
+  font-weight: 550;
+  color: var(--ink-2);
+}
+
+.template-preview ul,
+.template-issues {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.template-preview li {
+  display: grid;
+}
+
+.template-preview li b {
+  font-weight: 550;
+}
+
+.template-issues {
+  font-size: var(--t-sm);
+  overflow-wrap: anywhere;
+}
