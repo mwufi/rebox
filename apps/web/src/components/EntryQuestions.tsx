@@ -1,12 +1,12 @@
 /** The installed questions that belong on an entry's page, asked about that entry. */
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import type { EntityView, GraphAnswer, GraphMatch } from '../api';
+import type { EntityView, GraphAnswer, GraphMatch, QuestionInput } from '../api';
 import { useNear } from '../lib/blocks';
 import type { Values } from '../lib/explore';
 import { displayName } from '../lib/format';
 import { useApi, useAsync, usePredicates } from '../lib/hooks';
-import { askLink, useFilled, type InstalledQuestion } from '../lib/questions';
+import { askLink, heldBy, useFilled, type InstalledQuestion } from '../lib/questions';
 import { Avatar, PrivateMark } from '../ui';
 import { entityPath } from './bits';
 import { overlapDates, whyMatched } from './ExploreResults';
@@ -55,6 +55,29 @@ function Section({ title, href, children }: { title: string; href: string; child
   );
 }
 
+const hasDefault = (i: QuestionInput) => 'default' in i && i.default !== undefined;
+
+/** Whether the file itself leaves entries out, by a condition or by dates. */
+const narrows = ({ question }: InstalledQuestion) => {
+  const asked = question as { where?: unknown[]; from?: { where?: unknown[] }; during?: unknown };
+  return !!(asked.where?.length || asked.from?.where?.length || asked.during);
+};
+
+/** What an answer is limited to that the title of its section does not say. */
+function Limits({ question: q, defaults }: { question: InstalledQuestion; defaults: QuestionInput[] }) {
+  const named = defaults.map((i) => {
+    const value = heldBy(i, {});
+    return `${i.label}: ${(i.type === 'choice' && i.options.find((o) => o.value === value)?.label) || value}`;
+  });
+  const whole = narrows(q) && q.profile!.title && q.profile!.title !== q.title;
+  return (
+    <>
+      {whole && <p className="entry-question-limits">{q.title}</p>}
+      {named.length > 0 && <p className="entry-question-limits">{named.join(' · ')}</p>}
+    </>
+  );
+}
+
 function EntryQuestion({ question: q, id, instead }: { question: InstalledQuestion; id: string; instead?: ReactNode }) {
   const client = useApi();
   const at = useRef<HTMLDivElement>(null);
@@ -62,8 +85,9 @@ function EntryQuestion({ question: q, id, instead }: { question: InstalledQuesti
   const [chosen, choose] = useState<Values>({});
   const about = q.profile!.input;
   const given = useMemo(() => ({ ...chosen, [about]: id }), [chosen, about, id]);
-  // What has a default is left to the explorer, which shows every input.
-  const open = q.inputs.filter((i) => i.id !== about && !('default' in i && i.default !== undefined));
+  // What has a default is changed in the explorer. Here it is only named.
+  const others = q.inputs.filter((i) => i.id !== about);
+  const open = others.filter((i) => !hasDefault(i));
   const { question, hint, problems, error } = useFilled(near ? q : undefined, given);
   const { data, error: failed } = useAsync(question ? `preview:${JSON.stringify(question)}` : null, (signal) => client.graph(question!, { signal }));
   const problem = error ?? failed?.message;
@@ -74,6 +98,7 @@ function EntryQuestion({ question: q, id, instead }: { question: InstalledQuesti
     <div ref={at}>
       {said ? (
         <Section title={title} href={askLink(q, given)}>
+          <Limits question={q} defaults={others.filter(hasDefault)} />
           {open.length > 0 && (
             <div className="entry-question-inputs">
               <QuestionInputs inputs={open} given={given} problems={problems} change={(values) => choose((c) => ({ ...c, ...values }))} />

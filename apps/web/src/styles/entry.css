@@ -744,6 +744,11 @@
 .entry-asked[data-told] > div:nth-last-child(2) .entry-question {
   margin-bottom: 0;
 }
+.entry-question-limits {
+  margin-bottom: 4px;
+  color: var(--ink-3);
+  font-size: var(--t-sm);
+}
 .entry-question-inputs {
   display: grid;
   gap: 12px;
