@@ -14,7 +14,7 @@ export interface Clash {
   why: string;
 }
 
-const covers = (p: { subject_kinds: string[] }, kind: string) => p.subject_kinds.includes(kind) || p.subject_kinds.includes('*');
+export const covers = (p: { subject_kinds: string[] }, kind: string) => p.subject_kinds.includes(kind) || p.subject_kinds.includes('*');
 
 /** Why a predicate the graph has cannot stand for the one declared. */
 export function clash(has: Predicate, want: PredicateIn): string | null {

@@ -19,6 +19,9 @@ const HUBS = 12;
 const EACH = 1_200;
 export const reverse = (dir: Direction) => (dir === 'out' ? 'in' : dir === 'in' ? 'out' : 'both');
 
+/** The links a graph question may follow. */
+export const relationships = (vocab: Vocab) => [...vocab.predicates.values()].filter((p) => p.object_kind && !p.meta.hidden && p.id !== 'includes');
+
 /** In paths, lists are not a relationship between their members. Never infer a social tie from a saved item. */
 export class Neighborhood {
   truncated = false;
@@ -30,7 +33,7 @@ export class Neighborhood {
     readonly tx: Tx,
     vocab: Vocab,
   ) {
-    this.allowed = new Set([...vocab.predicates.values()].filter((p) => p.object_kind && !p.meta.hidden && p.id !== 'includes').map((p) => p.id));
+    this.allowed = new Set(relationships(vocab).map((p) => p.id));
   }
 
   check(predicates: string[]) {
