@@ -31,6 +31,8 @@ export interface Draft {
   branch?: string;
   model?: string;
   prompts: number;
+  /** Codex: prompts counted in each of the two ways it records them. */
+  recorded?: { event: number; item: number };
   /** Absolute paths of files the agent changed. */
   files: string[];
   prs: PullRequest[];

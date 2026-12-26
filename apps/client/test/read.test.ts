@@ -85,6 +85,24 @@ test('Codex: sessions, patches, names and subagents', async () => {
   expect(all[0]!.files).toEqual(['/code/app/src/a.py', '/code/app/src/b.py', '/code/app/c.py', '/code/app/d.py']);
 });
 
+test('Codex: prompts and changes recorded as items, without counting one twice', async () => {
+  const row = (payload: object) => ({ timestamp: '2026-12-26T01:05:00.000Z', type: 'event_msg', payload });
+  const item = (i: object) => row({ type: 'item_completed', thread_id: uuid(1), turn_id: 't', item: i });
+  const say = (words: string) => item({ type: 'UserMessage', id: 'u', content: [{ type: 'text', text: words, text_elements: [] }] });
+  m.codex(uuid(1), [
+    { timestamp: '2026-12-26T01:00:00.000Z', type: 'session_meta', payload: { id: uuid(1), cwd: '/code/app' } },
+    row({ type: 'user_message', message: 'first' }),
+    say('first'),
+    say('second'),
+    item({ type: 'AgentMessage', id: 'a', content: [{ type: 'Text', text: 'REPLY' }] }),
+    item({ type: 'FileChange', id: 'f', status: 'completed', changes: { '/code/app/a.py': { type: 'update', unified_diff: 'CODE', move_path: '/code/app/b.py' } } }),
+    item({ type: 'FileChange', id: 'g', status: 'declined', changes: { '/code/app/no.py': { type: 'add', content: 'CODE' } } }),
+  ]);
+  const [d] = await drafts();
+  expect(d).toMatchObject({ prompts: 2, prompt: 'first', files: ['/code/app/a.py', '/code/app/b.py'] });
+  expect(JSON.stringify(d)).not.toMatch(/REPLY|CODE/);
+});
+
 test('reads on where it stopped, waits for whole lines, and starts over when a log is replaced', async () => {
   const r = rows(uuid(1), '/code/app');
   const path = m.claude(uuid(1), [r.prompt('één')]);

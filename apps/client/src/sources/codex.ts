@@ -28,6 +28,23 @@ function changed(d: Draft, path: string): void {
   if (isAbsolute(path) || d.cwd) touched(d, resolve(d.cwd ?? '/', path));
 }
 
+/** Files by name, each with what happened to it. */
+function changes(d: Draft, files: unknown): void {
+  if (!isRecord(files)) return;
+  for (const [path, change] of Object.entries(files)) {
+    changed(d, path);
+    const to = isRecord(change) ? text(change.move_path) : undefined;
+    if (to) changed(d, to);
+  }
+}
+
+/** Newer versions record a prompt as an item, older ones as an event, and some logs may have both: the larger count holds. */
+function asked(d: Draft, how: 'event' | 'item', prompt: string): void {
+  const n = (d.recorded ??= { event: 0, item: 0 });
+  n[how]++;
+  if (n[how] > d.prompts) prompted(d, prompt);
+}
+
 export const codex: Source = {
   agent: 'codex',
   roots: () => [join(home(), 'sessions'), join(home(), 'archived_sessions')],
@@ -60,9 +77,15 @@ export const codex: Source = {
       d.cwd ??= text(p.cwd);
       d.model = text(p.model) ?? d.model;
     } else if (row.type === 'event_msg') {
-      if (p.type === 'user_message' && text(p.message)) prompted(d, p.message as string);
+      const item = p.type === 'item_completed' && isRecord(p.item) ? p.item : {};
+      if (p.type === 'user_message' && text(p.message)) asked(d, 'event', p.message as string);
+      else if (item.type === 'UserMessage') {
+        const said = (Array.isArray(item.content) ? item.content : []).map((c) => (isRecord(c) ? text(c.text) : undefined)).filter(Boolean).join('\n');
+        // A picture alone is a prompt too.
+        if (Array.isArray(item.content) && item.content.length) asked(d, 'item', said);
+      } else if (item.type === 'FileChange' && item.status !== 'failed' && item.status !== 'declined') changes(d, item.changes);
       else if (p.type === 'thread_name_updated') setTitle(d, p.thread_name, TITLE.agent);
-      else if (p.type === 'patch_apply_end' && p.success !== false && isRecord(p.changes)) for (const path of Object.keys(p.changes)) changed(d, path);
+      else if (p.type === 'patch_apply_end' && p.success !== false) changes(d, p.changes);
     } else if (row.type === 'response_item') {
       if (p.type === 'custom_tool_call') patched(d, p.input);
       else if (p.type === 'function_call') patched(d, p.arguments);
