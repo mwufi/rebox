@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "id": "ventures",
+  "name": "Startups and backers",
+  "description": "Who backs which startup.",
+  "vocabulary": {
+    "kinds": [
+      { "id": "startup", "one": "Startup", "many": "Startups" },
+      { "id": "backer", "one": "Backer", "many": "Backers" }
+    ],
+    "predicates": [
+      {
+        "id": "backed_by",
+        "subject_kinds": ["startup"],
+        "object_kind": "backer",
+        "cardinality": "many",
+        "meta": { "label": "Backed by", "inverse": "Backs", "filterable": true }
+      }
+    ]
+  },
+  "questions": [
+    {
+      "id": "shared_backers",
+      "show": "connections",
+      "title": "Which backers do two startups share?",
+      "note": "A backer counts when both startups name it.",
+      "question": {
+        "op": "shared",
+        "from": { "input": "left" },
+        "to": { "input": "right" },
+        "predicates": ["backed_by"]
+      },
+      "inputs": [
+        { "id": "left", "type": "entry", "label": "Startup", "kinds": ["startup"] },
+        { "id": "right", "type": "entry", "label": "Compare with", "kinds": ["startup"] }
+      ],
+      "profile": { "input": "left", "title": "Shared backers" }
+    }
+  ]
+}
