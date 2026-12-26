@@ -15,11 +15,14 @@ export function shortDate(iso: string | null): string | null {
  * Predicates that happen at one moment (a launch, a post, an acquisition, a milestone): they show
  * one date, never a range running on to "now".
  */
-export const POINT_IN_TIME: ReadonlySet<string> = new Set(['launched', 'posted', 'attended', 'milestone', 'acquired', 'invested_in']);
+export const POINT_IN_TIME: ReadonlySet<string> = new Set(['launched', 'posted', 'attended', 'milestone', 'acquired', 'led', 'took_part_in', 'raised', 'invested_in', 'founded']);
 
 /** The date text for a fact row, and whether it is an open (current) range. */
-export function factWhen(f: { predicate: string; valid_from: string | null; valid_to: string | null }): { text: string; current: boolean } {
+export function factWhen(f: { predicate: string; valid_from: string | null; valid_to: string | null; value?: unknown }): { text: string; current: boolean } {
   if (POINT_IN_TIME.has(f.predicate)) return { text: shortDate(f.valid_from ?? f.valid_to) ?? '', current: false };
+  if (!f.valid_to && (f.value as { status?: string } | null)?.status === 'past') {
+    return { text: f.valid_from ? `${shortDate(f.valid_from)} – end unknown` : 'Former', current: false };
+  }
   return { text: dateRange(f.valid_from, f.valid_to), current: Boolean(f.valid_from && !f.valid_to) };
 }
 
@@ -91,7 +94,7 @@ export function formatText(meta: Predicate['meta'] | undefined, value: unknown):
 export function edgeProps(v: unknown): string {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return '';
   return Object.entries(v as Record<string, unknown>)
-    .filter(([, x]) => x !== null && x !== undefined && x !== '')
+    .filter(([k, x]) => k !== 'episode' && !(k === 'status' && x === 'past') && x !== null && x !== undefined && x !== '')
     .map(([k, x]) => (k === 'title' || k === 'role' || k === 'note' ? valueText(x) : `${k} ${valueText(x)}`))
     .join(' · ');
 }

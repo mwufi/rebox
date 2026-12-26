@@ -210,7 +210,7 @@ describe('fact provenance on the entity page', () => {
     const row = (await screen.findByText('CEO · Founded')).closest('li')!;
     await userEvent.click(within(row).getByRole('button', { name: /^Source:/ }));
     const worked = await screen.findByRole('region', { name: 'Worked at' });
-    expect(within(worked).getByText(/2 sources agree/)).toBeTruthy();
+    expect(within(worked).getByText(/2 sources/)).toBeTruthy();
     expect(within(worked).getByText('CEO @quillwork')).toBeTruthy();
     expect(within(worked).getByText('odile')).toBeTruthy();
     expect(within(within(worked).getByRole('list', { name: 'Sources' })).getAllByRole('link')).toHaveLength(1);

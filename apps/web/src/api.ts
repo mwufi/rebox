@@ -25,14 +25,17 @@ export interface Fact {
   layer: string;
   source: string;
   source_ref: string;
+  recorded_at?: string;
+  observed_at?: string | null;
   updated_at: string;
   /** CONTRACTS §12: who wrote the winning claim (null for claims from before workers existed). */
   worker?: string | null;
   evidence?: Evidence[] | null;
   /** The person who wrote it, when one did. */
   by?: { id: string; name: string | null } | null;
-  /** Distinct (layer, source_ref) rows backing this fact: corroboration. */
+  /** Distinct sources for this key. Some can disagree on the details. */
   support?: number;
+  source_count?: number;
 }
 
 export interface Evidence {
@@ -238,12 +241,18 @@ export type Filter =
         dir?: 'out' | 'in';
         to?: string | null;
         during?: { from?: string | null; to?: string | null } | null;
+        past?: boolean;
+        property?: { name: string; contains: string };
+        started?: GraphDates;
+        ended?: GraphDates;
+        start_year?: { from?: number; to?: number; fallback?: string };
       };
     }
   | { attr: { predicate: string; eq?: string | number | boolean; gte?: string | number; lte?: string | number; contains?: string } }
   | { crm: CrmFilter };
 
 export interface Query {
+  explain?: boolean;
   find: Kind;
   where: Filter[];
   limit?: number;
@@ -284,6 +293,7 @@ export interface Cell {
 }
 
 export interface QueryRow extends EntityRef {
+  facts?: Fact[];
   reasons: string[];
   /** Keyed by predicate, or `in:<predicate>`. */
   cells?: Record<string, Cell>;
@@ -293,6 +303,62 @@ export interface QueryResult {
   results: QueryRow[];
   next: string | null;
   count?: number;
+}
+
+export interface GraphDates { from?: string; to?: string }
+export interface Walk {
+  from: string;
+  predicates?: string[];
+  dir?: 'in' | 'out' | 'both';
+}
+export interface GraphStep { dir: 'in' | 'out'; predicates: string[] }
+export type GraphQuestion =
+  | ({ op: 'shared'; to: string; limit?: number } & Walk)
+  | ({ op: 'path'; to: string; depth?: number } & Walk)
+  | ({ op: 'similar'; kinds?: string[]; limit?: number } & Walk)
+  | { op: 'overlap'; from?: string; via?: string; predicate: string; during?: GraphDates; limit?: number }
+  | { op: 'discover'; from: string | Pick<Query, 'find' | 'where'>; paths: GraphStep[][]; include?: GraphStep[]; kinds?: string[]; limit?: number }
+  | ({ op: 'discover'; include?: GraphStep[] } & Pick<Query, 'find' | 'where' | 'cursor' | 'limit'>)
+  | { op: 'monitor'; network: { list: string } | { ids: string[] } | (Walk & { depth?: number }); predicate: string;
+      event: 'started' | 'ended' | 'updated'; since?: string; during?: GraphDates; limit?: number };
+export interface GraphMatch {
+  entity: EntityRef;
+  related?: EntityRef;
+  facts: Fact[];
+  context?: Fact[];
+  score?: number;
+  shared?: number;
+  overlap?: { from: string; to: string };
+  event_at?: string;
+  noticed_at?: string;
+  reasons?: string[];
+}
+export interface GraphAnswer {
+  op: GraphQuestion['op'];
+  as_of: string;
+  results: GraphMatch[];
+  truncated: boolean;
+  next?: string | null;
+  unknown_dates?: number;
+}
+export interface SourceRecord {
+  fact: Fact;
+  verdict: 'selected' | 'supports' | 'differs' | 'withdrawn';
+  trust: number;
+  checked_at?: string | null;
+  superseded?: boolean;
+}
+export interface SharedList {
+  title: string;
+  shared_at: string | null;
+  entries: EntityRef[];
+}
+export interface ListPreview extends SharedList {
+  access: 'public' | 'private';
+  token: string | null;
+  revision: string;
+  changed: boolean;
+  omitted: number;
 }
 
 export interface ReviewItem {
@@ -705,6 +771,17 @@ export function createClient(opts: ClientOptions = {}) {
     wiki: (id: string, o: Sig = {}) => call<Wiki | NoWiki>('GET', `/v0/entities/${enc(id)}/wiki?missing=null`, o),
     generateWiki: (id: string, p: { force?: boolean } = {}) =>
       call<Wiki>('POST', `/v0/entities/${enc(id)}/wiki${qs({ force: p.force ? 'true' : undefined })}`, { body: {} }),
+    graph: (q: GraphQuestion, o: Sig = {}) => call<GraphAnswer>('POST', '/v0/graph', { body: q, ...o }),
+    evidence: (fact: Fact, offset = 0, o: Sig = {}) =>
+      call<{ sources: SourceRecord[]; next: number | null }>('POST', '/v0/evidence', {
+        body: { subject: fact.subject.id, predicate: fact.predicate, object: fact.object?.id, value: fact.value, offset }, ...o,
+      }),
+    resolve: (q: { kind: string; name?: string; keys?: Record<string, string> }, o: Sig = {}) =>
+      call<{ status: 'matched' | 'review' | 'unmatched'; id: string | null; candidates: { entity: EntityRef; matched: string[]; conflicts: string[] }[]; ignored: string[] }>('POST', '/v0/resolve', { body: q, ...o }),
+    listPreview: (list: string, o: Sig = {}) => call<ListPreview>('POST', '/v0/me/list-share', { body: { list, action: 'preview' }, ...o }),
+    shareList: (list: string, revision: string) => call<SharedList & { token: string }>('POST', '/v0/me/list-share', { body: { list, revision, action: 'share' } }),
+    revokeList: (list: string) => call<{ revoked: true }>('POST', '/v0/me/list-share', { body: { list, action: 'revoke' } }),
+    sharedList: (token: string, o: Sig = {}) => call<SharedList>('POST', '/v0/shared-list', { body: { token }, ...o }),
     query: (q: Query, o: Sig = {}) => call<QueryResult>('POST', '/v0/query', { body: q, ...o }),
     changes: (p: { after?: number; limit?: number } & Sig = {}) =>
       call<{ changes: Change[]; next: number }>('GET', `/v0/changes${qs({ after: p.after, limit: p.limit })}`, p),
@@ -775,7 +852,7 @@ export function createClient(opts: ClientOptions = {}) {
       call<{ published: true; entities: Record<string, string>; action: string | null } | { published: false; suggestion: Suggestion }>('POST', space ? `/v0/crm/${space}/edits` : '/v0/edits', { body }),
     /** Whether entries of another graph are here already, as far as everyone or a private space can see. */
     match: (entries: { kind: string; name: string | null; keys: Record<string, string[]> }[], space?: 'team' | 'me') =>
-      call<{ entries: { same: EntityRef | null; named: EntityRef[] }[] }>('POST', space ? `/v0/crm/${space}/match` : '/v0/match', { body: { entries } }),
+      call<{ entries: { same: EntityRef | null; named: EntityRef[]; review?: true }[] }>('POST', space ? `/v0/crm/${space}/match` : '/v0/match', { body: { entries } }),
     /** Takes entries out of a private space, and deletes the ones only it knew. */
     removeFrom: (space: 'team' | 'me', ids: string[]) => call<{ deleted: number }>('POST', `/v0/crm/${space}/entries/remove`, { body: { ids } }),
     undo: (action: string) => call<{ action: string; kept?: number }>('POST', `/v0/edits/${enc(action)}/undo`, { body: {} }),

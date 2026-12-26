@@ -1113,25 +1113,27 @@ class _Importer:
     def _diff(self, layer: str, claims: list[ClaimWrite]) -> tuple[list[ClaimWrite], int]:
         """Claims that would change the target (new or changed), and how many are unchanged.
 
-        Mirrors the writer's upsert: same (layer, source_ref, subject, predicate, object) with the
+        Mirrors the writer's upsert: same (layer, source_ref, subject, predicate, object, episode) with the
         same value, validity, retract flag and evidence, already attributed to a worker = no-op.
         """
         lc = self.report.layers[layer]
         refs = sorted({c.source_ref for c in claims})
-        existing: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+        existing: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
         if refs:
             with self.db.view() as conn:
                 for r in conn.execute(
-                    """select source_ref, subject, predicate, coalesce(object_id, '') as obj, value,
+                    """select source_ref, subject, predicate, coalesce(object_id, '') as obj,
+                              rebox_episode(object_id, value) as episode, value,
                               valid_from, valid_to, retract, evidence, worker_id
                          from claim where layer_id = %s and source_ref = any(%s)""",
                     (layer, refs),
                 ):
-                    existing[(r["source_ref"], r["subject"], r["predicate"], r["obj"])] = r
+                    existing[(r["source_ref"], r["subject"], r["predicate"], r["obj"], r["episode"])] = r
         send: list[ClaimWrite] = []
         unchanged = 0
         for c in claims:
-            r = existing.get((c.source_ref, c.subject_id, c.predicate, c.object_id or ""))
+            episode = c.value.get("episode", "") if c.object and isinstance(c.value, dict) else ""
+            r = existing.get((c.source_ref, c.subject_id, c.predicate, c.object_id or "", episode))
             if r is None:
                 lc.new += 1
                 send.append(c)

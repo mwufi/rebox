@@ -101,7 +101,8 @@ def fact_tuples(claims: list[ClaimInput], doc: InputDoc) -> set[tuple[str, ...]]
                 out.add(("hire", who, obj))
                 continue
             title = (c.value or {}).get("title", "") if isinstance(c.value, dict) else ""
-            out.add(("worked_at", obj, title, "past" if c.valid_to else "current"))
+            past = c.valid_to or (c.value or {}).get("status") == "past"
+            out.add(("worked_at", obj, title, "past" if past else "current"))
         elif p == "founded":
             out.add(("founded", _label(c.object, doc)))
         elif p == "based_in":

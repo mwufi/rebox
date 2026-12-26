@@ -97,7 +97,7 @@ select k.p as predicate, k.v as value, c.subject, max(c.updated_at) as seen
 
 # The stronger keys that can contradict a match, for entities found by pass 1 (and what was merged
 # into them).
-STRONG_FACTS = ("wikidata", "x_id")
+STRONG_FACTS = ("wikidata", "open_library", "x_id")
 STRONG_FACTS_SQL = """
 select f.root, c.predicate, c.value_text as value
   from (select id as root, id as member from unnest(%(ids)s::text[]) as id
@@ -176,7 +176,7 @@ class LogRow:
     kind: str
     identity: dict[str, Any]
     decision: Decision
-    entity_id: str
+    entity_id: str | None
     confidence: float
     evidence: list[dict[str, Any]]
 
@@ -477,6 +477,7 @@ class Resolver:
             or self._company_name(batch, r)
             or self._mint(batch, r, record, ignored)
         )
+        hold = r.kind in {"person", "author"} and d.decision == "review"
         batch.res.logs.append(
             LogRow(
                 source_ref=source_ref,
@@ -488,13 +489,15 @@ class Resolver:
                     **({"invalid": list(r.dropped)} if r.dropped else {}),
                 },
                 decision=d.decision,
-                entity_id=d.resolved.id,
+                entity_id=None if hold else d.resolved.id,
                 confidence=d.confidence,
                 evidence=[*d.evidence, *ignored.values()],
             )
         )
         if d.review is not None:
             batch.res.reviews.append(d.review)
+        if hold:
+            raise RejectedClaim(f"ambiguous {r.kind} identity, queued for review")
         if r.name_key:
             batch.names.setdefault(d.resolved.id, set()).add(r.name_key)
         if r.kind == "company" and r.folded:
@@ -528,7 +531,7 @@ class Resolver:
             d = self._cached(batch, cr, ()) or self._hard_keys(batch, cr, {})
             if isinstance(d, Resolved):
                 ids.add(d.id)
-            elif d is not None:
+            elif d is not None and d.decision != "review":
                 ids.add(d.resolved.id)
         return tuple(sorted(ids))
 
@@ -564,7 +567,11 @@ class Resolver:
                 evidence.append({"pass": "hard_key", "predicate": pred, "value": value, "entity": cand.id})
         if not found:
             return None
-        if len(found) > 1 and found.keys() == by_handle.keys() == {e["entity"] for e in evidence}:
+        if (
+            len(found) > 1
+            and found.keys() == by_handle.keys()
+            and all(e["predicate"] == "x_handle" for e in evidence)
+        ):
             accounts = [batch.strong.get((i, "x_id"), set()) for i in found]
             if all(accounts) and len(set().union(*accounts)) == sum(map(len, accounts)):
                 # The handle passed from one X account to another: it means whoever had it last.
@@ -576,7 +583,7 @@ class Resolver:
     def _contradicted(batch: _Batch, r: _Ref, matched_by: str, entity_id: str) -> str | None:
         """The stronger key on which the ref and an entity that shares ``matched_by`` differ."""
         for strong in STRONG_FACTS:
-            if matched_by == strong or (strong == "x_id" and matched_by != "x_handle"):
+            if matched_by == strong or (strong == "x_id" and r.kind != "person" and matched_by != "x_handle"):
                 continue  # one company may run several X accounts, but one account has one handle
             mine = {v for p, v in r.pairs if p == strong}
             theirs = batch.strong.get((entity_id, strong))
@@ -610,6 +617,9 @@ class Resolver:
         candidates = self._canonicalize(batch, same_name | (local_same - batch.known.keys()))
         candidates.update({i: batch.known[i] for i in local_same if i in batch.known})
         found = {c.id: c for c in candidates.values() if c.kind == r.kind and c.id not in ctx}
+        if found and any(p in STRONG_FACTS for p, _ in r.pairs):
+            self._load_strong(batch, sorted(found))
+            found = {i: c for i, c in found.items() if not self._contradicted(batch, r, "context", i)}
         if not found:
             return None
         evidence = [
@@ -735,16 +745,17 @@ class Resolver:
         confidence: float,
         how: str,
     ) -> _Decision:
-        """One candidate -> matched. Several -> the oldest, plus an ambiguous_match review item."""
+        """Multiple people wait for review. Organizations keep their earlier tie-break rule."""
         candidates.sort(key=lambda c: c.age_key)
         chosen = candidates[0]
         resolved = Resolved(chosen.id, minted=chosen.created_at is None)
         if len(candidates) == 1:
             return _Decision(resolved, "matched", confidence, evidence)
         ids = sorted(c.id for c in candidates)
+        outcome = "held for review" if r.kind in {"person", "author"} else f"used the oldest ({chosen.id})"
         review = ReviewRow(
             entity_ids=ids,
-            reason=f"{len(ids)} {r.kind} entities match by {how}; used the oldest ({chosen.id})",
+            reason=f"{len(ids)} {r.kind} entities match by {how}, {outcome}",
             evidence=evidence,
         )
         return _Decision(resolved, "review", AMBIGUOUS_CONFIDENCE, evidence, review)
@@ -845,10 +856,13 @@ class Resolver:
             key = (row["predicate"], row["value"], cand.id)
             batch.seen[key] = max(row["seen"], batch.seen.get(key, row["seen"]))
         if rows:
-            ids = sorted({c.id for c in canon.values()})
-            facts = batch.conn.execute(STRONG_FACTS_SQL, {"ids": ids, "preds": list(STRONG_FACTS)}).fetchall()
-            for f in facts:
-                batch.strong.setdefault((f["root"], f["predicate"]), set()).add(f["value"])
+            self._load_strong(batch, sorted({c.id for c in canon.values()}))
+
+    @staticmethod
+    def _load_strong(batch: _Batch, ids: list[str]) -> None:
+        facts = batch.conn.execute(STRONG_FACTS_SQL, {"ids": ids, "preds": list(STRONG_FACTS)}).fetchall()
+        for f in facts:
+            batch.strong.setdefault((f["root"], f["predicate"]), set()).add(f["value"])
 
     def _prefetch_names(self, batch: _Batch, folded: set[str]) -> None:
         """Pass 3 lookup for the whole batch: folded company name -> ``NameCandidate``s.

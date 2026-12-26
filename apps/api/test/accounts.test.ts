@@ -343,3 +343,60 @@ describe('personal layers', () => {
     expect((await t.post('/v0/me/forget', { layer: 'public/test', claims: [{ subject: company }] }, a.auth)).status).toBe(403);
   });
 });
+
+describe('share a reviewed list', () => {
+  it('only discloses the selected title and public entries, and a revoked token stays dead', async () => {
+    const owner = await account(`giver_${tag}`);
+    const outsider = await account(`otherreader_${tag}`);
+    const list = listId(owner, 'firms'), a = uid('company'), b = uid('company');
+    const layer = `user/${owner.id}/lists`;
+    const local = `local:company:${owner.prefix}small`;
+    await t.write('public/sharing', [nameClaim(a, 'North Capital'), nameClaim(b, 'Firth')]);
+    const r = await t.post('/v0/me/claims', { layer, claims: [
+      newList(list, 'Pre-seed funds'), includes(list, a, 'confidential term sheet'),
+      { subject: { id: a }, predicate: 'name', value: 'Secret name', source_ref: 'alias' },
+      { subject: { mint: { id: local, kind: 'company' } }, predicate: 'name', value: 'Stealth', source_ref: 'local' },
+      includes(list, local),
+      { subject: { id: list }, predicate: 'includes_remote', value: { server: 'https://example.com', id: b, name: 'From elsewhere', kind: 'company' }, source_ref: 'away' },
+    ] }, owner.auth);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const call = (action: string, revision?: string, auth: Record<string,string> = owner.auth) =>
+      t.post('/v0/me/list-share', { list, action, revision }, auth);
+    const open = (token: string, auth?: Record<string,string>) => t.post('/v0/shared-list', { token }, auth);
+    expect((await call('preview', undefined, outsider.auth)).status).toBe(404);
+    expect((await call('preview', undefined, { ...owner.auth, 'x-rebox-see': 'team' })).status).toBe(403);
+    const preview = await call('preview');
+    expect(preview.status, JSON.stringify(t.logs.slice(-2))).toBe(200);
+    const entries = [{ id: a, name: 'North Capital', kind: 'company' }];
+    expect(preview.body).toMatchObject({ title: 'Pre-seed funds', entries, omitted: 2, token: null });
+    expect((await call('share')).status).toBe(409);
+    const posted = await call('share', preview.body.revision);
+    expect(posted.status, JSON.stringify(t.logs.slice(-2))).toBe(200);
+    const token = posted.body.token;
+    expect(token).toMatch(/^[0-9a-f]{64}$/);
+    expect((await open(token)).body).toEqual({ title: 'Pre-seed funds', entries, shared_at: expect.any(String) });
+    expect((await open(token, owner.auth)).body.entries).toEqual(entries);
+    expect(JSON.stringify(t.logs)).not.toContain(token);
+    expect((await t.owner`select verifier from list_share where list_id = ${list}`)[0]!.verifier).not.toBe(token);
+    const current = (await call('preview')).body;
+    expect(current.token).toBe(token);
+    await t.post('/v0/me/claims', { layer, claims: [includes(list, b)] }, owner.auth);
+    expect((await open(token)).body.entries).toEqual(entries);
+    expect((await call('share', current.revision)).status).toBe(409);
+    const fresh = (await call('preview')).body;
+    expect(fresh.changed).toBe(true);
+    expect((await call('share', fresh.revision)).body.token).toBe(token);
+    expect((await open(token)).body.entries).toHaveLength(2);
+    await call('revoke');
+    expect((await open(token)).status).toBe(404);
+    const again = (await call('share', (await call('preview')).body.revision)).body.token;
+    expect(again).not.toBe(token);
+    expect((await open(token)).status).toBe(404);
+    expect((await open(again)).status).toBe(200);
+    await t.post('/v0/me/forget', { layer, claims: [{ subject: list }] }, owner.auth);
+    expect((await open(again)).status).toBe(404);
+  });
+  it('members-only graphs still require sign-in', async () => {
+    expect((await closed.post('/v0/shared-list', { token: 'a'.repeat(64) })).status).toBe(401);
+  });
+});

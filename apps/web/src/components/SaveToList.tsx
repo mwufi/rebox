@@ -148,7 +148,7 @@ export function SaveToList({ entity, saved: hint = false }: { entity: Omit<Targe
 }
 
 /** Puts every ticked row in one list kept on this graph. */
-export function SaveMany({ ids, onDone }: { ids: ReadonlySet<string>; onDone: () => void }) {
+export function SaveMany({ ids, onDone, inline = false }: { ids: ReadonlySet<string>; onDone: () => void; inline?: boolean }) {
   const { server, card } = useSession();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -177,8 +177,8 @@ export function SaveMany({ ids, onDone }: { ids: ReadonlySet<string>; onDone: ()
       open={open}
       onOpenChange={setOpen}
       trigger={
-        <Button variant="frame" size="sm" icon={<Bookmark size={15} />}>
-          Save
+        <Button variant={inline ? 'primary' : 'frame'} size="sm" icon={<Bookmark size={15} />}>
+          {inline ? 'Save to list' : 'Save'}
         </Button>
       }
     >

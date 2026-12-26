@@ -31,6 +31,7 @@ import { inviteRoutes } from './routes/invites.js';
 import { readRoutes } from './routes/read.js';
 import { removalRoutes } from './routes/removals.js';
 import { PROOF_PATH, SERVER_PATH, serverRoutes } from './routes/server.js';
+import { shareRoutes } from './routes/shares.js';
 import { settingsRoutes } from './routes/settings.js';
 import { signInRoutes } from './routes/signin.js';
 import { templateRoutes } from './routes/templates.js';
@@ -153,6 +154,7 @@ export function createApp(given: Deps) {
   app.route('/', healthRoutes(deps));
   app.route('/', auditRoutes(deps));
   app.route('/', settingsRoutes(deps));
+  app.route('/', shareRoutes(deps));
   app.route('/', signInRoutes({ ...deps, log }));
   app.route('/', inviteRoutes(deps));
   app.route('/', readRoutes(deps));

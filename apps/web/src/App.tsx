@@ -8,6 +8,7 @@ import { QueryRedirect, TablePage } from './pages/Table';
 import { NotFound } from './pages/NotFound';
 
 // The pages most visits never open load when they are.
+const ExplorePage = lazy(() => import('./pages/Explore'));
 const GraphPage = lazy(() => import('./pages/Graph'));
 const HistoryPage = lazy(() => import('./pages/History').then((m) => ({ default: m.HistoryPage })));
 const ImportPage = lazy(() => import('./pages/Import').then((m) => ({ default: m.GraphImportPage })));
@@ -15,6 +16,7 @@ const CrmRoutes = lazy(() => import('./crm/Pages'));
 const ReviewPage = lazy(() => import('./pages/Review').then((m) => ({ default: m.ReviewPage })));
 const WorkersPage = lazy(() => import('./pages/Workers').then((m) => ({ default: m.WorkersPage })));
 const WorkerPage = lazy(() => import('./pages/Workers').then((m) => ({ default: m.WorkerPage })));
+const SharedPage = lazy(() => import('./pages/SharedList').then((m) => ({ default: m.SharedPage })));
 const ListsPage = lazy(() => import('./pages/Lists').then((m) => ({ default: m.ListsPage })));
 const SettingsPage = lazy(() => import('./pages/Settings').then((m) => ({ default: m.SettingsPage })));
 const ApiPage = lazy(() => import('./pages/ApiDocs').then((m) => ({ default: m.ApiPage })));
@@ -33,6 +35,7 @@ export function AppRoutes() {
         <Route path="start" element={<StartPage />} />
         <Route element={<Layout />}>
           <Route index element={<HomePage />} />
+          <Route path="explore" element={<ExplorePage />} />
           <Route path="search" element={<SearchPage />} />
           <Route path="e/:id" element={<EntityPage />} />
           <Route
@@ -49,6 +52,7 @@ export function AppRoutes() {
           <Route path="review" element={<ReviewPage />} />
           <Route path="workers" element={<WorkersPage />} />
           <Route path="workers/:id" element={<WorkerPage />} />
+          <Route path="shared" element={<SharedPage />} />
           <Route path="lists/:id?" element={<ListsPage />} />
           <Route path="import" element={<ImportPage />} />
           <Route path="crm/:space/*" element={<CrmRoutes />} />

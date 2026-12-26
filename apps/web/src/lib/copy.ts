@@ -5,6 +5,7 @@
  */
 import { ApiError, createClient, isRedirect, type Client, type EditBody, type EntityRef, type EntityView, type Fact, type Predicate, type ServerCard } from '../api';
 import { spaceOfLayer, type AddTo } from './audience';
+import { periodOf } from './facts';
 import type { ServerEntry } from './servers';
 
 export interface Destination {
@@ -74,7 +75,7 @@ export interface CopyRow {
   /** What each of those says already. */
   known: EntityView | null;
   /** Why it cannot be copied. */
-  blocked: 'kind' | 'name' | null;
+  blocked: 'kind' | 'name' | 'identity' | null;
 }
 
 export interface Plan {
@@ -108,7 +109,7 @@ export async function planCopy(d: Destination, to: AddTo, views: readonly Entity
       const named = found.named.length === 1 ? found.named[0]! : null;
       const there = found.same ?? named;
       const known = there && (await d.client.entity(there.id).then((r) => (isRedirect(r) ? r.entity : r)));
-      return { view, same: found.same, named, known, blocked: d.card.kinds.includes(view.kind) ? (view.name ? null : 'name') : 'kind' };
+      return { view, same: found.same, named, known, blocked: found.review || found.named.length > 1 ? 'identity' : d.card.kinds.includes(view.kind) ? (view.name ? null : 'name') : 'kind' };
     },
   );
   return {
@@ -183,11 +184,11 @@ export async function copyEntries(d: Destination, job: CopyJob, onProgress: (don
     for (const f of edgesOf(row.view)) {
       const [s, o] = [f.subject.id === row.view.id ? subject : at.get(f.subject.id), f.object!.id === row.view.id ? subject : at.get(f.object!.id)];
       const p = plan.fields.get(f.predicate);
-      const seen = `${f.subject.id} ${f.predicate} ${f.object!.id}`;
+      const seen = `${f.subject.id} ${f.predicate} ${f.object!.id} ${periodOf(f)}`;
       if (!s || !o || linked.has(seen) || !p || p.object_kind === null || p.meta.private || f.subject.id === f.object!.id) continue;
       if (![f.subject.kind, '*'].some((k) => p.subject_kinds.includes(k)) || ![f.object!.kind, '*'].includes(p.object_kind)) continue;
       linked.add(seen);
-      if ('id' in s && 'id' in o && [...had.facts, ...had.incoming].some((h) => h.predicate === f.predicate && h.subject.id === s.id && h.object?.id === o.id)) continue;
+      if ('id' in s && 'id' in o && [...had.facts, ...had.incoming].some((h) => h.predicate === f.predicate && periodOf(h) === periodOf(f) && h.subject.id === s.id && h.object?.id === o.id)) continue;
       changes.push({ op: 'set', subject: s, predicate: f.predicate, object: o, ...(f.value == null ? {} : { value: f.value }), ...dates(f) });
     }
     return changes;

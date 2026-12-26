@@ -843,3 +843,28 @@ def test_different_wikidata_items_are_not_joined_by_a_domain(resolver, owner):
     seed(owner, "rbx:company:acme", "company", ("domain", "acme.ai"), ("x_id", "1"))
     res = resolver.resolve([ci(company(name="Acme", domain="acme.ai", x_id="2"), "headcount", 1)])
     assert res.claims[0].subject_id == "rbx:company:acme"
+
+
+def test_conflicting_person_keys_are_held_without_writing_to_the_oldest(resolver, owner):
+    seed(owner, "rbx:person:one", "person", ("x_handle", "mira"))
+    seed(owner, "rbx:person:two", "person", ("github", "mira-c"))
+    res = resolver.resolve([ci(person(x_handle="mira", github="mira-c"), "headline", "Partner")])
+    assert not res.claims and res.stats["review"] == res.stats["rejected"] == 1
+    resolver.commit(res)
+    assert log_rows(owner)[0]["entity_id"] is None
+    assert res.reviews[0].entity_ids == ["rbx:person:one", "rbx:person:two"]
+
+
+@pytest.mark.parametrize("reused", [False, True])
+def test_same_name_same_employer_cannot_override_different_account(resolver, owner, reused):
+    seed(owner, "rbx:company:shop", "company", ("domain", "shop.test"))
+    seed(owner, "rbx:person:alex", "person", ("name", "Alex"), ("x_id", "1"), ("x_handle", "alex"))
+    owner.execute(
+        "insert into claim (layer_id, subject, predicate, object_id, source_ref) "
+        "values ('public/manual', 'rbx:person:alex', 'worked_at', 'rbx:company:shop', 'job')"
+    )
+    ref = person(
+        name="Alex", x_id="2", x_handle="alex" if reused else "alex2", ctx=[company(domain="shop.test")]
+    )
+    res = resolver.resolve([ci(ref, "headline", "Engineer")])
+    assert res.claims[0].subject_id == mint_id("person", {"x_id": "2"}, "", "")

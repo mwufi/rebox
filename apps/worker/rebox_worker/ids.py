@@ -21,6 +21,8 @@ from collections.abc import Mapping
 
 IDENTITY_KEY_ORDER: tuple[str, ...] = (
     "wikidata",
+    "open_library",
+    "isbn",
     "domain",
     "github",
     "x_id",  # before x_handle: a handle can pass to somebody else, an account id cannot

@@ -11,7 +11,7 @@ import { kindLabel } from '../lib/format';
 import { hostLabel, serverHref } from '../lib/servers';
 import { useSession } from '../lib/session';
 import { useKindCounts } from '../lib/stats';
-import { findView, useViews, viewHref } from '../lib/views';
+import { findView, GRAPH_VIEW, useViews, viewHref } from '../lib/views';
 import { IconButton, Popover, Tooltip } from '../ui';
 
 /** Every graph this browser knows, as tiles. */
@@ -68,6 +68,10 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
             <House size={16} aria-hidden />
             Home
           </NavLink>
+          <NavLink to="/explore" className={({ isActive }) => `side-item${isActive && !params.get('view') ? ' active' : ''}`}>
+            <ExploreIcon />
+            Explore
+          </NavLink>
           <div className="side-group">
             {kinds.map(({ kind, count: n }) => (
               <NavLink key={kind} to={`/t/${kind}`} className={({ isActive }) => `side-item${isActive && !params.get('view') ? ' active' : ''}`}>
@@ -100,6 +104,13 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
 }
 
 /** Tables saved under a name. */
+function ExploreIcon() {
+  return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" strokeWidth="1.35">
+    <circle cx="3.5" cy="8" r="2.2"/><circle cx="12" cy="3" r="2.1"/><circle cx="12" cy="13" r="2.1"/>
+    <path d="M5.4 6.9l4.7-2.8M5.4 9.1l4.7 2.8"/>
+  </svg>;
+}
+
 function Views() {
   const { views } = useViews();
   const [params] = useSearchParams();
@@ -110,7 +121,7 @@ function Views() {
       <div className="side-heading">Views</div>
       {views.map((v) => (
         <Link key={v.id} to={viewHref(v)} className={`side-item${v === open ? ' active' : ''}`} aria-current={v === open ? 'page' : undefined}>
-          <KindGlyph kind={v.kind} />
+          {v.kind === GRAPH_VIEW ? <ExploreIcon /> : <KindGlyph kind={v.kind} />}
           <span className="side-label">{v.name}</span>
           {v.shared && <Users size={13} className="side-hint" aria-label="Shared with the team" />}
         </Link>

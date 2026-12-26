@@ -6,8 +6,11 @@ import { readView } from '../auth.js';
 import { decodeCursor, encodeCursor } from '../cursor.js';
 import { canonicalIds, entityRefs } from '../entities.js';
 import { badRequest, notFound } from '../errors.js';
-import { foldEdgePage, preferGenericPlans, type EdgeKey } from '../fold.js';
+import { episode, foldEdgePage, preferGenericPlans, type EdgeKey } from '../fold.js';
 import { planQuery, runQuery } from '../query.js';
+import { evidenceRequest, inspectEvidence } from '../evidence.js';
+import { graphOperation, graphRequest } from '../graph/operations.js';
+import { resolveIdentity, resolveRequest } from '../matching.js';
 import { search } from '../search.js';
 import { lookupEntity, toFacts } from '../views.js';
 
@@ -26,7 +29,8 @@ const isEdgeKey = (v: unknown): v is EdgeKey =>
   typeof v === 'object' &&
   v !== null &&
   typeof (v as EdgeKey).predicate === 'string' &&
-  typeof (v as EdgeKey).other === 'string';
+  typeof (v as EdgeKey).other === 'string' &&
+  ((v as EdgeKey).episode === undefined || typeof (v as EdgeKey).episode === 'string');
 
 export function readRoutes(deps: Deps) {
   const { db, vocab } = deps;
@@ -135,10 +139,36 @@ export function readRoutes(deps: Deps) {
       const last = page[page.length - 1];
       return {
         edges: await toFacts(tx, page, dir),
-        next: rows.length > limit && last ? encodeCursor({ predicate: last.predicate, other: last.pos }) : null,
+        next: rows.length > limit && last ? encodeCursor({ predicate: last.predicate, other: last.pos,
+          ...(rows[limit]?.pos === last.pos && rows[limit]?.predicate === last.predicate ? { episode: episode(last.value) } : {}),
+        }) : null,
       };
     });
     return c.json(body);
+  });
+
+  app.post('/v0/resolve', async (c) => {
+    const q = resolveRequest.safeParse(await c.req.json().catch(() => null));
+    if (!q.success) throw badRequest('Expected a kind, a name or up to 20 identity keys.');
+    const v = await view(c.get('principal'));
+    const voc = await vocab.get();
+    return c.json(await db.withView(v, (tx) => resolveIdentity(tx, voc, q.data)));
+  });
+
+  app.post('/v0/graph', async (c) => {
+    const q = graphRequest.safeParse(await c.req.json().catch(() => null));
+    if (!q.success) throw badRequest(q.error.issues.map((i) => [i.path.join('.'), i.message].filter(Boolean).join(': ')).join('; '));
+    const v = await view(c.get('principal'));
+    const voc = await vocab.get();
+    return c.json(await db.withView(v, (tx) => graphOperation(tx, voc, q.data)));
+  });
+
+  app.post('/v0/evidence', async (c) => {
+    const body = evidenceRequest.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) throw badRequest('Expected a subject, predicate and optional object, value and offset.');
+    const v = await view(c.get('principal'));
+    const voc = await vocab.get();
+    return c.json(await db.withView(v, (tx) => inspectEvidence(tx, voc, body.data)));
   });
 
   app.post('/v0/query', async (c) => {

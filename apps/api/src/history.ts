@@ -205,12 +205,15 @@ async function namesInUse(tx: Tx, action: string, layer: string, gone: readonly 
  */
 export async function undo(tx: Tx, action: string, layer: string, userId: string, note: string | null): Promise<{ action: string | null; kept: number }> {
   const all = await tx<(ClaimKey & { claim_id: string; before: State | null; later: boolean })[]>`
-    select distinct on (e.source_ref, e.subject, e.predicate, coalesce(e.object_id, '')) e.claim_id::text as claim_id, e.source_ref, e.subject, e.predicate, e.object_id, e.before,
+    select distinct on (e.source_ref, e.subject, e.predicate, coalesce(e.object_id, ''), rebox_episode(e.object_id, coalesce(e.after,e.before)->'value'))
+           e.claim_id::text as claim_id, e.source_ref, e.subject, e.predicate, e.object_id, e.before,
+           coalesce(e.after,e.before)->'value' as value,
            exists (
              select 1 from edit n where n.id > e.id and n.action <> e.action and n.layer_id = e.layer_id and n.source_ref = e.source_ref
                and n.subject = e.subject and n.predicate = e.predicate and coalesce(n.object_id, '') = coalesce(e.object_id, '')
+               and rebox_episode(n.object_id, coalesce(n.after,n.before)->'value') = rebox_episode(e.object_id, coalesce(e.after,e.before)->'value')
            ) as later
-    from edit e where e.action = ${action} order by e.source_ref, e.subject, e.predicate, coalesce(e.object_id, ''), e.id`;
+    from edit e where e.action = ${action} order by e.source_ref, e.subject, e.predicate, coalesce(e.object_id, ''), rebox_episode(e.object_id, coalesce(e.after,e.before)->'value'), e.id`;
   const named = new Set(await namesInUse(tx, action, layer, all.filter((r) => !r.later && !r.before)));
   const rows = all.filter((r) => !r.later && !named.has(r.claim_id));
   if (all.some((r) => r.later) && !action.startsWith(IMPORT)) throw conflict('some of this has changed again since; undo the newer change first');
@@ -224,7 +227,7 @@ export async function undo(tx: Tx, action: string, layer: string, userId: string
     select ${layer}, x.subject, x.predicate, x.object_id, x.value, x.valid_from, x.valid_to, x.retract, x.source_ref, ${PEOPLE_WORKER}, x.evidence
     from jsonb_to_recordset(${tx.json(back as never)}::jsonb) as x(
       subject text, predicate text, object_id text, value jsonb, valid_from timestamptz, valid_to timestamptz, retract boolean, source_ref text, evidence jsonb)
-    on conflict (layer_id, source_ref, subject, predicate, coalesce(object_id, ''))
+    on conflict (layer_id, source_ref, subject, predicate, coalesce(object_id, ''), rebox_episode(object_id, value))
     do update set value = excluded.value, valid_from = excluded.valid_from, valid_to = excluded.valid_to,
                   retract = excluded.retract, evidence = excluded.evidence, updated_at = now()`;
   const made = await recordEdits(tx, layer, userId, now, await claimStates(tx, layer, rows), { undoes: action, note });

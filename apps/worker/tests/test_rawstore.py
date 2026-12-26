@@ -228,3 +228,15 @@ def test_reindex_treats_sub_second_index_times_as_the_same_version(db, owner, tm
     stats = store.reindex("hn")
     assert (stats.up_to_date, stats.stale, stats.missing) == (1, 0, 0)
     assert _index_rows(owner)[0][2] == WHEN.replace(microsecond=815048)  # untouched
+
+
+def test_recheck_advances_only_the_check_time(db, tmp_path, owner):
+    store = FileRawStore(tmp_path / "raw", db)
+    first = rec({"title": "A"})
+    later = datetime(2026, 11, 10, tzinfo=UTC)
+    store.put(first)
+    assert store.put(rec(first.payload, when=later)).skipped
+    assert store.put(first).skipped
+    row = owner.execute("select fetched_at, checked_at from raw_record").fetchone()
+    assert row["fetched_at"] == WHEN and row["checked_at"] == later
+    assert list(store.iter("hn")) == [first]

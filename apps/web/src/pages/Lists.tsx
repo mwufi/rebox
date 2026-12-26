@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { createClient, type EntityRef } from '../api';
 import { MissedShelves } from '../components/Notices';
 import { SkelRows, entityPath } from '../components/bits';
+import { ShareList } from './SharedList';
 import { NewList } from '../components/SaveToList';
 import { downloadCsv, toCsv } from '../lib/csv';
 import { avatarOf, displayName, kindLabel, plural, titled } from '../lib/format';
@@ -102,11 +103,11 @@ export function ListsPage() {
         <EmptyState title="This list is gone, or it is not yours" action={<ButtonLink to="/lists">Your lists</ButtonLink>} />
       ) : shelves.length === 0 ? (
         <EmptyState title="Sign in to keep lists" icon={<ListPlus size={22} />}>
-          One list can hold entries from every graph you browse. Only you see it.
+          One list can hold entries from every graph you browse. Lists are private by default.
         </EmptyState>
       ) : lists.length === 0 ? (
         <EmptyState title="Keep what matters in a list" icon={<ListPlus size={22} />} action={add}>
-          Press Save on any entry. Only you see your lists.
+          Press Save on any entry. Your lists are private until you share a snapshot.
         </EmptyState>
       ) : (
         <Cards lists={lists} shelves={shelves} />
@@ -194,6 +195,7 @@ function OneList({ list, onRemove, onDelete }: { list: MyList; onRemove: (items:
         }
         actions={
           <>
+            <ShareList list={list} />
             {kinds.map((k) => (
               <ButtonLink key={k} to={tableOf(k)} variant="ghost" icon={<Table2 size={15} />}>
                 {titled(kindLabel(k))}

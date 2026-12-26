@@ -241,6 +241,28 @@ describe('history and undo', () => {
     expect(await merges()).toEqual([['merge', false], ['split', true], ['merge', true]]);
   });
 
+  it('undo and deletion affect one employment period even after a different one changed', async () => {
+    const id = await company(), person = uid('person');
+    await t.write('public/test',[nameClaim(person,word('Employee'))]);
+    const role = (episode:string, title:string, year:number) => set(person,'worked_at',{episode,title},{
+      object:{id},valid_from:`${year}-01-01`,valid_to:`${year}-12-31`,
+    });
+    const both = await edit(editor,{changes:[role('early','First',2016),role('late','Later',2020)]});
+    expect(both.status,JSON.stringify(both.body)).toBe(200);
+    expect(await facts(person,'worked_at')).toHaveLength(2);
+    const one = await edit(editor,{changes:[role('early','Corrected',2016)]});
+    await edit(editor,{changes:[role('late','Second',2020)]});
+    const undo = await t.post(`/v0/edits/${one.body.action}/undo`, {}, steward.auth);
+    expect(undo.status,JSON.stringify(undo.body)).toBe(200);
+    const titles = async () => (await facts(person,'worked_at')).map((f:any)=>f.value.title).sort();
+    expect(await titles()).toEqual(['First','Second']);
+    const remove = await edit(editor,{changes:[{op:'remove',subject:{id:person},predicate:'worked_at',object:{id},value:{episode:'early'}}]});
+    expect(remove.status,JSON.stringify(remove.body)).toBe(200);
+    expect(await titles()).toEqual(['Second']);
+    await t.post(`/v0/edits/${remove.body.action}/undo`, {}, steward.auth);
+    expect(await titles()).toEqual(['First','Second']);
+  });
+
   it('undo puts back the value before, and can itself be undone', async () => {
     const id = await company();
     await edit(editor, { changes: [set(id, 'headcount', 20)] });

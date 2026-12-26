@@ -99,17 +99,19 @@ export function CopyTo({ ids, open, onClose }: Props) {
     );
 
   const root = (r: CopyRow) => !!source?.chosen.includes(r.view);
-  const into = (r: CopyRow) => r.same?.id ?? (r.named && !apart[r.view.id] ? r.named.id : null);
+  const decision = (r: CopyRow) => `${place?.server.key}:${to}:${r.view.id}:${r.named?.id}`;
+  const into = (r: CopyRow) => r.same?.id ?? (r.named && apart[decision(r)] === false ? r.named.id : null);
   const ticked = (r: CopyRow) => !r.blocked && (ticks[r.view.id] ?? (root(r) || !!into(r) || (source?.linked.length ?? 0) <= TICK_ALL));
   const rows = plan?.rows ?? [];
   const items = rows.filter(ticked).map((row) => ({ row, into: into(row) }));
+  const unresolved = items.some(({ row }) => row.named && !row.same && apart[decision(row)] === undefined);
   const missing = plan ? [...new Set(items.flatMap(({ row }) => plan.missing(row.view)))].map((p) => labelOf(p, from)) : [];
   const stays = open ? Object.values(privateCounts([...open.facts, ...open.incoming])).reduce((a, b) => a + b, 0) : 0;
   const hidden = source ? wanted.length - source.chosen.length : 0;
   const asking = !!place && suggests(place, to);
 
   const run = async () => {
-    if (!place || !plan) return;
+    if (!place || !plan || unresolved) return;
     last = { server: place.server.key, to };
     setError(null);
     setDone({ of: items.length, n: 0 });
@@ -148,8 +150,8 @@ export function CopyTo({ ids, open, onClose }: Props) {
                 ticked={ticked(r)}
                 onTick={root(r) && rows.filter(root).length === 1 ? undefined : (on) => setTicks((t) => ({ ...t, [r.view.id]: on }))}
                 brings={newFacts(plan, from, r, into(r), to).length}
-                apart={!!apart[r.view.id]}
-                onApart={(on) => setApart((a) => ({ ...a, [r.view.id]: on }))}
+                apart={apart[decision(r)]}
+                onApart={(on) => setApart((a) => ({ ...a, [decision(r)]: on }))}
                 place={place.card.name}
               />
             ))}
@@ -169,7 +171,7 @@ export function CopyTo({ ids, open, onClose }: Props) {
           </p>
         )}
         <div className="edit-actions">
-          <Button type="submit" variant="primary" disabled={!fresh || !!done || items.length === 0}>
+          <Button type="submit" variant="primary" disabled={!fresh || !!done || unresolved || items.length === 0}>
             {done ? `Copying ${Math.min(done.n + 1, done.of)} of ${done.of}` : `${asking ? 'Suggest' : 'Copy'} ${plural(items.length, 'entry', 'entries')}${asking ? '' : FOR[to](place?.card.access)}`}
           </Button>
         </div>
@@ -184,7 +186,7 @@ const FOR: Record<AddTo, (access: string | undefined) => string> = {
   me: () => ' for only me',
 };
 
-function Row({ row, how, ticked, onTick, brings, apart, onApart, place }: { row: CopyRow; how?: string; ticked: boolean; onTick?: (on: boolean) => void; brings: number; apart: boolean; onApart: (apart: boolean) => void; place: string }) {
+function Row({ row, how, ticked, onTick, brings, apart, onApart, place }: { row: CopyRow; how?: string; ticked: boolean; onTick?: (on: boolean) => void; brings: number; apart?: boolean; onApart: (apart: boolean) => void; place: string }) {
   const { view, same, named, blocked } = row;
   const name = displayName(view);
   return (
@@ -196,12 +198,13 @@ function Row({ row, how, ticked, onTick, brings, apart, onApart, place }: { row:
         {how && <span className="muted">{how}</span>}
       </span>
       {blocked ? (
-        <span className="muted">{blocked === 'kind' ? `${place} has no ${kindLabel(view.kind)}` : 'Has no name'}</span>
+        <span className="muted">{blocked === 'identity' ? 'Check conflicting matches first' : blocked === 'kind' ? `${place} has no ${kindLabel(view.kind)}` : 'Has no name'}</span>
       ) : named && !same ? (
         <Select
           size="sm"
           label={`${name} there`}
-          value={apart ? 'new' : 'same'}
+          placeholder="Same name. Choose…"
+          value={apart === undefined ? null : apart ? 'new' : 'same'}
           onChange={(v) => onApart(v === 'new')}
           options={[
             { value: 'same', label: 'Same name there: add to it' },

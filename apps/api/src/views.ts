@@ -14,6 +14,9 @@ export interface Fact {
   layer: string;
   source: string;
   source_ref: string;
+  /** First recorded in this layer, separate from validity and source observation. */
+  recorded_at?: string;
+  observed_at?: string | null;
   updated_at: string;
   /** CONTRACTS §12: the worker that wrote the winning claim (null for pre-0005 claims). */
   worker: string | null;
@@ -22,6 +25,8 @@ export interface Fact {
   by?: Author;
   /** Distinct (layer, source_ref) rows backing the same fact key: corroboration. */
   support: number;
+  /** Includes differing values of a single-value field. */
+  source_count?: number;
 }
 
 export interface Evidence {
@@ -88,11 +93,14 @@ export async function toFacts(tx: Tx, rows: FoldedRow[], dir: 'out' | 'in'): Pro
       layer: r.layer_id,
       source: r.source,
       source_ref: r.source_ref,
+      recorded_at: r.created_at.toISOString(),
+      observed_at: (r.evidence as Evidence[] | null)?.find((e) => e.observed_at)?.observed_at ?? null,
       updated_at: r.updated_at.toISOString(),
       worker: r.worker_id ?? null,
       evidence: (r.evidence as Evidence[] | null) ?? null,
       ...(by ? { by } : {}),
       support: r.support,
+      ...(r.source_count && r.source_count > r.support ? { source_count: r.source_count } : {}),
     };
   });
 }
@@ -102,13 +110,13 @@ export async function toFacts(tx: Tx, rows: FoldedRow[], dir: 'out' | 'in'): Pro
  * support is 1 and the claim may since have lost the fold. Claims the viewer cannot see (RLS)
  * and retracted claims are omitted; refs follow merges.
  */
-export async function claimFacts(tx: Tx, claimIds: readonly string[]): Promise<Fact[]> {
+export async function claimFacts(tx: Tx, claimIds: readonly string[], each?: (id: string, fact: Fact) => void): Promise<Fact[]> {
   if (claimIds.length === 0) return [];
   const rows = await tx<
     (Omit<FoldedRow, 'root' | 'other' | 'support'> & { subject: string; object_id: string | null })[]
   >`
     select c.id::text as claim_id, c.predicate, c.subject, c.object_id, c.value, c.valid_from, c.valid_to,
-           c.layer_id, l.source, c.source_ref, c.updated_at, c.worker_id, c.evidence
+           c.layer_id, l.source, c.source_ref, c.created_at, c.updated_at, c.worker_id, c.evidence
     from claim c join layer l on l.id = c.layer_id
     where c.id = any(${[...claimIds]}::bigint[]) and not c.retract`;
   const order = new Map(claimIds.map((id, i) => [id, i]));
@@ -122,7 +130,9 @@ export async function claimFacts(tx: Tx, claimIds: readonly string[]): Promise<F
     if (r.object_id && !other) return []; // the other side is not visible
     return [{ ...r, root, other: other ?? null, support: 1 }];
   });
-  return toFacts(tx, folded, 'out');
+  const facts = await toFacts(tx, folded, 'out');
+  if (each) folded.forEach((r, i) => each(r.claim_id, facts[i]!));
+  return facts;
 }
 
 /** Entity view for an un-merged entity id. */

@@ -273,3 +273,31 @@ def test_expanded_url():
     )  # noqa: E501
     assert expanded_url({"url": "https://t.co/a"}) is None
     assert expanded_url({}) is None
+
+
+def test_github_revisits_missing_stale_profiles_once_and_respects_limits(db, owner):
+    from rebox_worker.connectors.base import Ctx
+
+    def reply(req):
+        if req.url.path == "/search/users":
+            return httpx.Response(200, json={"total_count": 0, "items": []})
+        if req.url.path == "/users/gone":
+            return httpx.Response(404, json={})
+        assert req.url.path == "/users/moved"
+        return httpx.Response(200, json={"login": "moved", "location": "Paris"})
+
+    for login, days in [("moved", 60), ("fresh", 1), ("gone", 40), ("bad/path", 35)]:
+        owner.execute(
+            """insert into raw_record (external_id,source,content_hash,store_key,fetched_at)
+                 values (%s,'github','old','key',now()-make_interval(days=>%s))""",
+            ("user:" + login, days),
+        )
+    connector = GitHub(transport=httpx.MockTransport(reply), sleep=lambda _: None)
+    en = {"GITHUB_TOKEN": "fake"}
+    context = Ctx(db=db, env=en)
+    for skip in [Ctx(db=db, env={**en, "REBOX_REFRESH_DAYS": "0"}), Ctx(db=db, env=en, limit=1)]:
+        assert not [r for r in connector.fetch(skip, None) if isinstance(r, RawRecord)]
+    records = [r for r in connector.fetch(context, None) if isinstance(r, RawRecord)]
+    assert [r.external_id for r in records] == ["user:moved"]
+    assert context.usage == {"missing_profiles": 1, "revisited": 1}
+    assert not [r for r in connector.fetch(context, None) if isinstance(r, RawRecord)]

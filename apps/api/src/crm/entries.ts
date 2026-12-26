@@ -12,8 +12,8 @@ import type { Db, Tx, View } from '../db.js';
 import { canonicalIds, entityRefs, type EntityRef } from '../entities.js';
 import { badRequest, notFound } from '../errors.js';
 import { foldFacts } from '../fold.js';
-import { isShared, MAX_HOLDERS } from '../keys.js';
-import { isNormalizerName, normalizers } from '../normalize.js';
+import { inspectKeys, normalizeKey, rank, telling, type Key, type Wanted } from '../matching.js';
+export { findByKeys, findByName, normalizeKey, telling, type Key, type Wanted } from '../matching.js';
 import type { Vocab } from '../vocab.js';
 import type { Actor, Writer } from '../writer.js';
 import type { Space } from './access.js';
@@ -22,76 +22,6 @@ import { loadNotes, loadTasks } from './notes.js';
 import { loadFields, peopleIndex, spacePeople } from './settings.js';
 import { accountId, ensureSpace, entityIdParam, label, logEvents, newId, parse, type EventInput } from './util.js';
 import { entriesIn, loadValues, parseValues, saveValues, type ValueChange } from './values.js';
-
-export interface Key {
-  predicate: string;
-  value: string;
-}
-
-/** Strongest first: the first key that finds something decides. */
-const KEY_ORDER = ['wikidata', 'domain', 'linkedin', 'x_handle', 'github', 'email', 'website', 'url'];
-const rank = (p: string) => (KEY_ORDER.includes(p) ? KEY_ORDER.indexOf(p) : KEY_ORDER.length);
-
-/** Normalizes an identity value the way every other writer does; null when it is not one. */
-export function normalizeKey(vocab: Vocab, kind: string, predicate: string, raw: string): Key | null {
-  const p = vocab.predicates.get(predicate);
-  if (!p?.meta.identity || !p.subject_kinds.includes(kind) || !isNormalizerName(p.meta.normalize)) return null;
-  const value = normalizers[p.meta.normalize](raw);
-  if (value === null || value.length > 1000 || (p.meta.normalize !== 'exact' && /\s/.test(value))) return null;
-  return { predicate, value };
-}
-
-export interface Wanted {
-  kind: string;
-  name: string | null;
-  keys: Key[];
-}
-
-/** The keys that say who this is; `info@acme.com` or `linktr.ee` is kept as a fact only. */
-export const telling = (w: Wanted) => w.keys.filter((k) => !isShared(w.kind, k.predicate, k.value, w.name));
-
-/** For each wanted entry, the un-merged entities its keys find, the strongest key's first. */
-export async function findByKeys(tx: Tx, wanted: readonly Wanted[]): Promise<string[][]> {
-  const rows = wanted.flatMap((w, i) => telling(w).map((k) => ({ i, kind: w.kind, predicate: k.predicate, value: k.value, rank: rank(k.predicate) })));
-  if (rows.length === 0) return wanted.map(() => []);
-  const hits = await tx<{ i: number; rank: number; key: string; id: string }[]>`
-    select distinct x.i, x.rank, x.predicate || ' ' || x.value as key, e.id
-    from jsonb_to_recordset(${tx.json(rows as never)}::jsonb) as x(i int, kind text, predicate text, value text, rank int)
-    join claim c on c.predicate = x.predicate and c.value_text = x.value and c.object_id is null and not c.retract
-    join entity e on e.id = c.subject and e.kind = x.kind
-    order by x.i, x.rank, e.id`;
-  const canon = await canonicalIds(tx, hits.map((h) => h.id));
-  const holders = new Map<string, Set<string>>();
-  for (const h of hits) holders.set(`${h.i} ${h.key}`, (holders.get(`${h.i} ${h.key}`) ?? new Set()).add(canon.get(h.id) ?? h.id));
-  const out: string[][] = wanted.map(() => []);
-  for (const h of hits) {
-    const id = canon.get(h.id) ?? h.id;
-    if (holders.get(`${h.i} ${h.key}`)!.size <= MAX_HOLDERS && !out[h.i]!.includes(id)) out[h.i]!.push(id);
-  }
-  return out;
-}
-
-/** Un-merged entities whose visible name is exactly this one, ignoring case. */
-export async function findByName(tx: Tx, wanted: readonly { kind: string; name: string }[]): Promise<string[][]> {
-  if (wanted.length === 0) return [];
-  const rows = wanted.map((w, i) => ({ i, kind: w.kind, name: w.name.trim().toLowerCase() }));
-  const hits = await tx<{ i: number; id: string }[]>`
-    with x as materialized (select * from jsonb_to_recordset(${tx.json(rows as never)}::jsonb) as x(i int, kind text, name text)),
-    own as materialized (
-      select c.subject, lower(c.value_text) as name from claim c join layer l on l.id = c.layer_id
-      where l.scope <> 'public' and c.layer_id = any(rebox_visible()) and c.predicate = 'name' and not c.retract)
-    select x.i, e.id from x join search_name s on lower(s.name) = x.name and s.layer_id = any(rebox_visible())
-      join entity e on e.id = s.entity_id and e.kind = x.kind
-    union
-    select x.i, e.id from x join own o on o.name = x.name join entity e on e.id = o.subject and e.kind = x.kind`;
-  const canon = await canonicalIds(tx, hits.map((h) => h.id));
-  const out: string[][] = wanted.map(() => []);
-  for (const h of hits) {
-    const id = canon.get(h.id) ?? h.id;
-    if (!out[h.i]!.includes(id)) out[h.i]!.push(id);
-  }
-  return out;
-}
 
 /** The same key always gives the same id, so two people adding a company at once make one entry. */
 export function localId(s: Space, entry: Wanted, fallback: string): string {
@@ -157,10 +87,12 @@ export interface MadeEntry {
  */
 export async function makeEntries(db: Db, writer: Writer, place: Place, inputs: readonly EntryInput[], replace = false): Promise<MadeEntry[]> {
   const { made, claims } = await db.withView(place.view, async (tx) => {
-    const found = await findByKeys(tx, inputs);
+    const found = await inspectKeys(tx, inputs);
     const ids = await place.newIds(tx, inputs.map((entry) => ({ entry, seed: entry.seed ?? newId() })));
     const made = inputs.map((input, i): MadeEntry => {
-      const id = input.entity ?? found[i]![0];
+      const match = found[i]!;
+      if (!input.entity && match.review) throw badRequest('These identifiers disagree. Choose an entry or correct the identifiers.');
+      const id = input.entity ?? match.id;
       return id ? { id, created: false } : { id: ids[i]!, created: true };
     });
     const statements = inputs.flatMap((input, i) => [
@@ -508,20 +440,30 @@ export async function reconcile(tx: Tx, s: Space, force = false): Promise<number
     where layer_id = (select layer_id from crm_space where layer_id = ${s.layer}
       and (${force} or reconciled_at is null or reconciled_at < now() - make_interval(secs => ${RECONCILE_EVERY_S})) for update skip locked)`;
   if (due.count === 0) return 0;
-  const twins = await tx<{ id: string; twins: string[] }[]>`
-    select e.id, array_agg(distinct pe.id) as twins
+  // Only local entries with a potential public match need a full identity check.
+  const local = await tx<{ id: string; kind: string }[]>`
+    select distinct e.id, e.kind
     from entity e
     join claim c on c.subject = e.id and c.layer_id = ${s.layer} and c.object_id is null and not c.retract
     join predicate p on p.id = c.predicate and (p.meta->>'identity')::boolean
     join claim pc on pc.predicate = c.predicate and pc.value_text = c.value_text and pc.object_id is null and not pc.retract
     join layer pl on pl.id = pc.layer_id and pl.scope = 'public'
-    join entity pe on pe.id = pc.subject and pe.kind = e.kind
-    where e.home_layer = ${s.layer} and e.merged_into is null
-    group by e.id`;
-  const canon = await canonicalIds(tx, twins.flatMap((t) => t.twins));
-  for (const t of twins) {
-    const targets = new Set(t.twins.map((id) => canon.get(id) ?? id));
-    if (targets.size === 1) await tx`update entity set merged_into = ${[...targets][0]!} where id = ${t.id}`;
+    where e.home_layer = ${s.layer} and e.merged_into is null`;
+  if (local.length) {
+    const identity = await tx<{ id: string }[]>`select id from predicate where (meta->>'identity')::boolean`;
+    const inputs = new Map(local.map(({ id, kind }) => [id, { kind, name: null, keys: [] } as Wanted]));
+    const facts = await foldFacts(tx, { roots: [...inputs.keys()], dir: 'out', attributesOnly: true, predicates: ['name', ...identity.map((k) => k.id)] });
+    for (const f of facts) {
+      const input = inputs.get(f.root)!;
+      if (typeof f.value !== 'string') continue;
+      if (f.predicate === 'name') input.name = f.value;
+      else input.keys.push({ predicate: f.predicate, value: f.value });
+    }
+    const matches = await inspectKeys(tx, [...inputs.values()], true);
+    for (const [i, { id }] of local.entries()) {
+      const target = matches[i]!.id;
+      if (target && target !== id) await tx`update entity set merged_into = ${target} where id = ${id} and merged_into is null`;
+    }
   }
   return followMerges(tx, s);
 }

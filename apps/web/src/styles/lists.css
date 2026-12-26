@@ -163,3 +163,24 @@
     gap: 24px 12px;
   }
 }
+
+.share-review { display: grid; gap: 12px; }
+.share-review p { margin: 0; }
+.share-review .field { width: 100%; min-width: 0; }
+.share-warning { color: var(--warn); }
+.share-review ul, .shared-list ul { list-style: none; padding: 0; margin: 0; }
+.share-review ul { max-height: min(36vh, 304px); overflow: auto; }
+.share-review li, .shared-list li a {
+  display: flex;
+  gap: 16px;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--rule-2);
+}
+.share-review li span:first-child, .shared-list li a span:first-child { overflow-wrap: anywhere; font-weight: 550; }
+.shared-list { max-width: 960px; }
+.shared-list > p { margin: 0 var(--gutter) 12px; }
+.shared-list ul { margin: 0 var(--gutter) 40px; }
+.shared-list li a { color: inherit; padding-block: 14px; }
+.shared-list li a:hover { color: var(--accent); }

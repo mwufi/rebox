@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { AppEnv } from '../src/app.js';
 import { createAudit } from '../src/audit.js';
-import { forbidden } from '../src/auth.js';
+import { forbidden, localIdPrefix } from '../src/auth.js';
 import { loadConfig } from '../src/config.js';
 import type { ApiError } from '../src/errors.js';
 import { checkHealth, reportProblems } from '../src/health.js';
@@ -39,6 +39,7 @@ beforeAll(async () => {
 
 /** Changes that are not in this log. Each has its own history, with who made it, or changes nothing that lasts. */
 const ELSEWHERE = [
+  /^POST \/v0\/(resolve|graph|evidence|shared-list)$/,
   /^POST \/v0\/(query|match|edits|suggestions|imports|me\/claims|me\/forget)/,
   /^POST \/v0\/entities\/:id\/(wiki|duplicate|removal-request)$/,
   /^POST \/v0\/admin\/(merge|split|review\/:id\/dismiss)$/,
@@ -63,6 +64,21 @@ const STEPS: Step[] = [
   ['PATCH /v0/admin/users/:id', 'account.changed', () => t.patch('/v0/admin/users/ed', { role: 'steward' }, owner), () => 'ed'],
   ['POST /v0/admin/users/:id/token', 'account.token_made', () => t.post('/v0/admin/users/ed/token', {}, owner), () => 'ed'],
   ['DELETE /v0/admin/users/:id/token', 'account.token_ended', () => t.del('/v0/admin/users/ed/token', owner), () => 'ed'],
+  ['POST /v0/me/list-share', 'list.shared', async () => {
+    const entry = uid('person', 'share');
+    await t.write('public/audit', [nameClaim(entry, 'In a list')]);
+    const list = kept.list = `local:list:${localIdPrefix('olive')}audit`;
+    await t.post('/v0/me/claims', { layer: 'user/olive/lists', claims: [
+      { subject: { mint: { id: list, kind: 'list' } }, predicate: 'name', value: 'Private title', source_ref: list },
+      { subject: { id: list }, predicate: 'includes', object: { id: entry }, value: null, source_ref: list },
+    ] }, owner);
+    const preview = await t.post('/v0/me/list-share', { list, action: 'preview' }, owner);
+    const result = await t.post('/v0/me/list-share', { list, action: 'share', revision: preview.body.revision }, owner);
+    expect((await last()).detail).toEqual({ count: 1, updated: false });
+    expect(JSON.stringify(await rows())).not.toContain(result.body.token);
+    return result;
+  }],
+  ['POST /v0/me/list-share', 'list.revoked', () => t.post('/v0/me/list-share', { list: kept.list, action: 'revoke' }, owner)],
   ['GET /v0/admin/users.csv', 'people.exported', () => t.get('/v0/admin/users.csv', owner)],
   ['POST /v0/admin/users/:id/sign-in-link', 'account.link_made', () => t.post('/v0/admin/users/ed/sign-in-link', {}, owner), () => 'ed'],
   ['POST /v0/me/sign-in-link', 'account.link_made', () => t.post('/v0/me/sign-in-link', {}, owner), () => 'olive'],

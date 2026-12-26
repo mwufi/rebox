@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { EntityRef, Fact } from '../api';
 import { spaceOfLayer } from '../lib/audience';
-import { compareEdges, tieText, type FactGroup, type PredicateIndex, type TieGroup } from '../lib/facts';
+import { compareEdges, periodOf, tieText, type FactGroup, type PredicateIndex, type TieGroup } from '../lib/facts';
 import { edgeProps, factWhen, shortDate } from '../lib/format';
 import { useApi } from '../lib/hooks';
 import { encodeRow } from '../lib/queryState';
@@ -42,18 +42,19 @@ function Row({ entity, facts, note, when, edit, source }: { entity: EntityRef; f
 
 /** Entries of one kind, each once, with every way they are tied to this one. */
 export function TiedList({ group }: { group: TieGroup }) {
+  const total = new Set(group.ties.map((t) => t.entity.id)).size;
   return (
     <section aria-label={group.label}>
       <div className="entry-section">
         <h2>{group.label}</h2>
-        {group.ties.length > 1 && <span className="count">{group.ties.length}</span>}
+        {total > 1 && <span className="count">{total}</span>}
       </div>
       <ul className="links">
         {group.ties.map((tie) => {
           const [first, ...rest] = tie.facts;
           const dated = tie.facts.find((f) => whenText(f.fact));
           return (
-            <Row key={tie.entity.id} entity={tie.entity} facts={tie.facts.map((f) => f.fact)} note={tieText(tie)} when={dated && whenText(dated.fact)} edit={!rest.length && <EditButton fact={first!.fact} />} source={<SourceButton {...first!} label={rest.length ? first!.label : undefined} also={rest} />} />
+            <Row key={`${tie.entity.id}|${periodOf(first!.fact)}`} entity={tie.entity} facts={tie.facts.map((f) => f.fact)} note={tieText(tie)} when={dated && whenText(dated.fact)} edit={!rest.length && <EditButton fact={first!.fact} />} source={<SourceButton {...first!} label={rest.length ? first!.label : undefined} also={rest} />} />
           );
         })}
       </ul>
@@ -76,8 +77,9 @@ export function EdgeGroup({ group, side, entityId, entity, preds }: { group: Fac
 
   const otherOf = (f: Fact) => (side === 'object' ? f.object! : f.subject);
   const loaded = (() => {
-    const seen = new Set(group.facts.map((f) => otherOf(f).id));
-    const extra = more.facts.filter((f) => !seen.has(otherOf(f).id) && (seen.add(otherOf(f).id), true));
+    const id = (f: Fact) => `${otherOf(f).id}|${periodOf(f)}`;
+    const seen = new Set(group.facts.map(id));
+    const extra = more.facts.filter((f) => !seen.has(id(f)) && (seen.add(id(f)), true));
     return extra.length ? [...group.facts, ...extra].sort((a, b) => compareEdges(a, b, side)) : group.facts;
   })();
   const total = Math.max(group.total, loaded.length);
@@ -127,7 +129,7 @@ export function EdgeGroup({ group, side, entityId, entity, preds }: { group: Fac
       <ul className="links">
         {facts.map((f) => {
           const other = otherOf(f);
-          return <Row key={`${other.id}|${f.layer}|${f.valid_from}`} entity={other} facts={[f]} note={edgeProps(f.value)} when={whenText(f)} edit={<EditButton fact={f} />} source={<SourceButton fact={f} />} />;
+          return <Row key={`${other.id}|${periodOf(f)}`} entity={other} facts={[f]} note={edgeProps(f.value)} when={whenText(f)} edit={<EditButton fact={f} />} source={<SourceButton fact={f} />} />;
         })}
       </ul>
       {error && <p className="empty">Could not load more: {error}</p>}

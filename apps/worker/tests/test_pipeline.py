@@ -466,3 +466,16 @@ def test_working_rows_need_a_layer_when_several_private_ones_are_visible(owner, 
             conn.execute(
                 insert.replace("(kind,", "(layer_id, kind,").replace("values (", "values ('user/ann/notes', ")
             )
+
+
+def test_exact_origin_survives_an_unchanged_sync(deps, owner):
+    run_sync(get_connector("example"), deps)
+    query = """select o.claim_id, c.updated_at, o.observed_at from claim_origin o
+                 join claim c on c.id = o.claim_id and c.updated_at = o.version_at
+                 join raw_record r on r.source = o.source and r.external_id = o.external_id
+                   and r.content_hash = o.content_hash
+                order by o.claim_id"""
+    before = owner.execute(query).fetchall()
+    assert before
+    run_sync(get_connector("example"), deps)
+    assert owner.execute(query).fetchall() == before

@@ -15,7 +15,7 @@ export const ACTIONS = [
   'bot.made', 'bot.changed', 'bot.token_made',
   'assistant.connected', 'assistant.ended',
   'entry.removed', 'removal.dismissed', 'removal.lifted', 'removal.kept_out',
-  'team.exported', 'team.deleted', 'log.exported', 'people.exported',
+  'list.shared', 'list.revoked', 'team.exported', 'team.deleted', 'log.exported', 'people.exported',
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 

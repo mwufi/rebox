@@ -17,7 +17,7 @@ const PER_MINUTE = {
 };
 type Kind = keyof typeof PER_MINUTE;
 
-const SEARCH = new Set(['GET /v0/search', 'POST /v0/query', 'POST /v0/match', 'POST /mcp', 'POST /mcp/me']);
+const SEARCH = new Set(['GET /v0/search', 'POST /v0/query', 'POST /v0/match', 'POST /v0/graph', 'POST /v0/evidence', 'POST /v0/resolve', 'POST /v0/shared-list', 'POST /mcp', 'POST /mcp/me']);
 
 function kindOf(method: string, path: string): Kind | null {
   if (path === '/v0/setup' || path.startsWith('/v0/auth/')) return 'signIn';

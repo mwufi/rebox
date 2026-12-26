@@ -81,9 +81,12 @@ describe('copying to another graph', () => {
     const secret = say(TIDEPOOL, 'headcount', 41, { layer: 'firm/crm' });
     const { visitor, asked, posts } = show([TIDEPOOL.id], { open: { ...PUBLIC[0]!, facts: [...PUBLIC[0]!.facts, secret] } });
     await userEvent.click(await screen.findByRole('radio', { name: 'Team' }));
-    expect(await rows()).toEqual([expect.stringContaining('New, 2 facts'), expect.stringContaining('Same name there: add to it'), expect.stringMatching(/Maya Okafor.*Already there$/)]);
+    expect(await rows()).toEqual([expect.stringContaining('New, 2 facts'), expect.stringContaining('Same name. Choose…'), expect.stringMatching(/Maya Okafor.*Already there$/)]);
     expect(screen.getByText(/^Harbor Ventures has no field for YC batch, so that is left out\. Only what everyone can see on SF Startups is copied; 1 private fact stays there\./)).toBeTruthy();
 
+    expect(screen.getByRole('button', { name: 'Copy 3 entries for the team' }).hasAttribute('disabled')).toBe(true);
+    await userEvent.click(screen.getByRole('combobox', { name: 'Jonas Lindqvist there' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Same name there: add to it' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Copy 3 entries for the team' }));
     expect(await screen.findByText(/^1 new entry and 2 entries with something added/)).toBeTruthy();
     // Everything it read, it read as a visitor.

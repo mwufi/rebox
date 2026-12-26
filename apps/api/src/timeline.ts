@@ -16,7 +16,7 @@
  */
 import type { Tx } from './db.js';
 import type { EntityRef } from './entities.js';
-import { foldFacts, type FoldedRow } from './fold.js';
+import { episode, foldFacts, type FoldedRow } from './fold.js';
 import { toFacts, type Fact } from './views.js';
 import type { Vocab } from './vocab.js';
 
@@ -160,7 +160,8 @@ function edgeEvents(facts: Fact[], rows: FoldedRow[], dir: 'out' | 'in', label: 
     const fact = facts[i]!;
     const other = dir === 'out' ? fact.object : fact.subject;
     const name = other?.name ?? other?.id ?? '?';
-    const base = `${keyPrefix}|${r.predicate}|${r.other}|${r.layer_id}`;
+    const period = episode(r.value);
+    const base = `${keyPrefix}|${r.predicate}|${r.other}|${r.layer_id}${period ? '|' + period : ''}`;
     const push = (phase: Phase, at: Date) => {
       const d = describeEdge(r.predicate, dir, phase, name, r.value, label);
       const atIso = iso(at);

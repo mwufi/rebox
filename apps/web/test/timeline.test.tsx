@@ -125,7 +125,7 @@ describe('EntityPage timeline and wiki', () => {
     expect(items[2]!.querySelector('time')!.textContent).toBe('');
     await userEvent.click(within(items[0]!).getByRole('button', { name: /^Source:.* and 1 more$/ }));
     const panel = await screen.findByRole('dialog', { name: /^Source:/ });
-    expect(within(panel).getByText('2 sources agree')).toBeTruthy();
+    expect(within(panel).getByText('2 sources')).toBeTruthy();
     expect(within(panel).getByRole('link', { name: 'example.com' }).getAttribute('href')).toBe('https://example.com/post');
   });
 
@@ -144,8 +144,8 @@ describe('EntityPage timeline and wiki', () => {
 
     await userEvent.click(within(wiki).getByRole('button', { name: 'Update' }));
     await waitFor(() => expect(within(wiki).getByText('New article.')).toBeTruthy());
-    const post = m.calls.find((c) => c.method === 'POST')!;
-    expect(post.url).toBe('/v0/entities/rbx%3Aperson%3Aodile/wiki');
+    const posts = m.calls.filter((c) => c.method === 'POST' && c.url !== '/v0/graph');
+    expect(posts.map((c) => c.url)).toEqual(['/v0/entities/rbx%3Aperson%3Aodile/wiki']);
     expect(within(wiki).getByRole('button', { name: 'Write again' })).toBeTruthy();
   });
 

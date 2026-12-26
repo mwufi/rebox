@@ -50,7 +50,7 @@ SOURCE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 @dataclass(frozen=True)
 class PutResult:
     key: str
-    skipped: bool  # content_hash unchanged since the last indexed version; nothing written
+    skipped: bool  # unchanged content, only its check time may advance
 
 
 @dataclass
@@ -134,6 +134,14 @@ class RawStore(ABC):
         """Store ``rec`` unless its content is unchanged; return the key."""
         known = self._indexed(rec.source, rec.external_id)
         if known and known[1] == rec.content_hash:
+            # The source confirmed this exact version. Keep the original archive and timestamp.
+            with self._view() as conn:
+                conn.execute(
+                    """update raw_record set checked_at = %s
+                         where layer_id = rebox_work_layer() and source = %s and external_id = %s
+                           and content_hash = %s and coalesce(checked_at, fetched_at) < %s""",
+                    (rec.fetched_at, rec.source, rec.external_id, rec.content_hash, rec.fetched_at),
+                )
             return PutResult(known[0], skipped=True)
         key = self._prefix + store_key(rec)
         self.write_bytes(key, rec.to_json().encode("utf-8"))
@@ -154,7 +162,7 @@ class RawStore(ABC):
                    values (%s, %s, %s, %s, %s)
                    on conflict (layer_id, source, external_id) do update
                      set content_hash = excluded.content_hash, store_key = excluded.store_key,
-                         fetched_at = excluded.fetched_at""",
+                         fetched_at = excluded.fetched_at, checked_at = null, attempted_at = null""",
                 (rec.source, rec.external_id, rec.content_hash, key, rec.fetched_at),
             )
 
@@ -230,7 +238,7 @@ class RawStore(ABC):
                            values (%s, %s, %s, %s, %s)
                            on conflict (layer_id, source, external_id) do update
                              set content_hash = excluded.content_hash, store_key = excluded.store_key,
-                                 fetched_at = excluded.fetched_at
+                                 fetched_at = excluded.fetched_at, checked_at = null, attempted_at = null
                            where raw_record.fetched_at < excluded.fetched_at""",
                         [(source, ext, v.content_hash, v.key, v.fetched_at) for ext, v in todo],
                     )

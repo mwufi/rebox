@@ -24,7 +24,7 @@ describe('starter templates', () => {
     const r = await t.get('/v0/templates');
     expect(r.status).toBe(200);
     expect(r.body.map((x: any) => x.id)).toEqual(['people', 'venture', 'community', 'research', 'books', 'blank']);
-    expect(r.body[4]).toMatchObject({ name: 'Authors and books', access: 'public', writes: 'reviewed', kinds: ['author', 'book', 'series', 'genre'] });
+    expect(r.body[4]).toMatchObject({ name: 'Authors and books', access: 'public', writes: 'reviewed', kinds: ['author', 'book', 'series', 'genre', 'poem', 'concept'] });
   });
 
   it.each(TEMPLATES)('$id: its vocabulary and every sample entry are accepted', async (template) => {
@@ -70,6 +70,42 @@ describe('starter templates', () => {
     expect((await t.owner`select id from template order by id`).map((r) => r.id)).toEqual(['people', 'venture']);
     const q = await t.post('/v0/query', { find: 'round', where: [{ attr: { predicate: 'amount', gte: 15e6 } }, { edge: { predicate: 'led', dir: 'in', to: 'rbx:fund:sample-saltmarsh-growth-iii' } }] }, admin);
     expect(q.body.results.map((r: any) => r.name).sort()).toEqual(['Larkspur Robotics Series A', 'Tidewater Labs Series A']);
+  });
+
+  it('builds an investor shortlist from round leads, participants and managers with the original proof', async () => {
+    await apply('venture', true);
+    const investors = { dir: 'in', predicates: ['led', 'took_part_in'] };
+    const managers = { dir: 'out', predicates: ['managed_by'] };
+    const q = await t.post('/v0/graph', {
+      op: 'discover', from: { find: 'round', where: [{ attr: { predicate: 'stage', eq: 'Seed' } }] },
+      paths: [[investors], [investors, managers]], kinds: ['person', 'company'],
+    }, admin);
+    expect(q.status, JSON.stringify(q.body)).toBe(200);
+    expect(q.body.results.map((r: any) => r.entity.name).sort()).toEqual(['Pebble Ventures', 'Ruth Abernathy-Lowe', 'Saltmarsh Capital']);
+    expect(q.body.results.find((r: any) => r.entity.name === 'Saltmarsh Capital').facts.map((f: any) => f.predicate))
+      .toEqual(['stage', 'led', 'managed_by']);
+    const company = await t.post('/v0/graph', {
+      op: 'discover', from: 'rbx:company:sample-brightkiln',
+      paths: [[{ dir: 'out', predicates: ['raised'] }, investors]],
+    }, admin);
+    expect(company.body.results.map((r: any) => r.entity.name).sort()).toEqual(['Pebble Fund II', 'Saltmarsh Growth III']);
+    expect(company.body.truncated).toBe(false);
+  });
+
+  it('uses the same paths to find literature and its authors from a theme', async () => {
+    await apply('books', true);
+    const related = { dir: 'in', predicates: ['explores'] };
+    const query = { op: 'discover', from: 'rbx:concept:sample-isolation', paths: [[related], [related, { dir: 'in', predicates: ['composed', 'wrote'] }]] };
+    const q = await t.post('/v0/graph', query, admin);
+    expect(q.status, JSON.stringify(q.body)).toBe(200);
+    expect(q.body.results.map((r: any) => r.entity.name)).toEqual(expect.arrayContaining(['Edgar Allan Poe', 'The Raven', 'Mary Shelley', 'Frankenstein']));
+    const works = await t.post('/v0/graph', { ...query, paths:[[related]],include:[{dir:'in',predicates:['wrote','composed']}] },admin);
+    expect(works.body.results.find((r: any) => r.entity.name === 'The Raven')).toMatchObject({
+      facts:[{predicate:'explores'}], context:[{predicate:'composed',subject:{name:'Edgar Allan Poe'}}],
+    });
+    const partial = await t.post('/v0/graph', { ...query, limit: 1 }, admin);
+    expect(partial.body.truncated).toBe(true);
+    expect(partial.body.results).toHaveLength(1);
   });
 
   it('keeps who can read when the owner chose it before the template', async () => {

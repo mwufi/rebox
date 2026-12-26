@@ -16,6 +16,9 @@ const find = (path: string) => ENDPOINTS.flatMap((g) => g.list).find((e) => e.pa
 it('writes curl commands a shell reads as meant', () => {
   expect(curlOf(find('/v0/search'), 'https://g.example', x)).toBe(`curl -s 'https://g.example/v0/search?q=O'\\''Neill&kind=company&limit=5'`);
   expect(curlOf(find('/v0/query'), 'https://g.example', x)).toContain(`"name":"O'\\''Neill"`);
+  expect(curlOf(find('/v0/graph'), 'https://g.example', x)).toContain('"op":"similar"');
+  expect(curlOf(find('/v0/evidence'), 'https://g.example', x)).toContain('"predicate":"name"');
+  expect(curlOf(find('/v0/resolve'), 'https://g.example', x)).toContain('"kind":"company"');
   expect(curlOf(find('/v0/admin/split'), 'https://g.example', x)).toContain('Bearer $TOKEN');
   expect(curlOf(find('/v0/admin/review/:id/dismiss'), 'https://g.example', x)).toMatch(/^curl -s -X POST /);
 });
