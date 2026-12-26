@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end test of a self-hosted server, with the real images and nothing mocked:
 # install, first owner, backup, restore over live data and onto an empty machine, HTTPS,
-# an upgrade that breaks and its rollback, and data saved by an older version.
+# an upgrade that is interrupted or breaks and its rollback, and data saved by an older version.
 # Needs Docker and Node. Everything it makes is named rebox-e2e-* and removed at the end.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,7 +20,7 @@ cleanup() {
     docker volume ls -q --filter "label=com.docker.compose.project=$p" | xargs -r docker volume rm >/dev/null
     docker network ls -q --filter "label=com.docker.compose.project=$p" | xargs -r docker network rm >/dev/null
   done
-  docker image rm ghcr.io/mwufi/rebox-api:e2e-one ghcr.io/mwufi/rebox-api:e2e-two >/dev/null 2>&1 || true
+  docker image rm ghcr.io/mwufi/rebox-api:e2e-one ghcr.io/mwufi/rebox-api:e2e-two ghcr.io/mwufi/rebox-api:e2e-three >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -113,23 +113,59 @@ restore_over_live_data() {
   same "a broken backup changes nothing" "Jane Austen" "$(name_of rbx:person:e2e-austen)"
 }
 
+upgrade_that_stops() {
+  echo "── an upgrade whose backup fails, or that somebody interrupts"
+  local out script="$home/versions/e2e-one/deploy/backup.sh" upgrade
+  place "$home" e2e-two
+  echo 'select no_such_function();' >"$home/versions/e2e-two/db/migrations/9999_broken.sql"
+  mv "$script" "$work/backup.sh"
+  echo 'echo "no space left" >&2; exit 1' >"$script"
+  if out="$("$home/rebox" upgrade e2e-two 2>&1)"; then fail "an upgrade went on without its backup"; fi
+  has "an upgrade says the server is offline" "$out" "The server is offline until the upgrade is done"
+  has "without a backup it stops, and starts the server again" "$out" "the server is running again"
+  same "which is still the old version" e2e-one "$(card version)"
+
+  rm "$script"
+  echo 'trap "exit 1" TERM INT; sleep 300 & wait' >"$script"
+  set -m # a process group of its own, as in a terminal
+  "$home/rebox" upgrade e2e-two >"$work/stopped" 2>&1 &
+  upgrade=$!
+  set +m
+  for _ in $(seq 120); do
+    if docker ps --format '{{.Names}}' | grep -q "^$REBOX_PROJECT-backup-run-"; then break; fi
+    sleep 0.5
+  done
+  same "no change is accepted during the backup" 000 "$(status "http://localhost:$port/health")"
+  kill -TERM -- "-$upgrade"
+  if wait "$upgrade"; then fail "an interrupted upgrade reported success"; fi
+  has "an interrupted upgrade starts the server again" "$(cat "$work/stopped")" "the server is running again"
+  same "and the old version answers, with its data" Shelf "$(name_of "$list" "$token")"
+  rm "$script"
+  mv "$work/backup.sh" "$script"
+}
+
 upgrade_and_rollback() {
   echo "── an upgrade that breaks, and its rollback"
   local out
-  place "$home" e2e-two
-  echo 'select no_such_function();' >"$home/versions/e2e-two/db/migrations/9999_broken.sql"
   if out="$("$home/rebox" upgrade e2e-two 2>&1)"; then fail "a broken upgrade reported success"; fi
   has "a broken upgrade says how to go back" "$out" './rebox rollback'
+  if out="$("$home/rebox" upgrade e2e-two 2>&1)"; then fail "a broken upgrade reported success the second time"; fi
+  has "the same upgrade can be tried again" "$out" "Trying again"
   "$home/rebox" rollback --yes
   same "rollback brings the old version back" e2e-one "$(card version)"
   same "and its data" Shelf "$(name_of "$list" "$token")"
-  rm "$home/versions/e2e-two/db/migrations/9999_broken.sql"
-  echo "insert into predicate (id, subject_kinds, cardinality, meta) values ('brand_new', '{person}', 'one', '{}') on conflict do nothing;" >>"$home/versions/e2e-two/db/seed/0001_vocabulary.sql"
-  docker image rm -f ghcr.io/mwufi/rebox-api:e2e-two >/dev/null
-  "$home/rebox" upgrade e2e-two
-  same "a good upgrade switches version" e2e-two "$(card version)"
+
+  if "$home/rebox" upgrade e2e-two >/dev/null 2>&1; then fail "a broken upgrade reported success"; fi
+  place "$home" e2e-three
+  echo "insert into predicate (id, subject_kinds, cardinality, meta) values ('brand_new', '{person}', 'one', '{}') on conflict do nothing;" >>"$home/versions/e2e-three/db/seed/0001_vocabulary.sql"
+  "$home/rebox" upgrade e2e-three
+  same "a good version starts after a broken one" e2e-three "$(card version)"
   same "and keeps the data" Shelf "$(name_of "$list" "$token")"
   has "an upgrade adds what is new in the graph's template" "$(call GET /v0/predicates "" )" '"brand_new"'
+  has "an upgrade that worked is not done again" "$("$home/rebox" upgrade e2e-three)" "Already on e2e-three"
+  "$home/rebox" rollback --yes
+  same "rollback leads to the last version that worked, not to the broken one" e2e-one "$(card version)"
+  same "with its data" Shelf "$(name_of "$list" "$token")"
 }
 
 empty_machine() {
@@ -196,6 +232,7 @@ has "the port can be changed later" "$("$home/rebox" up --port $port)" "http://l
 (home="$work/b" port=3900 REBOX_PROJECT=rebox-e2e-b && empty_machine) >"$work/b.log" 2>&1 &
 other=$!
 restore_over_live_data
+upgrade_that_stops
 upgrade_and_rollback
 rc=0
 wait "$other" || rc=1
