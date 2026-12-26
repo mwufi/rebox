@@ -5,7 +5,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { entityPath } from '../components/bits';
 import { displayName } from '../lib/format';
 import { useTitle } from '../lib/hooks';
-import { Avatar, Button, ButtonLink, EmptyState, IconButton, Menu, OptionTag, PageHeader, PrivateMark, Select, SidePanel, SpaceIcon, Tooltip, toast } from '../ui';
+import { Avatar, Button, ButtonLink, EmptyState, IconButton, Menu, OptionTag, PageHeader, PrivateMark, Select, SidePanel, SpaceIcon, Tooltip } from '../ui';
 import { AddCard } from './AddCard';
 import type { Board, Card, Pipeline, Stage } from './client';
 import { CopyToMine } from './CopyEntries';
@@ -14,6 +14,7 @@ import { ageText, dayText, isOverdue, moneyText } from './format';
 import { useSaveCard, type CardWas, type SaveCard } from './saveCard';
 import { ShortlistTable } from './Shortlist';
 import { attempt, fieldsOf, personName, spacePath, useCrm, useLoaded, useMe, usePeople } from './space';
+import { takeOff } from './takeOff';
 import { EditMoney, EditText, FieldEditor, PersonPic, PersonPicker } from './values';
 
 /** The board after a card moves: before another card, or last in the stage. */
@@ -111,9 +112,7 @@ function CardDetails({ card, pipeline, onClose, onSave }: { card: Card; pipeline
   const list = pipeline.layout === 'list';
   const save = (patch: CardWas, was?: CardWas) => void onSave(card, patch, was);
   const remove = async () => {
-    if (!(await attempt(() => crm.removeCards([card.id])))) return;
-    onClose();
-    toast(`${displayName(card.entity)} taken off ${pipeline.name}`);
+    if (await takeOff(crm, [card.id], displayName(card.entity), pipeline.name)) onClose();
   };
   return (
     <SidePanel

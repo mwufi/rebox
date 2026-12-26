@@ -2,12 +2,13 @@
 import { ListPlus, ListX } from 'lucide-react';
 import { useState } from 'react';
 import { displayName, plural } from '../lib/format';
-import { Button, DataTable, EmptyState, toast, type DataColumn, type DataRow, type TableSort } from '../ui';
+import { Button, DataTable, EmptyState, type DataColumn, type DataRow, type TableSort } from '../ui';
 import type { Board, Card, CardPatch, Pipeline } from './client';
 import { dayText } from './format';
 import type { CardWas, SaveCard } from './saveCard';
-import { attempt, fieldsOf, personName, useCrm, usePeople } from './space';
+import { fieldsOf, personName, useCrm, usePeople } from './space';
 import { TYPES } from './table';
+import { takeOff } from './takeOff';
 
 const patchOf = (column: string, value: unknown): CardPatch & CardWas =>
   column === 'stage' ? { stage: value as string } : column === 'owner' ? { owner: value as string | null } : column === 'value' ? { value: value as number | null } : { values: { [column]: value ?? null } };
@@ -64,9 +65,7 @@ export function ShortlistTable({ pipeline, cards, board, save, onOpen, onCopy }:
       });
   const picked = (ids: ReadonlySet<string>) => cards.filter((c) => ids.has(c.id));
   const remove = async (ids: ReadonlySet<string>, clear: () => void) => {
-    if (!(await attempt(() => crm.removeCards([...ids])))) return;
-    clear();
-    toast(`${plural(ids.size, 'entry', 'entries')} taken off ${pipeline.name}`);
+    if (await takeOff(crm, [...ids], plural(ids.size, 'entry', 'entries'), pipeline.name)) clear();
   };
   return (
     <DataTable

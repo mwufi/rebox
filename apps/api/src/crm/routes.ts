@@ -10,7 +10,7 @@ import type { Tx } from '../db.js';
 import { badRequest } from '../errors.js';
 import { identityOf } from '../identity.js';
 import { openSpace, type Space } from './access.js';
-import { addCard, addCards, board, deleteCards, updateCards } from './cards.js';
+import { addCard, addCards, board, deleteCards, restoreCards, updateCards } from './cards.js';
 import { addEntry, entryPanel, entryPatch, patchEntry, reconcile, removeEntries } from './entries.js';
 import { editFacts } from './facts.js';
 import { exportCsv, exportJson } from './export.js';
@@ -146,7 +146,11 @@ export function crmRoutes({ audit, db, vocab, writer }: RouteDeps) {
   });
   app.post('/v0/crm/:space/cards/remove', async (c) => {
     const body = await json(c);
-    return c.json({ deleted: await within(c, (tx, s) => deleteCards(tx, s, parse(cardIds, body).ids)) });
+    return c.json({ deleted: await within(c, (tx, s) => deleteCards(tx, s, parse(cardIds, body).ids)), restorable: true });
+  });
+  app.post('/v0/crm/:space/cards/restore', async (c) => {
+    const body = await json(c);
+    return c.json(await within(c, (tx, s) => restoreCards(tx, s, parse(cardIds, body).ids)));
   });
 
   app.post('/v0/crm/:space/entries', async (c) => {

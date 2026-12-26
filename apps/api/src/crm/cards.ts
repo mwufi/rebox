@@ -2,13 +2,13 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Tx } from '../db.js';
-import type { EntityRef } from '../entities.js';
+import { canonicalIds, type EntityRef } from '../entities.js';
 import { ApiError, badRequest, conflict, notFound } from '../errors.js';
 import type { Space } from './access.js';
 import { refsWithLabels, track } from './entries.js';
 import { getPipeline, loadFields, peopleIndex, spacePeople, type Stage } from './settings.js';
 import { accountId, entityIdParam, idParam, label, logEvents, newId, parse, type EventInput } from './util.js';
-import { loadValues, parseValues, saveValues } from './values.js';
+import { entriesIn, holdsEntries, loadValues, parseValues, saveValues, type Field } from './values.js';
 
 export interface Card {
   id: string;
@@ -287,11 +287,77 @@ async function placeAt(tx: Tx, stage: string, card: string, before: string | nul
   return placeAt(tx, stage, card, before, false);
 }
 
+/** What a removed card was, kept in its event for `restoreCards`. */
+interface Removed {
+  pipeline: string;
+  stage: string;
+  title: string | null;
+  value: number | null;
+  owner: string | null;
+  position: number;
+  stage_since: string;
+  import_id: string | null;
+  created_by: string;
+  created_at: string;
+  values: Record<string, unknown>;
+}
+
 export async function deleteCards(tx: Tx, s: Space, ids: readonly string[]): Promise<number> {
-  await tx`delete from crm_value where layer_id = ${s.layer} and subject = any(${[...ids]}::text[])`;
-  const gone = await tx<{ id: string; entity_id: string; name: string }[]>`
-    delete from crm_card c using crm_pipeline p where p.id = c.pipeline_id and c.layer_id = ${s.layer} and c.id = any(${[...ids]}::text[])
-    returning c.id, c.entity_id, p.name`;
-  await logEvents(tx, s, gone.map((g) => ({ entity: g.entity_id, card: g.id, verb: 'card_removed', data: { pipeline_name: g.name } })));
+  const cards = await tx<{ id: string; entity_id: string; name: string; was: Omit<Removed, 'values'> }[]>`
+    select c.id, c.entity_id, p.name, jsonb_build_object(
+      'pipeline', c.pipeline_id, 'stage', c.stage_id, 'title', c.title, 'value', c.value, 'owner', c.owner, 'position', c.position,
+      'stage_since', c.stage_since, 'import_id', c.import_id, 'created_by', c.created_by, 'created_at', c.created_at) as was
+    from crm_card c join crm_pipeline p on p.id = c.pipeline_id
+    where c.layer_id = ${s.layer} and c.id = any(${[...ids]}::text[]) order by c.id for update of c`;
+  // Read after the lock: a teammate who was still writing has finished.
+  const gone = cards.map((c) => c.id);
+  const values = await loadValues(tx, s, gone);
+  await tx`delete from crm_value where layer_id = ${s.layer} and subject = any(${gone}::text[])`;
+  await tx`delete from crm_card where layer_id = ${s.layer} and id = any(${gone}::text[])`;
+  await logEvents(tx, s, cards.map((c) => ({ entity: c.entity_id, card: c.id, verb: 'card_removed', data: { pipeline_name: c.name, was: { ...c.was, values: values.get(c.id) } } })));
   return gone.length;
+}
+
+/**
+ * Puts removed cards back as they were. A stage that is gone since becomes the first one, and a field,
+ * option or entry that is gone is left out. On a list, an entry somebody added again stays as it is.
+ */
+export async function restoreCards(tx: Tx, s: Space, ids: readonly string[]): Promise<{ restored: number; already: number }> {
+  const wanted = [...new Set(ids)];
+  const rows = await tx<{ id: string; entity_id: string; was: Removed }[]>`
+    select distinct on (card_id) card_id as id, entity_id, data->'was' as was from crm_event
+    where layer_id = ${s.layer} and card_id = any(${wanted}::text[]) and verb = 'card_removed' and data ? 'was'
+    order by card_id, at desc, id desc`;
+  if (rows.length !== wanted.length) throw notFound('no such removed card');
+  const fields = await loadFields(tx, s);
+  let restored = 0;
+  for (const pipelineId of [...new Set(rows.map((r) => r.was.pipeline))].sort()) {
+    const pipeline = await getPipeline(tx, s, pipelineId);
+    await lockPipeline(tx, pipelineId);
+    const there = await tx<{ id: string; entity_id: string }[]>`
+      select id, entity_id from crm_card where pipeline_id = ${pipelineId} and (id = any(${wanted}::text[]) or entity_id = any(${rows.map((r) => r.entity_id)}::text[]))`;
+    const back = rows.filter((r) => r.was.pipeline === pipelineId && !there.some((c) => c.id === r.id || (pipeline.layout === 'list' && c.entity_id === r.entity_id)));
+    if (back.length === 0) continue;
+    const cards = back.map(({ id, entity_id, was: { values: _, ...was } }) => ({ ...was, id, entity_id, stage: (pipeline.stages.find((st) => st.id === was.stage) ?? pipeline.stages[0]!).id }));
+    await tx`
+      insert into crm_card (id, layer_id, pipeline_id, stage_id, entity_id, title, value, owner, position, stage_since, import_id, created_by, created_at)
+      select x.id, ${s.layer}, ${pipelineId}, x.stage, x.entity_id, x.title, x.value, x.owner, x.position, x.stage_since, x.import_id, x.created_by, x.created_at
+      from jsonb_to_recordset(${tx.json(cards as never)}::jsonb) as x(id text, stage text, entity_id text, title text, value numeric, owner text, position float8,
+        stage_since timestamptz, import_id text, created_by text, created_at timestamptz)`;
+    const held = back.flatMap((r) => fields.filter((f) => f.pipeline_id === pipelineId && r.was.values[f.id] !== undefined).map((field) => ({ field, subject: r.id, value: r.was.values[field.id] })));
+    const entries = await canonicalIds(tx, held.flatMap((v) => (holdsEntries(v.field.type) ? entriesIn(v.value) : [])));
+    await saveValues(tx, s, held.map((v) => ({ ...v, value: stillThere(v.field, v.value, entries) })));
+    await logEvents(tx, s, back.map((r) => ({ entity: r.entity_id, card: r.id, verb: 'card_restored', data: { pipeline: pipelineId, pipeline_name: pipeline.name } })));
+    restored += back.length;
+  }
+  return { restored, already: wanted.length - restored };
+}
+
+function stillThere(field: Field, value: unknown, entries: ReadonlyMap<string, string>): unknown {
+  const choice = field.type === 'select' || field.type === 'multi_select';
+  if (!choice && !holdsEntries(field.type)) return value;
+  const has = (id: string) => (choice ? field.options.some((o) => o.id === id) : entries.has(id));
+  if (!Array.isArray(value)) return has(value as string) ? value : null;
+  const kept = value.filter(has);
+  return kept.length ? kept : null;
 }
