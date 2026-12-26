@@ -327,3 +327,27 @@
     margin-left: 0;
   }
 }
+.explore-ask {
+  padding: 22px 0 0;
+}
+.explore-field.question {
+  max-width: 560px;
+}
+/* Which file a question came in helps to choose it, and not after that. */
+.explore-field.question .select .muted {
+  display: none;
+}
+.explore-note {
+  max-width: 75ch;
+  margin-top: 10px;
+  color: var(--ink-2);
+  font-size: var(--t-sm);
+}
+.explore-help {
+  color: var(--ink-3);
+  font-size: var(--t-sm);
+}
+.explore-warning ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
