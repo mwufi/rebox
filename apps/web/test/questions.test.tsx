@@ -218,3 +218,39 @@ describe('what was kept keeps its meaning', () => {
     expect(screen.queryByRole('tab', { name: 'Questions' })).toBeNull();
   });
 });
+
+describe('on the page of an entry', () => {
+  const page = (id: string, facts: EntityView['facts'] = []): EntityView => ({ ...asRef(id), merged_from: [], facts, incoming: [] });
+  const poem = page('rbx:poem:raven', [fact({ predicate: 'explores', subject: asRef('rbx:poem:raven'), object: asRef('rbx:concept:loss') })]);
+
+  it('asks about that entry, in place of the built-in section that asks the same', async () => {
+    const { asked } = open('/e/rbx:poem:raven', [installed(file('works.json'))], { view: poem });
+    const section = await screen.findByRole('region', { name: 'Works with the same themes' });
+    expect(within(section).getByText('What was found')).toBeTruthy();
+    expect(asked()).toEqual([{ op: 'similar', from: 'rbx:poem:raven', predicates: ['explores'], kinds: ['book', 'poem'] }]);
+    expect(screen.queryByText('Shared themes')).toBeNull();
+    const all = new URLSearchParams(within(section).getByRole('link', { name: 'See all' }).getAttribute('href')!.split('?')[1]);
+    expect(Object.fromEntries(all)).toEqual({ op: 'ask', q: 'works_by_theme.similar_works', v: 'r1', 'in.work': 'rbx:poem:raven' });
+  });
+
+  it('asks for what the page cannot know', async () => {
+    const { asked } = open('/e/rbx:startup:bracken', [installed(file('ventures.json'))], { view: page('rbx:startup:bracken') });
+    const section = await screen.findByRole('region', { name: 'Shared backers' });
+    expect(asked()).toEqual([]);
+    await userEvent.type(within(section).getByRole('combobox', { name: 'Compare with' }), 'lin');
+    await userEvent.click(await screen.findByText('Linden'));
+    expect(await within(section).findByText('What was found')).toBeTruthy();
+    expect(asked()).toEqual([FILLED[0]!.request]);
+  });
+
+  it('keeps the built-in section, and takes no room for nothing', async () => {
+    open('/e/rbx:poem:raven', [installed(file('ventures.json'))], { view: poem });
+    expect(await screen.findByText('Shared themes')).toBeTruthy();
+    expect(screen.queryByText('Shared backers')).toBeNull();
+    cleanup();
+    clearCache();
+    open('/e/rbx:poem:raven', [installed(file('works.json'))], { view: poem, empty: true });
+    await screen.findByText('Find similar');
+    await waitFor(() => expect(screen.queryByText('Works with the same themes')).toBeNull());
+  });
+});
