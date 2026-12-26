@@ -321,6 +321,38 @@ export type GraphQuestion =
   | ({ op: 'discover'; include?: GraphStep[] } & Pick<Query, 'find' | 'where' | 'cursor' | 'limit'>)
   | { op: 'monitor'; network: { list: string } | { ids: string[] } | (Walk & { depth?: number }); predicate: string;
       event: 'started' | 'ended' | 'updated'; since?: string; during?: GraphDates; limit?: number };
+/** What the server can watch while no browser is open (CONTRACTS §29). */
+export interface FollowQuestion {
+  op: 'monitor';
+  network: { list: string };
+  predicate: string;
+  event: 'started' | 'ended';
+  during: { from?: string; to?: string };
+}
+export interface Monitor {
+  id: string;
+  question: FollowQuestion;
+  list: EntityRef | null;
+  state: 'active' | 'paused';
+  answer: 'waiting' | 'complete' | 'partial' | 'failed' | 'unavailable';
+  created_at: string;
+  checked_at: string | null;
+  /** Null when it cannot be told. */
+  unread: number | null;
+}
+export interface MonitorEvent {
+  id: string;
+  event_at: string;
+  noticed_at: string;
+  read: boolean;
+  entity: EntityRef;
+  facts: Fact[];
+}
+export interface MonitorEvents {
+  monitor: Monitor;
+  events: MonitorEvent[];
+  next: string | null;
+}
 export interface GraphMatch {
   entity: EntityRef;
   related?: EntityRef;
@@ -932,6 +964,15 @@ export function createClient(opts: ClientOptions = {}) {
     undoPage: (id: string) => call<PageView>('POST', `/v0/views/${enc(id)}/undo`, { body: {} }),
     deletePage: (id: string) => call<{ deleted: string }>('DELETE', `/v0/views/${enc(id)}`),
     runBlock: (body: { block: PageBlock; tz?: string; cursor?: string }, o: Sig = {}) => call<BlockAnswer | (GraphAnswer & { next?: null })>('POST', '/v0/views/run', { body, ...o }),
+
+    // ── What the server watches for you (§29) ──
+    monitors: (o: Sig = {}) => call<{ monitors: Monitor[] }>('GET', '/v0/me/monitors', o),
+    startMonitor: (question: FollowQuestion) => call<Monitor>('POST', '/v0/me/monitors', { body: { question } }),
+    pauseMonitor: (id: string, paused: boolean) => call<Monitor>('PATCH', `/v0/me/monitors/${enc(id)}`, { body: { paused } }),
+    stopMonitor: (id: string) => call<{ deleted: number }>('DELETE', `/v0/me/monitors/${enc(id)}`),
+    monitorEvents: (id: string, p: { unread?: boolean; limit?: number; cursor?: string } & Sig = {}) =>
+      call<MonitorEvents>('GET', `/v0/me/monitors/${enc(id)}/events${qs({ unread: p.unread ? 'true' : undefined, limit: p.limit, cursor: p.cursor })}`, p),
+    markEvents: (id: string, events: string[], read: boolean) => call<Monitor>('POST', `/v0/me/monitors/${enc(id)}/read`, { body: { events, read } }),
 
     // ── Your own layers (§16) ──
     writeMine: (layer: string, claims: MyClaim[]) => call<{ written: number; minted: number }>('POST', '/v0/me/claims', { body: { layer, claims } }),

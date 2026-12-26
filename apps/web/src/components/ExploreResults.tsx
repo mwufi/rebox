@@ -96,7 +96,7 @@ function Entry({ entity }: { entity: EntityRef }) {
   );
 }
 
-function Proof({ fact: f, names }: { fact: Fact; names: Labels }) {
+export function Proof({ fact: f, names }: { fact: Fact; names: Labels }) {
   const when = factWhen(f);
   const context = [f.object && edgeProps(f.value), when.current ? `${when.text} present` : when.text]
     .filter(Boolean)
