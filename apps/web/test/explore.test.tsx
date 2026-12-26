@@ -200,6 +200,11 @@ describe('a row', () => {
     return (await screen.findAllByRole('button', { name: /Joy/ }))[0]!;
   };
 
+  it('says what matched when it has nothing related, though others do', async () => {
+    expect((await row('discover', {})).textContent).toContain('Bay');
+    expect(screen.getByRole('button', { name: /Finn/ }).textContent).toContain('Joy');
+  });
+
   it('gives no end to an overlap that goes on', async () => {
     const now = { ...work, valid_to: null };
     const button = await row('overlap', { related: peer, overlap: { from: '2022-02-01T00:00:00.000Z', to: clock }, facts: [now, now] });

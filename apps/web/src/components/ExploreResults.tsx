@@ -89,7 +89,7 @@ function columns(a: GraphAnswer, preset: string, names: Labels): [string, string
         ];
       }
       if (preset === 'custom' && a.results.some((m) => m.context?.length)) {
-        return ['Related', 'Type', (m) => [related(m).join(', ') || '—', titled(kindLabel(m.entity.kind, 1))]];
+        return ['Related', 'Type', (m) => [related(m).join(', ') || others(m).slice(0, 2).join(', ') || '—', titled(kindLabel(m.entity.kind, 1))]];
       }
       return [
         preset === 'themes' ? 'Theme' : preset === 'authors' ? 'Author' : 'Matched on',
