@@ -7,13 +7,13 @@ import { sentence } from '../../lib/signin';
 import { Button, EmptyState, Input, Popover, toast } from '../../ui';
 import { useLoad } from '../../lib/load';
 
-const linesOf = (s: Suggestion): ChangeLine[] =>
+export const linesOf = (s: Pick<Suggestion, 'changes'>): ChangeLine[] =>
   s.changes.map((c) => {
     const said = { value: c.value, valid_from: c.valid_from, valid_to: c.valid_to };
     return { subject: c.subject, predicate: c.predicate, object: c.object, before: c.op === 'remove' ? (c.current ?? said) : c.current, after: c.op === 'remove' ? null : said };
   });
 
-function Why({ suggestion: s }: { suggestion: Suggestion }) {
+export function Why({ suggestion: s }: { suggestion: Pick<Suggestion, 'note' | 'source'> }) {
   return (
     <>
       {s.note && <p className="note">{s.note}</p>}
@@ -101,7 +101,7 @@ export function Suggestions({ page, error, onPage, onDecided }: { page?: Suggest
           <li key={s.id} aria-label={`Suggestion ${s.id}`}>
             <div className="queue-main">
               <p className="queue-by">
-                <b>{s.author.name ?? s.author.id}</b> <span className="muted">{relativeTime(s.created_at)}</span>
+                <b>{s.author.name ?? s.author.id}</b> {s.via && <span className="muted">with {s.via} </span>}<span className="muted">{relativeTime(s.created_at)}</span>
               </p>
               <Changes lines={linesOf(s)} />
               <Why suggestion={s} />

@@ -10,6 +10,10 @@ Open **Explore**. Pick a search, select a result, and follow the facts behind it
 
 **Exploring literature.** In Discover → Works by theme, choose Isolation. Compare the authors, then open a work and choose **Find similar**. In the sample, *The Raven* and *Frankenstein* connect through Isolation. Use Works by author to start on the other side. The Authors and books template includes `composed`, `collected_in`, `explores` and `related_idea`. Themes are interpretive claims and can carry their own sources.
 
+## Edits by telling an assistant
+
+Tell an assistant what changed: "Sarah left Stripe in May and started a company called Tern". If it is connected under **Settings → Assistants** and allowed to suggest changes, it looks up the entries and proposes the changes as one set. Nothing changes yet. Open **Review → From assistants**, clear the lines that are wrong and approve the rest. You see who each set would be visible to, and what the graph says now. **Undo** takes back what you published or added for your team, and the history of an entry says which assistant helped.
+
 ## Views from questions
 
 Next to **Views** in the sidebar, choose **+** and write down what you want to know. Copy it to an assistant that is connected under **Settings → Assistants** and allowed to make views, or just ask it: "show me views for these questions". It makes one page with a block for each question: a number, table, board, timeline, chart or graph. The page stays up to date as the graph changes.

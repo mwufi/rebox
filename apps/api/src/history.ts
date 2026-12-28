@@ -27,6 +27,8 @@ export interface EditEvent {
   at: string;
   by: Author;
   approved_by: Author | null;
+  /** The assistant that proposed it to them. */
+  via: string | null;
   layer: string;
   note: string | null;
   suggestion_id: number | null;
@@ -77,7 +79,7 @@ async function editEvents(tx: Tx, page: Page, filter: { entities?: readonly stri
   const about = filter.entities ? tx`and (e.subject = any(${[...filter.entities]}) or e.object_id = any(${[...filter.entities]}))` : tx``;
   const rows = await tx<
     {
-      action: string; t: string; actor: string; approved_by: string | null; layer_id: string; note: string | null; suggestion_id: string | null;
+      action: string; t: string; actor: string; approved_by: string | null; via: string | null; layer_id: string; note: string | null; suggestion_id: string | null;
       undoes: string | null; undone: boolean; total: number; subject: string; predicate: string; object_id: string | null; before: State | null; after: State | null;
     }[]
   >`
@@ -91,7 +93,7 @@ async function editEvents(tx: Tx, page: Page, filter: { entities?: readonly stri
       from page join edit e on e.action = page.action
       where true ${about}
     )
-    select e.action, ${at(tx, 'e.last')}::text as t, e.actor, e.approved_by, e.layer_id, e.note, e.suggestion_id::text as suggestion_id, e.undoes,
+    select e.action, ${at(tx, 'e.last')}::text as t, e.actor, e.approved_by, e.via, e.layer_id, e.note, e.suggestion_id::text as suggestion_id, e.undoes,
            ${isUndone(tx, tx`e.action`)} as undone, e.total,
            e.subject, e.predicate, e.object_id, e.before, e.after
     from e where e.nth <= ${SHOWN}
@@ -108,7 +110,7 @@ async function editEvents(tx: Tx, page: Page, filter: { entities?: readonly stri
       e = {
         t: r.t,
         event: {
-          type: 'edit', id: r.action, at: isoOf(r.t), by: who(r.actor), approved_by: r.approved_by ? who(r.approved_by) : null,
+          type: 'edit', id: r.action, at: isoOf(r.t), by: who(r.actor), approved_by: r.approved_by ? who(r.approved_by) : null, via: r.via,
           layer: r.layer_id, note: r.note, suggestion_id: r.suggestion_id ? Number(r.suggestion_id) : null, undoes: r.undoes, undone: r.undone, changes: [], total: r.total,
         },
       };

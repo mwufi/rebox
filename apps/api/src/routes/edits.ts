@@ -14,13 +14,14 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, RouteDeps } from '../app.js';
 import { actorId, can, forbidden, onTeam, readView, requireCan, requireRole, type Principal } from '../auth.js';
-import { alreadyHere, changesBody, findExisting, noteText, prepare, publish, rehearse, showChanges, takenDownNames, type Changes } from '../changes.js';
+import { alreadyHere, changesBody, findExisting, noteText, prepare, publish, rehearse, showChanges, takenDownNames, type Changes, type Published } from '../changes.js';
 import { NO_VIEW, type Tx, type View } from '../db.js';
 import { PEOPLE_LAYER, type Author } from '../edits.js';
 import { canonicalIds, entityRefs } from '../entities.js';
 import { ApiError, badRequest, conflict, notFound } from '../errors.js';
 import { matchEntries } from '../match.js';
 import { entityHistory, findAction, recentEdits, undo } from '../history.js';
+import type { Vocab } from '../vocab.js';
 
 const STATUSES = ['open', 'accepted', 'declined', 'withdrawn'] as const;
 /** One person cannot bury the queue. */
@@ -43,11 +44,70 @@ interface SuggestionRow {
   decided_at: Date | null;
   reason: string | null;
   entities: Record<string, string> | null;
+  via: string | null;
 }
 
 /** A key opens the suggestions of its account only when it may make some. */
 function requireSuggester(p: Principal): void {
   if (p.app?.edits === 'none') throw forbidden('this app key does not change the public graph');
+}
+
+async function present(tx: Tx, rows: readonly SuggestionRow[], vocab: Vocab) {
+  const [shown, people] = await Promise.all([
+    showChanges(tx, rows.map((r) => r.changes), vocab),
+    tx<(Author & { avatar: string | null })[]>`
+      select id, name, avatar from account where id = any(${[...new Set(rows.flatMap((r) => [r.author, r.decided_by ?? r.author]))]}::text[])`,
+  ]);
+  const person = (id: string) => people.find((p) => p.id === id) ?? { id, name: null, avatar: null };
+  return rows.map((r, i) => ({
+    id: Number(r.id),
+    created_at: r.created_at.toISOString(),
+    author: person(r.author),
+    /** The assistant that worked it out for them. */
+    via: r.via,
+    note: r.note,
+    source: r.source,
+    status: r.status,
+    decided_by: r.decided_by ? person(r.decided_by) : null,
+    decided_at: r.decided_at?.toISOString() ?? null,
+    reason: r.reason,
+    changes: shown[i]!,
+  }));
+}
+
+export type Changed = ({ published: true } & Published) | { published: false; suggestion: Awaited<ReturnType<typeof present>>[number] };
+
+/**
+ * A person's change to the public graph: written at once, or filed for a steward, as far as they may.
+ * `via` is the assistant that proposed it to them.
+ */
+export async function changeGraph(deps: RouteDeps, p: Principal, read: () => Changes | Promise<Changes>, via: string | null = null): Promise<Changed> {
+  const { db, vocab, settings } = deps;
+  const allowed = can(p, (await settings.get()).writes);
+  if (!allowed.suggest && !allowed.publish) throw forbidden('this graph takes changes from its editors only');
+  const v = await vocab.get();
+  const change = prepare(await read(), v);
+  const found = await db.withView(PUBLIC, (tx) => findExisting(tx, change, v));
+  if (found.size) throw alreadyHere(found);
+  // Members are not told: they could use it to find out who was taken down.
+  if (onTeam(p) && !change.taken_down) {
+    const names = await db.withView(PUBLIC, (tx) => takenDownNames(tx, change, v));
+    if (names.length) throw new ApiError(409, 'taken_down', `${names.join(', ')}: an entry with this name was removed for good. Add it only if you know this is not the same one`);
+  }
+  if (allowed.publish) return { published: true, ...(await publish(deps, v, change, { userId: p.viewer!, meta: { via } })) };
+
+  if (!change.note && !change.source) throw badRequest('say where this comes from: a source address or a note');
+  await rehearse(deps, v, change, p.viewer!);
+  const suggestion = await db.withView(PUBLIC, async (tx) => {
+    await tx`select 1 from account where id = ${p.viewer} for update`;
+    const [{ n } = { n: 0 }] = await tx<{ n: number }[]>`select count(*)::int as n from suggestion where author = ${p.viewer} and status = 'open'`;
+    if (n >= MAX_OPEN) throw conflict(`you have ${n} suggestions waiting; wait until some are decided`);
+    const rows = await tx<SuggestionRow[]>`
+      insert into suggestion (author, changes, note, source, via)
+      values (${p.viewer}, ${tx.json(change as never)}, ${change.note ?? null}, ${change.source ?? null}, ${via}) returning *`;
+    return (await present(tx, rows, v))[0]!;
+  });
+  return { published: false, suggestion };
 }
 
 export function editRoutes(deps: RouteDeps) {
@@ -75,55 +135,11 @@ export function editRoutes(deps: RouteDeps) {
     return id;
   };
 
-  async function present(tx: Tx, rows: readonly SuggestionRow[]) {
-    const [shown, people] = await Promise.all([
-      showChanges(tx, rows.map((r) => r.changes), await vocab.get()),
-      tx<(Author & { avatar: string | null })[]>`
-        select id, name, avatar from account where id = any(${[...new Set(rows.flatMap((r) => [r.author, r.decided_by ?? r.author]))]}::text[])`,
-    ]);
-    const person = (id: string) => people.find((p) => p.id === id) ?? { id, name: null, avatar: null };
-    return rows.map((r, i) => ({
-      id: Number(r.id),
-      created_at: r.created_at.toISOString(),
-      author: person(r.author),
-      note: r.note,
-      source: r.source,
-      status: r.status,
-      decided_by: r.decided_by ? person(r.decided_by) : null,
-      decided_at: r.decided_at?.toISOString() ?? null,
-      reason: r.reason,
-      changes: shown[i]!,
-    }));
-  }
-
   app.post('/v0/edits', async (c) => {
     const p = c.get('principal');
     requireRole(p, 'user');
-    const allowed = can(p, (await settings.get()).writes);
-    if (!allowed.suggest && !allowed.publish) throw forbidden('this graph takes changes from its editors only');
-    const v = await vocab.get();
-    const change = prepare(await body(c, changesBody), v);
-    const found = await db.withView(PUBLIC, (tx) => findExisting(tx, change, v));
-    if (found.size) throw alreadyHere(found);
-    // Members are not told: they could use it to find out who was taken down.
-    if (onTeam(p) && !change.taken_down) {
-      const names = await db.withView(PUBLIC, (tx) => takenDownNames(tx, change, v));
-      if (names.length) throw new ApiError(409, 'taken_down', `${names.join(', ')}: an entry with this name was removed for good. Add it only if you know this is not the same one`);
-    }
-    if (allowed.publish) return c.json({ published: true, ...(await publish(deps, v, change, { userId: p.viewer! })) });
-
-    if (!change.note && !change.source) throw badRequest('say where this comes from: a source address or a note');
-    await rehearse(deps, v, change, p.viewer!);
-    const row = await db.withView(PUBLIC, async (tx) => {
-      await tx`select 1 from account where id = ${p.viewer} for update`;
-      const [{ n } = { n: 0 }] = await tx<{ n: number }[]>`select count(*)::int as n from suggestion where author = ${p.viewer} and status = 'open'`;
-      if (n >= MAX_OPEN) throw conflict(`you have ${n} suggestions waiting; wait until some are decided`);
-      const rows = await tx<SuggestionRow[]>`
-        insert into suggestion (author, changes, note, source)
-        values (${p.viewer}, ${tx.json(change as never)}, ${change.note ?? null}, ${change.source ?? null}) returning *`;
-      return (await present(tx, rows))[0]!;
-    });
-    return c.json({ published: false, suggestion: row }, 202);
+    const done = await changeGraph(deps, p, () => body(c, changesBody));
+    return c.json(done, done.published ? 200 : 202);
   });
 
   app.post('/v0/match', async (c) => {
@@ -207,7 +223,7 @@ export function editRoutes(deps: RouteDeps) {
           select * from suggestion where status = ${status} and (${everyone} or author = ${p.viewer})
             and (${before}::bigint is null or id < ${before}::bigint)
           order by id desc limit ${limit}`;
-        return { suggestions: await present(tx, rows), next: rows.length === limit ? rows.at(-1)!.id : null };
+        return { suggestions: await present(tx, rows, await vocab.get()), next: rows.length === limit ? rows.at(-1)!.id : null };
       }),
     );
   });
@@ -221,7 +237,7 @@ export function editRoutes(deps: RouteDeps) {
       await db.withView(PUBLIC, async (tx) => {
         const row = await load(tx, id);
         if (row.author !== p.viewer && !can(p, 'closed').review) throw notFound('no such suggestion');
-        return { ...(await present(tx, [row]))[0]!, entities: row.entities };
+        return { ...(await present(tx, [row], await vocab.get()))[0]!, entities: row.entities };
       }),
     );
   });
@@ -237,7 +253,7 @@ export function editRoutes(deps: RouteDeps) {
     if (!row) throw notFound('no such suggestion');
     return row;
   };
-  const answer = async (id: string) => db.withView(PUBLIC, async (tx) => (await present(tx, [await load(tx, id)]))[0]!);
+  const answer = async (id: string) => db.withView(PUBLIC, async (tx) => (await present(tx, [await load(tx, id)], await vocab.get()))[0]!);
 
   app.post('/v0/suggestions/:id/accept', async (c) => {
     const p = c.get('principal');
@@ -251,7 +267,7 @@ export function editRoutes(deps: RouteDeps) {
     if (row.status !== 'open') throw conflict('this suggestion has already been decided');
     const { entities, action } = await publish(deps, v, row.changes, {
       userId: row.author,
-      meta: { suggestion: id, approvedBy: actorId(p) },
+      meta: { suggestion: id, approvedBy: actorId(p), via: row.via },
       use,
       then: async (tx, _, made) => {
         await decide(tx, id, 'accepted', actorId(p));

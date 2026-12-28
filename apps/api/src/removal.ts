@@ -149,6 +149,12 @@ export async function takeDown(db: Db, vocab: Vocab, id: string, by: string, rea
         select 1 from jsonb_array_elements(changes -> 'changes') ch
         where ch #>> '{subject,id}' = any(${group}::text[]) or ch #>> '{object,id}' = any(${group}::text[]))
         or exists (select 1 from jsonb_each_text(coalesce(entities, '{}')) made where made.value = any(${group}::text[]))`;
+    await tx`
+      delete from proposal
+      where exists (
+        select 1 from jsonb_array_elements(changes -> 'changes') ch
+        where ch #>> '{subject,id}' = any(${group}::text[]) or ch #>> '{object,id}' = any(${group}::text[]))
+        or exists (select 1 from jsonb_each_text(made) m where m.value = any(${group}::text[]))`;
     await tx`delete from upstream_sent where entities && ${group}::text[] or remote_entity = any(${group}::text[])`;
     await tx`delete from held_identity where entity_id = any(${group}::text[]) or target = any(${group}::text[]) or candidates && ${group}::text[]`;
     await tx`delete from review_item where entity_ids && ${group}::text[]`;

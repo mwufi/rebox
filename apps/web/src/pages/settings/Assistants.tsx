@@ -20,7 +20,7 @@ function reachesOf(everyone: string, team: boolean): { sees: Reach; name: string
   ];
 }
 
-/** What to call an assistant, how much it sees, and whether it may add notes and make views. */
+/** What to call an assistant, how much it sees, and whether it may add notes, make views and suggest changes. */
 export function AssistantFields({ value, onChange }: { value: AssistantChoice; onChange: (value: AssistantChoice) => void }) {
   const { card } = useSession();
   const group = useId();
@@ -43,10 +43,10 @@ export function AssistantFields({ value, onChange }: { value: AssistantChoice; o
       </div>
       {value.sees !== 'everyone' && (
         <label className="check-line">
-          <Checkbox label="Let it add notes and make views" checked={value.writes} onChange={(writes) => onChange({ ...value, writes })} />
+          <Checkbox label="Let it add notes, make views and suggest changes" checked={value.writes} onChange={(writes) => onChange({ ...value, writes })} />
           <span>
-            Let it add notes and make views
-            <span className="muted small"> signed with your name and its own</span>
+            Let it add notes, make views and suggest changes
+            <span className="muted small"> Notes and views are signed with your name and its own. No fact changes until you approve it.</span>
           </span>
         </label>
       )}
@@ -153,7 +153,7 @@ function Row({ assistant: a, onEnded }: { assistant: Assistant; onEnded: () => v
         <span className="muted small">
           {a.from && `${a.from === 'localhost' ? 'On a computer' : a.from} · `}
           {a.last_used_at ? `Used ${relativeTime(a.last_used_at)}` : 'Not used yet'}
-          {a.writes && ' · can add notes and make views'}
+          {a.writes && ' · can add notes, make views and suggest changes'}
         </span>
       </span>
       <Audience space={a.sees === 'everyone' ? null : a.sees} label={reach.name} />
@@ -172,7 +172,7 @@ export function AssistantSettings() {
   return (
     <div className="settings-body">
       <section>
-        <p className="muted">Claude and other assistants can answer from this graph. Each sees only what you choose, and never changes what everyone sees.</p>
+        <p className="muted">Claude and other assistants can answer from this graph. Each sees only what you choose, and changes no fact unless you approve it.</p>
         {data.length > 0 && (
           <ul className="settings-list">
             {data.map((a) => (

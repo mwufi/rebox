@@ -10,6 +10,7 @@ import { LensSwitch } from '../components/Lens';
 import { AddServer, GraphTile, ServerSwitcher } from '../components/Servers';
 import { CrmNav } from '../crm';
 import { askAgain } from '../lib/hooks';
+import { useProposals } from '../lib/proposals';
 import { useLive } from '../lib/live';
 import { unreadText, useFollowed, useMonitorCounts } from '../lib/monitors';
 import { kindLabel } from '../lib/format';
@@ -50,11 +51,10 @@ export function GraphRail() {
 const count = (n: number | undefined) => (n === undefined ? '' : n.toLocaleString('en-US'));
 
 export function Sidebar({ onSearch }: { onSearch: () => void }) {
-  const { card, problem } = useSession();
+  const { problem } = useSession();
   const [params] = useSearchParams();
   const kinds = useKindCounts();
   const adding = useAddEntry();
-  const can = card?.you.can;
   return (
     <div className="sidebar">
       <div className="side-top">
@@ -98,13 +98,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
               <List size={16} aria-hidden />
               Lists
             </NavLink>
-            {can?.review && (
-              <NavLink to="/review" className="side-item">
-                <Inbox size={16} aria-hidden />
-                <span className="side-label">Review</span>
-                <span className="side-hint">{count(card?.you.waiting || undefined)}</span>
-              </NavLink>
-            )}
+            <ReviewLink />
           </div>
         </nav>
       )}
@@ -128,6 +122,21 @@ function InboxLink() {
           <span className="sr-only"> unread</span>
         </span>
       )}
+    </NavLink>
+  );
+}
+
+/** What waits for a decision of this person: as a steward, and on what their assistants propose. */
+function ReviewLink() {
+  const { card } = useSession();
+  const { proposals } = useProposals();
+  const steward = card?.you.can?.review;
+  if (!steward && !proposals?.length) return null;
+  return (
+    <NavLink to="/review" className="side-item">
+      <Inbox size={16} aria-hidden />
+      <span className="side-label">Review</span>
+      <span className="side-hint">{count((steward ? (card?.you.waiting ?? 0) : 0) + (proposals?.length ?? 0) || undefined)}</span>
     </NavLink>
   );
 }
