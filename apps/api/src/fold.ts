@@ -74,6 +74,8 @@ export interface FoldOptions {
   edgesOnly?: boolean;
   /** Only attributes (dir=out); the entity view folds edges separately with `foldEdgeGroups`. */
   attributesOnly?: boolean;
+  /** Fold only the claims (`c`) this holds for, as if there were no others. */
+  only?: Frag;
 }
 
 /** A position in a root's edge listing (see `PagedRow`). */
@@ -215,7 +217,8 @@ export async function foldFacts(tx: Tx, opts: FoldOptions): Promise<FoldedRow[]>
     : opts.attributesOnly || opts.except
       ? tx`(select id from predicate where id <> all(${[...(opts.except ?? [])]}::text[]) ${opts.attributesOnly ? tx`and object_kind is null` : tx``})`
       : null;
-  const kindFilter = edgesOnly ? tx`and c.object_id is not null` : opts.attributesOnly ? tx`and c.object_id is null` : tx``;
+  const only = opts.only ? tx`and ${opts.only}` : tx``;
+  const kindFilter = edgesOnly ? tx`and c.object_id is not null ${only}` : opts.attributesOnly ? tx`and c.object_id is null ${only}` : only;
   return tx<FoldedRow[]>`
     with ${prelude(tx, opts.roots)},
     cand as (

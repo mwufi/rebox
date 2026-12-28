@@ -1,5 +1,6 @@
 /** The server card (CONTRACTS §15). */
 import { Hono } from 'hono';
+import { COPY_FORMAT } from '../copy.js';
 import type { AppEnv, RouteDeps } from '../app.js';
 import { can, isMember, localIdPrefix, privateLayers, TEAM_ID_PREFIX } from '../auth.js';
 import { NO_VIEW } from '../db.js';
@@ -41,6 +42,7 @@ export function serverRoutes(deps: RouteDeps) {
     const me = await identity();
     return c.json({
       rebox: 'v0',
+      copy: COPY_FORMAT,
       id: me.id,
       key: me.key,
       name: s.name,

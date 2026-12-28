@@ -4,6 +4,7 @@
  * and applying the same answer twice changes nothing.
  */
 import { createHash } from 'node:crypto';
+import { BORROWED } from '../copy.js';
 import type { Tx } from '../db.js';
 import { canonicalIds } from '../entities.js';
 import { episode, foldFacts } from '../fold.js';
@@ -17,11 +18,16 @@ import type { Entry } from './client.js';
 export interface Copy {
   layer: string;
   worker: string;
+  /** Writes the names that graph has from others; it has no trust, so whoever names the entry wins. */
+  names: string;
+  /** The id of this server: what that graph has from here is not taken back. */
+  self: string;
   /** The address of the graph it is a copy of. */
   origin: string;
 }
 
 const kindOf = (id: string) => id.split(':')[1]!;
+const hashOf = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
 const mint = (id: string) => ({ mint: { id, kind: kindOf(id) } });
 /** The entry's own page there, so every fact leads back to where it came from. */
 export const pageOf = (origin: string, id: string) => `${origin}/e/${encodeURIComponent(id)}`;
@@ -39,8 +45,23 @@ function claimsOf(c: Copy, vocab: Vocab, e: Entry): object[] {
       value: f.value,
       valid_from: f.from ?? null,
       valid_to: f.to ?? null,
-      source_ref: one ? 'copy' : `copy:${createHash('sha256').update(JSON.stringify(f.value)).digest('hex').slice(0, 16)}`,
+      source_ref: one ? 'copy' : `copy:${hashOf(f.value)}`,
       evidence: [{ url: pageOf(c.origin, e.id) }, ...evidence],
+    }];
+  });
+}
+
+/** What to know an entry by that the graph there does not name itself. */
+function knownOf(c: Copy, vocab: Vocab, e: Entry): object[] {
+  return (e.known_as ?? []).flatMap((k) => {
+    const p = vocab.predicates.get(k.predicate);
+    if (!p || isEdge(p) || k.graph === c.self || !(p.id === 'name' || p.meta.identity)) return [];
+    return [{
+      subject: mint(e.id),
+      predicate: k.predicate,
+      value: k.value,
+      source_ref: p.cardinality === 'one' ? BORROWED : `${BORROWED}:${hashOf(k.value)}`,
+      evidence: [{ url: pageOf(c.origin, e.id) }],
     }];
   });
 }
@@ -71,7 +92,8 @@ export async function applyEntries(tx: Tx, c: Copy, vocab: Vocab, entries: reado
   const ids = entries.map((e) => e.id);
   const mints = entries.flatMap((e) => (e.merged_into ? [e.id, e.merged_into] : [e.id])).filter((id) => vocab.kinds.has(kindOf(id)));
   const { kept, written, skipped } = await writeCopied(tx, parseLayer(c.layer)!, c.worker, entries.flatMap((e) => claimsOf(c, vocab, e)), mints, vocab);
-  const now = new Set(kept.map((k) => keyOf({ source_ref: k.source_ref, subject: refId(k.subject), predicate: k.predicate, object_id: k.object ? refId(k.object) : null, value: k.value })));
+  const known = await writeCopied(tx, parseLayer(c.layer)!, c.names, entries.flatMap((e) => knownOf(c, vocab, e)), [], vocab);
+  const now = new Set([...kept, ...known.kept].map((k) => keyOf({ source_ref: k.source_ref, subject: refId(k.subject), predicate: k.predicate, object_id: k.object ? refId(k.object) : null, value: k.value })));
   const held = await tx<{ id: string; source_ref: string; subject: string; predicate: string; object_id: string | null; value: unknown }[]>`
     select c.id::text as id, c.source_ref, c.subject, c.predicate, c.object_id, c.value from unnest(${ids}::text[]) s(id) join claim c on c.subject = s.id
     where c.layer_id = ${c.layer}`;
@@ -80,7 +102,7 @@ export async function applyEntries(tx: Tx, c: Copy, vocab: Vocab, entries: reado
   await followMerges(tx, c, entries);
   await joinDuplicates(tx, c, vocab, ids);
   if (gone.length) deleted += await forget(tx, c, gone);
-  return { written, deleted, skipped };
+  return { written: written + known.written, deleted, skipped };
 }
 
 /** The entries of the copy between two ids that the page covering them did not have. */
@@ -92,6 +114,12 @@ export async function missingBetween(tx: Tx, c: Copy, after: string, upTo: strin
       and e.id <> all(${[...ids]}::text[])
       and (e.home_layer = ${c.layer} or exists (select 1 from claim x where x.subject = e.id and x.layer_id = ${c.layer} offset 0))`;
   return rows.map((r) => r.id);
+}
+
+/** What these were merged into here. */
+export async function mergedInto(tx: Tx, ids: readonly string[]): Promise<string[]> {
+  await seePublic(tx);
+  return (await tx<{ root: string }[]>`select distinct root from entity_merge where member = any(${[...ids]}::text[])`).map((r) => r.root);
 }
 
 /** Merged there is merged here, and split there is split here, unless a steward of this graph decided otherwise. */
@@ -160,6 +188,12 @@ export async function forget(tx: Tx, c: Copy, gone: readonly string[]): Promise<
         and not exists (select 1 from claim x where x.subject = e.id offset 0) and not exists (select 1 from claim x where x.object_id = e.id offset 0)`
   ).map((r) => r.id);
   if (alone.length) {
+    // What was merged into it there has nothing said about it, and goes with it.
+    alone.push(...(
+      await tx<{ id: string }[]>`
+        select e.id from entity_merge m join entity e on e.id = m.member where m.root = any(${alone}::text[]) and e.home_layer = ${c.layer} and e.id <> all(${alone}::text[])
+          and not exists (select 1 from claim x where x.subject = e.id offset 0) and not exists (select 1 from claim x where x.object_id = e.id offset 0)`
+    ).map((r) => r.id));
     // What was joined to it stands on its own again.
     const joined = await tx<{ id: string; merged_into: string; layer: string | null }[]>`
       select e.id, e.merged_into, case when l.scope = 'public' then null else l.id end as layer

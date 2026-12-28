@@ -27,6 +27,8 @@ const SILENCE_MS = 40_000;
 const text = (max: number) => z.string().transform((s) => s.replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, max));
 const cardShape = z.object({
   rebox: z.literal('v0'),
+  /** How it hands out its copy (COPY_FORMAT in copy.ts); a graph from before that was said does not say. */
+  copy: z.number().int().min(1).max(1_000_000).default(1),
   id: z.string().regex(/^rbxs_[0-9a-f]{20}$/),
   key: z.string().max(500),
   name: text(100),
@@ -45,6 +47,7 @@ const entryShape = z.object({
   facts: z.array(
     z.object({ predicate: z.string().max(100), object: z.string().max(300).optional(), value: z.unknown(), from: z.string().optional(), to: z.string().optional(), evidence: z.array(z.unknown()).max(20).optional() }),
   ),
+  known_as: z.array(z.object({ predicate: z.string().max(100), value: z.unknown(), graph: z.string().max(100) })).max(1000).optional(),
 });
 export type Entry = z.infer<typeof entryShape>;
 const pageShape = z.object({ entries: z.array(entryShape), next: entityId.nullable() });
