@@ -2,9 +2,10 @@
  * Facts and entries that only a space can see, written with the same body as a change to the public
  * graph (CONTRACTS §19, §21). `set` states a fact in the space; there it stands in front of what the
  * graph says, for those who see the space and nobody else. `remove` takes the space's own fact back.
+ * `rehearsal` checks all of it and writes nothing.
  */
 import { randomUUID } from 'node:crypto';
-import { alreadyHere, identityOf, prepare, privateChangesBody, type Target } from '../changes.js';
+import { alreadyHere, identityOf, prepare, privateChangesBody, rolledBack, type Target } from '../changes.js';
 import type { Db } from '../db.js';
 import { entityRefs } from '../entities.js';
 import { badRequest } from '../errors.js';
@@ -17,7 +18,7 @@ import type { Space } from './access.js';
 import { addRecords, placeOf, type Wanted } from './entries.js';
 import { ensureSpace, logEvents, newId, parse } from './util.js';
 
-export async function editFacts(db: Db, writer: Writer, vocab: Vocab, s: Space, raw: unknown): Promise<{ published: true; entities: Record<string, string>; action: string | null }> {
+export async function editFacts(db: Db, writer: Writer, vocab: Vocab, s: Space, raw: unknown, how: { via?: string; rehearsal?: true } = {}): Promise<{ published: true; entities: Record<string, string>; action: string | null }> {
   const body = prepare(parse(privateChangesBody, raw), vocab);
   const place = placeOf(s);
   const added = Object.entries(body.new).map(([key, { kind }]) => {
@@ -27,7 +28,7 @@ export async function editFacts(db: Db, writer: Writer, vocab: Vocab, s: Space, 
     return { key, entry: { kind, name: name.trim(), keys } satisfies Wanted };
   });
   const ids = await db.withView(s.view, async (tx) => {
-    await ensureSpace(tx, s);
+    if (!how.rehearsal) await ensureSpace(tx, s);
     // Whatever its people can already see is the entry to add to, wherever it is kept.
     const matches = await inspectKeys(tx, added.map((a) => a.entry));
     if (matches.some((m) => m.review)) throw badRequest('These identifiers disagree. Check the existing entries before adding another.');
@@ -41,7 +42,7 @@ export async function editFacts(db: Db, writer: Writer, vocab: Vocab, s: Space, 
   const idOf = (t: Target) => ('id' in t ? t.id : ids.get(t.new)!);
   const ref = (t: Target) => ('id' in t ? { id: t.id } : { mint: { id: ids.get(t.new)!, kind: body.new[t.new]!.kind } });
 
-  const meta = { note: body.note ?? null, action: randomUUID() };
+  const meta = { note: body.note ?? null, via: how.via ?? null, action: randomUUID() };
   const claims = body.changes
     .filter((c) => c.op === 'set')
     .map((c) => {
@@ -57,7 +58,12 @@ export async function editFacts(db: Db, writer: Writer, vocab: Vocab, s: Space, 
         evidence: body.source ? [{ url: body.source }] : null,
       };
     });
-  if (claims.length) await writer.write({ layer: s.layer, claims }, { ...s.actor, meta });
+  const write = (more: Partial<Space['actor']> = {}) => writer.write({ layer: s.layer, claims }, { ...s.actor, meta, ...more });
+  if (how.rehearsal) {
+    if (claims.length) await rolledBack((undo) => write({ rehearsal: true, after: undo }));
+    return { published: true, entities: Object.fromEntries(ids), action: null };
+  }
+  if (claims.length) await write();
 
   const removed = body.changes.filter((c) => c.op === 'remove');
   await db.withView(s.view, async (tx) => {

@@ -49,6 +49,40 @@
   opacity: 0.6;
 }
 
+.choosing .change-line {
+  grid-template-columns: 18px 110px minmax(0, 1fr);
+}
+
+.choosing .change-subject {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.choosing .checkbox {
+  align-self: start;
+  margin-top: 2px;
+}
+
+.choosing .change-subject .checkbox {
+  align-self: center;
+  margin-top: 0;
+}
+
+.queue-by:has(.space-tag) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.same-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
 .note {
   color: var(--ink-2);
   text-wrap: pretty;
@@ -329,6 +363,10 @@ a.note {
 
   .change-line {
     grid-template-columns: 88px minmax(0, 1fr);
+  }
+
+  .choosing .change-line {
+    grid-template-columns: 18px 88px minmax(0, 1fr);
   }
 }
 

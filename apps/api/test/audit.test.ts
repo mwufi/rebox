@@ -58,6 +58,8 @@ const ELSEWHERE = [
   /^\w+ \/v0\/connections/,
   // What someone has the server watch for them, too.
   /^\w+ \/v0\/me\/monitors/,
+  // What is approved is an edit, and the proposal keeps which of it was declined.
+  /^\w+ \/v0\/me\/proposals/,
   /^\w+ \/internal\//,
   /^(GET|POST) \/auth\//,
   /^POST \/v0\/auth\/(start|invite)$/,

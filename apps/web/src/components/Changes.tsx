@@ -1,4 +1,5 @@
 /** What a change does to the graph, one line per fact: the old value struck out, the new one after it. */
+import type { ReactNode } from 'react';
 import type { EntityRef, FactState, NewRef, Predicate } from '../api';
 import { labelOf } from '../lib/facts';
 import { factWhen, formatText, isUrlLike, kindLabel, oneKind, valueText } from '../lib/format';
@@ -11,6 +12,8 @@ export interface ChangeLine {
   object: EntityRef | NewRef | null;
   before: FactState | null;
   after: FactState | null;
+  /** Stands in front of the line, to choose it. */
+  mark?: ReactNode;
 }
 
 const isNew = (e: EntityRef | NewRef): e is NewRef => 'new' in e;
@@ -49,6 +52,7 @@ function Line({ line, label, meta }: { line: ChangeLine; label: string; meta?: P
   const [was, now] = [before && words(before, line, meta), after && words(after, line, meta)];
   return (
     <div className="change-line">
+      {line.mark}
       <span className="muted">{label}</span>
       <span className="change-values">
         {line.object && (after ? <Thing entity={line.object} /> : <del>{('new' in line.object ? null : <Thing entity={line.object} />) ?? line.object.name}</del>)}
@@ -69,11 +73,14 @@ export function Changes({ lines, about }: { lines: ChangeLine[]; about?: string 
     <div className="changes">
       {[...groups].map(([key, own]) => {
         const subject = own[0]!.subject;
+        // The name of a new thing is said by its heading.
+        const naming = isNew(subject) ? own.find((l) => l.predicate === 'name') : undefined;
         const rest = isNew(subject) ? own.filter((l) => l.predicate !== 'name') : own;
         return (
           <div key={key} className="change-group">
             {key !== about && (
               <div className="change-subject">
+                {naming?.mark}
                 <Thing entity={subject} />
               </div>
             )}

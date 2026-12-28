@@ -100,6 +100,10 @@ export interface AccountActor {
   userId: string;
   /** Recorded with a change to the Team space. */
   meta?: EditMeta;
+  /** A change being tried out: as for people, a removal is not told of. */
+  rehearsal?: boolean;
+  /** Runs in the same transaction, after the write; throwing undoes the write. */
+  after?: () => Promise<void>;
   /** May write firm/*. */
   team: boolean;
   /** There is an end to what they may keep in their own layers. */
@@ -530,6 +534,7 @@ async function upsertPersonClaims(tx: Tx, layer: ParsedLayer, actor: AccountActo
   if (layer.scope === 'user') {
     const written = await upsertClaims(tx, layer.id, null, null, rows);
     if (actor.kind === 'user' && actor.limited && written) await checkRoom(tx, actor.userId);
+    if (actor.kind === 'user') await actor.after?.();
     return written;
   }
   const keys = rows.map((r) => r.row as unknown as ClaimKey);
@@ -538,6 +543,7 @@ async function upsertPersonClaims(tx: Tx, layer: ParsedLayer, actor: AccountActo
   const action =
     written > 0 ? await recordEdits(tx, layer.id, actor.userId, before, await claimStates(tx, layer.id, keys), actor.meta ?? {}) : null;
   if (actor.kind === 'people') await actor.then?.(tx, action);
+  else await actor.after?.();
   return written;
 }
 
@@ -630,7 +636,7 @@ export function createWriter(db: Db, vocabCache: VocabCache): Writer {
       try {
         const result = await db.withView(view, async (tx) => {
           await checkProvenance(tx, actor, parsed);
-          if (layer.scope !== 'user' && !(actor.kind === 'people' && actor.rehearsal)) {
+          if (layer.scope !== 'user' && !(byPerson(actor) && actor.rehearsal)) {
             kept = await withoutRemoved(tx, actor, parsed.worker, claims, [...mints.keys()], vocab);
             if (kept.length < claims.length) {
               ({ mints } = collectMints(kept));

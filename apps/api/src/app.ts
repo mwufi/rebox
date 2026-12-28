@@ -37,6 +37,7 @@ import { questionRoutes } from './routes/questions.js';
 import { readRoutes } from './routes/read.js';
 import { monitorRoutes } from './routes/monitors.js';
 import { pageRoutes } from './routes/pages.js';
+import { proposalRoutes } from './routes/proposals.js';
 import { removalRoutes } from './routes/removals.js';
 import { PROOF_PATH, SERVER_PATH, serverRoutes } from './routes/server.js';
 import { shareRoutes } from './routes/shares.js';
@@ -189,6 +190,7 @@ export function createApp(given: Deps) {
   app.route('/', pageRoutes(deps));
   app.route('/', monitorRoutes({ ...deps, log }));
   app.route('/', assistantRoutes(deps));
+  app.route('/', proposalRoutes(deps));
   app.route('/', appRoutes(deps));
   app.route('/', syncRoutes(deps));
   app.route('/', liveRoutes(deps));

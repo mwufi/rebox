@@ -181,6 +181,13 @@ const ROUTES: Walk[] = [
   { route: 'DELETE /v0/me/monitors/:id', allowed: signedIn, own: true },
   { route: 'GET /v0/me/monitors/:id/events', allowed: signedIn, own: true },
   { route: 'POST /v0/me/monitors/:id/read', allowed: signedIn, own: true },
+  { route: 'GET /v0/me/proposals', allowed: signedIn, own: true },
+  // An assistant alone proposes and takes back, from inside /mcp.
+  { route: 'POST /v0/me/proposals', allowed: [] },
+  { route: 'POST /v0/me/proposals/:id/withdraw', allowed: [] },
+  { route: 'GET /v0/me/proposals/:id', allowed: signedIn, own: true },
+  { route: 'POST /v0/me/proposals/:id/approve', allowed: signedIn, own: true },
+  { route: 'POST /v0/me/proposals/:id/decline', allowed: signedIn, own: true },
   { route: 'GET /v0/connections', allowed: signedIn, own: true },
   { route: 'POST /v0/connections', allowed: team, own: true },
   { route: 'PATCH /v0/connections/:id', allowed: team, own: true },

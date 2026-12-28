@@ -49,6 +49,8 @@ export interface EditMeta {
   note?: string | null;
   suggestion?: string | null;
   approvedBy?: string | null;
+  /** The assistant that proposed it to the person who made it. */
+  via?: string | null;
   /** The action this one reverses. */
   undoes?: string | null;
   /** Adds to this action instead of starting one: a file comes in many batches and is undone as one. */
@@ -76,9 +78,9 @@ export async function recordEdits(
   const action = meta.action ?? randomUUID();
   await tx`
     insert into edit (action, layer_id, claim_id, subject, predicate, object_id, source_ref, actor, before, after,
-                      note, suggestion_id, approved_by, undoes)
+                      note, suggestion_id, approved_by, via, undoes)
     select ${action}, ${layer}, x.claim_id, x.subject, x.predicate, x.object_id, x.source_ref, ${actor}, x.before, x.after,
-           ${meta.note ?? null}, ${meta.suggestion ?? null}::bigint, ${meta.approvedBy ?? null}, ${meta.undoes ?? null}
+           ${meta.note ?? null}, ${meta.suggestion ?? null}::bigint, ${meta.approvedBy ?? null}, ${meta.via ?? null}, ${meta.undoes ?? null}
     from jsonb_to_recordset(${tx.json(rows as never)}::jsonb) as x(
       claim_id bigint, subject text, predicate text, object_id text, source_ref text, before jsonb, after jsonb)`;
   return action;

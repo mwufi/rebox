@@ -95,6 +95,7 @@ export function History({ id, onChange }: { id: string; onChange?: () => void })
                 ) : e.type === 'edit' ? (
                   <>
                     <b>{e.by.name ?? e.by.id}</b>
+                    {e.via && <span className="muted"> with {e.via}</span>}
                     {e.undoes && ' took back a change'}
                     {e.layer !== PEOPLE && ' in the Team space'}
                     {e.approved_by && <span className="muted"> approved by {e.approved_by.name ?? e.approved_by.id}</span>}

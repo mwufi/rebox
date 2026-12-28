@@ -658,7 +658,7 @@ export interface Assistant {
   id: string;
   name: string;
   sees: Reach;
-  /** May add notes, and make and change views, in the private spaces it sees. */
+  /** May add notes, make and change views in the private spaces it sees, and suggest changes to its person. */
   writes: boolean;
   /** The site of one that signed in, `localhost` for one on a computer; null for one that was given a key. */
   from?: string | null;
@@ -823,6 +823,8 @@ export interface Suggestion {
   id: number;
   created_at: string;
   author: { id: string; name: string | null };
+  /** The assistant that worked it out for them. */
+  via?: string | null;
   note: string | null;
   source: string | null;
   status: 'open' | 'accepted' | 'declined' | 'withdrawn';
@@ -840,6 +842,22 @@ export interface Suggestion {
     current: FactState | null;
   }[];
 }
+/** Changes an assistant proposes to the signed-in person, who alone sees them and decides (§30). */
+export interface Proposal {
+  id: number;
+  created_at: string;
+  /** What the assistant is called. */
+  via: string;
+  /** Who would see the facts. */
+  who: 'everyone' | 'team' | 'me';
+  status: 'open' | 'decided' | 'withdrawn';
+  note: string | null;
+  source: string | null;
+  /** `needs`: the changes that have to be approved with it, because they add what it is about. */
+  changes: (Suggestion['changes'][number] & { status: 'open' | 'approved' | 'declined'; needs: number[] })[];
+  /** By the key of a new thing: entries that have its name already. */
+  same_name: Record<string, EntityRef[]>;
+}
 /** Something a suggestion would add. */
 export interface NewRef {
   new: string;
@@ -854,6 +872,8 @@ export interface EditEvent {
   at: string;
   by: Person;
   approved_by: Person | null;
+  /** The assistant that proposed it to them. */
+  via?: string | null;
   layer: string;
   note: string | null;
   undoes: string | null;
@@ -1140,6 +1160,10 @@ export function createClient(opts: ClientOptions = {}) {
       call<{ suggestions: Suggestion[]; next: string | null }>('GET', `/v0/suggestions${qs({ status: p.status, before: p.before })}`, p),
     accept: (id: number) => call<Suggestion & { action: string | null }>('POST', `/v0/suggestions/${id}/accept`, { body: {} }),
     decline: (id: number, reason?: string) => call<Suggestion>('POST', `/v0/suggestions/${id}/decline`, { body: reason ? { reason } : {} }),
+    proposals: (o: Sig = {}) => call<{ proposals: Proposal[]; next: string | null }>('GET', '/v0/me/proposals?limit=100', o),
+    approveProposal: (id: number, body: { changes: number[]; taken_down?: true }) =>
+      call<{ proposal: Proposal; published: boolean; action?: string | null }>('POST', `/v0/me/proposals/${id}/approve`, { body }),
+    declineProposal: (id: number, changes: number[]) => call<Proposal>('POST', `/v0/me/proposals/${id}/decline`, { body: { changes } }),
     withdraw: (id: number) => call<Suggestion>('POST', `/v0/suggestions/${id}/withdraw`, { body: {} }),
     askRemoval: (id: string, reason: string) => call<{ id: number }>('POST', `/v0/entities/${enc(id)}/removal-request`, { body: { reason } }),
     removals: (p: { status?: Removal['status'] } & Sig = {}) => call<Removal[]>('GET', `/v0/removals${qs({ status: p.status })}`, p),

@@ -214,19 +214,20 @@ export async function publish(
 
 class Rehearsed extends Error {}
 
-/** Runs the whole write and rolls it back, so a suggestion that could never be accepted is refused now. */
-export async function rehearse(deps: { db: Db; writer: Writer }, vocab: Vocab, body: Changes, userId: string): Promise<void> {
+/** Runs a write that ends by calling `undo` inside its transaction, so that nothing of it stays. */
+export async function rolledBack(write: (undo: () => Promise<never>) => Promise<unknown>): Promise<void> {
   try {
-    await publish(deps, vocab, body, {
-      userId,
-      rehearsal: true,
-      then: async () => {
-        throw new Rehearsed();
-      },
+    await write(async () => {
+      throw new Rehearsed();
     });
   } catch (err) {
     if (!(err instanceof Rehearsed)) throw err;
   }
+}
+
+/** Runs the whole write and rolls it back, so a suggestion that could never be accepted is refused now. */
+export async function rehearse(deps: { db: Db; writer: Writer }, vocab: Vocab, body: Changes, userId: string): Promise<void> {
+  await rolledBack((undo) => publish(deps, vocab, body, { userId, rehearsal: true, then: undo }));
 }
 
 export const alreadyHere = (found: ReadonlyMap<string, EntityRef>) => {

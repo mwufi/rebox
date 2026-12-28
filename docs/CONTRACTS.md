@@ -475,7 +475,7 @@ A person gets in through a provider, a link, or the setup link. Whatever the way
 - A new thing gets the id the worker would mint for the same identity (§3), or a random one when it has none. If something of that kind already has the same website, domain or handle, the request is refused with the entity to use. A suggestion that hits this when it is accepted adds its facts to the existing entity, which keeps its name.
 - **Suggestions** need a source or a note. They are checked in full when filed (the write is run and rolled back), are visible only to their author and to stewards, and are not claims until accepted. Accepting publishes them under the author's name with `approved_by`. An account can have 100 open, and 100 open duplicate reports.
 - `current` on each change of a suggestion is what the public graph says at that moment.
-- **History** events have a `type`: `edit` (`id`, `by`, `approved_by`, `note`, `layer`, `undoes`, `undone`, `changes: [{subject, predicate, object, before, after}]`, the first 50 of `total`), `merge` / `split` (`from`, `into`, `by`, `undone`; `/v0/admin/split` takes back a merge that is not undone), and `bot` (`worker`, `source`, `layer`, `facts` first written that day). Row-level security applies: Team edits show only to the Team.
+- **History** events have a `type`: `edit` (`id`, `by`, `approved_by`, `via` (the assistant that proposed it to `by`, §30), `note`, `layer`, `undoes`, `undone`, `changes: [{subject, predicate, object, before, after}]`, the first 50 of `total`), `merge` / `split` (`from`, `into`, `by`, `undone`; `/v0/admin/split` takes back a merge that is not undone), and `bot` (`worker`, `source`, `layer`, `facts` first written that day). Row-level security applies: Team edits show only to the Team.
 - **Undo** puts back every fact the action changed, as a new action. It is refused while a newer change to any of them stands, except for an import (§22), which leaves those facts as they are and counts them in `kept`. On the public graph a steward may undo anything, and a person who may publish their own; in the Team space anyone in the Team. Undoing the change that created a page removes the page if nothing else mentions it; if something does, the page stays and keeps its name, which `kept` counts too.
 - `you.waiting` on the card of a steward counts open suggestions, review items and removal requests.
 
@@ -643,11 +643,11 @@ Editors and up. A member may not, even where public editing is open (§17): a fi
 - A refresh token that is used again after its successor was ends the assistant (`assistant.ended`, reason `token_reused`). Within a minute it is only refused, and while the successor is unused it gives another pair, since the first answer may have been lost. One that has not been back for 90 days has to ask again.
 - Claude on the web calls from Anthropic's network, so it can only connect to a graph with an address and a certificate that work on the internet. Claude Code signs in from the person's own computer.
 
-**Tools.** `about_graph`, `search`, `get_entry`, `find_entries`, `explore_graph`, `inspect_sources` and `resolve_identity` for everyone. Use `read_pipeline` for a visible private space. `add_note` requires `writes`. `try_view` runs the blocks of a view (§27) without saving; with a private space in sight, `list_views` and `read_view` read the saved ones; with `writes`, `save_view` and `delete_view` keep them. `writes` reaches private spaces only, never what everyone sees.
+**Tools.** `about_graph`, `search`, `get_entry`, `find_entries`, `explore_graph`, `inspect_sources` and `resolve_identity` for everyone. Use `read_pipeline` for a visible private space. `add_note` requires `writes`. `try_view` runs the blocks of a view (§27) without saving; with a private space in sight, `list_views` and `read_view` read the saved ones; with `writes`, `save_view` and `delete_view` keep them, and `suggest_changes`, `read_suggestions` and `withdraw_suggestion` propose changes to facts (§30).
 
 - A tool has no access of its own. It calls the routes in this document inside the same process, as the caller, so row-level security and every check on a role hold for it as they do for a browser. A new tool must do the same.
 - Answers are JSON in words a person uses, and each fact says `who_can_see` it: Everyone (All members), Team, Only me. Entries say it when it is not everyone.
-- `writes` allows notes and views (§27) in the spaces the key sees, and nothing else: there is no way for an assistant to change, or suggest a change to, what everyone sees. So a page that tries to talk an assistant into telling what it knows finds no tool here to do it with. A note keeps the assistant's name in `via`, beside its `author`.
+- `writes` allows notes and views (§27) in the spaces the key sees, and proposing changes to its own person (§30). There is no way for an assistant to change a fact, or to put anything where everyone sees it. So a page that tries to talk an assistant into telling what it knows finds no tool here to do it with: a proposal is read by that person alone until they approve it. A note keeps the assistant's name in `via`, beside its `author`.
 - Limits (§52): a question counts once, as a search does, however many routes it takes to answer.
 
 ## 24. Connections (migration 0034)
@@ -813,6 +813,28 @@ The question is that of `POST /v0/graph` (§25), and only this much of it can be
 - **When it goes wrong.** Only a whole answer counts as progress. After a failed or partial one the next look starts from the last whole one, after 1, 5, 15 and then 60 minutes. A monitor is held by one process at a time, for five minutes at most, so a restart or a second process neither skips nor repeats an event.
 - **Kept.** Events are kept as long as the monitor. The memory of one that is no longer true goes after 180 days.
 - Its `GET`s count as searches (§52).
+
+## 30. Changes an assistant proposes (migration 0210)
+
+A person tells their assistant some news. The assistant proposes what it changes in the graph as one set, and the person approves all of it or some of it. `apps/api/src/proposals.ts` holds it.
+
+| Method + path | Effect |
+| --- | --- |
+| `POST /v0/me/proposals {"who": "everyone"\|"team"\|"me", "changes", "new?", "note?", "source?", "replaces?"}` | an assistant with `writes`, from inside `/mcp` only: `changes` and `new` as in `POST /v0/edits`, at most 50. `who` would see the facts → `201 Proposal`. `replaces` withdraws an earlier one of its own |
+| `GET /v0/me/proposals?status=open&limit=&before=` | account: what its assistants propose → `{proposals, next}`. `status`: `open`, `decided`, `withdrawn` or `any` |
+| `GET /v0/me/proposals/:id` | account |
+| `POST /v0/me/proposals/:id/approve {"changes?": [position], "taken_down?"}` | account: writes those changes, or all that are open → `{proposal, published, entities, action}` |
+| `POST /v0/me/proposals/:id/decline {"changes?": [position]}` | account → `Proposal` |
+| `POST /v0/me/proposals/:id/withdraw` | the assistant that made it |
+
+**Proposal**: `{id, created_at, via, who, status, note, source, changes, same_name}`. Each change is one of a suggestion (§19) with its own `status` (`open`, `approved`, `declined`) and `needs`: the changes that name the new things it is about. `same_name` lists, by the key of a new thing, entries that have its name already.
+
+- **Nothing in a proposal is a fact.** It lives in the layer `user/<id>/proposals`, under row-level security, so only that person reads it, whoever its facts would be for. This is not the queue of §19, which stewards read: an assistant may have seen things its person would not tell them. An assistant reads only what it proposed itself.
+- **Only the person approves.** An assistant and an app key get a 403, also from inside `/mcp`. What is approved is written as the person's own change by the code of §19 or §21, with every check made again. So with `suggest` only, what is for everyone goes on to a steward. History, and the suggestion a steward sees, keep the assistant's name in `via`.
+- **Some of it.** Approving a change also approves what it `needs`. Declining a new thing also declines what is about it. The rest stays open, and a new thing approved earlier is the same entry later. Where it went to a steward, what is about it waits until they accept it (409).
+- A proposal is checked in full when it is made (the write is run and rolled back), so nobody is asked about something that cannot be written. It is refused when the graph says all of it already, or does not say what it would take back. What a change to a link leaves out (its dates, its details) stays as it is.
+- Something new with the website or handle of an entry that is here is that entry, both when it is proposed and when it is approved.
+- One decision at a time: a second click or another tab gets a 409. An account can have 100 open. Taking an entry down (§20) deletes the proposals about it.
 
 ## 50. Starter templates (migration 0051)
 
