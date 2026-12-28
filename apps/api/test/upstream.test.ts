@@ -134,6 +134,11 @@ describe('following', () => {
     await pub.post('/v0/admin/merge', { from: c('beta-labs'), into: c('beta') }, admin);
     await until(() => page(c('beta')), (v) => v.merged_from?.length);
     expect(said(await page(p('bo')), 'worked_at')).toEqual([c('beta')]);
+    // A bot there goes on writing under the id that was merged away.
+    await pub.write('public/test', [fact(c('beta-labs'), 'description', 'Still Labs')]);
+    expect(said(await until(() => page(c('beta')), (v) => said(v, 'description').length > 0), 'description')).toEqual(['Still Labs']);
+    await pub.write('public/test', [fact(c('beta-labs'), 'description', 'Still Labs', { retract: true })]);
+    expect(said(await until(() => page(c('beta')), (v) => !said(v, 'description').length), 'description')).toEqual([]);
     await pub.post('/v0/admin/split', { id: c('beta-labs') }, admin);
     await until(() => page(c('beta')), (v) => !v.merged_from?.length);
     expect(said(await page(p('bo')), 'worked_at')).toEqual([c('beta-labs')]);

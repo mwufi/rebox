@@ -344,7 +344,7 @@ A Rebox server holds one graph with its own vocabulary. An explorer served from 
 
 | Method + path | Returns |
 | --- | --- |
-| `GET /v0/server` | `{"rebox": "v0", "id", "key", "name", "description", "licence", "contact", "access": "public"\|"private", "writes", "joining", "sign_in": [{"id", "name"}], "setup"?, "kinds": [kind], "you": {"role", "can_read", "can"}}` |
+| `GET /v0/server` | `{"rebox": "v0", "copy", "id", "key", "name", "description", "licence", "contact", "access": "public"\|"private", "writes", "joining", "sign_in": [{"id", "name"}], "setup"?, "kinds": [kind], "you": {"role", "can_read", "can"}}` |
 | `GET /v0/server/proof?nonce=<32 hex>&origin=<address>` | `{"id", "key", "origin", "signature"}`; 409 when `origin` is not one of `REBOX_ORIGINS` |
 
 - `GET /v0/server`, `/v0/server/proof` and `/health` answer without a token on every server, so an explorer can tell a private server from a missing one. A token that is not valid is still a 401.
@@ -729,7 +729,7 @@ App keys (§26) open the reads and `run`.
 
 **Questions to fill in.** A `connections` block whose `question` has places left open, plus the inputs that fill them, is a reusable question. It is kept in a template file, which a steward can install on a running graph (migration 0140, [TEMPLATES.md](TEMPLATES.md)). Filled in, it is an ordinary body of `POST /v0/graph`, and it is saved as a block here or as an `@graph` view (§16) like any other. So a saved answer never depends on the definition it came from, and does not change when that does.
 
-## 28. Following a public graph (migrations 0120, 0121 and 0123)
+## 28. Following a public graph (migrations 0120, 0121, 0123 and 0200)
 
 A graph can keep a live copy of a public one, such as a firm's own server of an open graph, with everything private to it on top. People then ask only their own server, so the public graph never learns what they look at, and one question can span both. `apps/api/src/upstream/` holds it.
 
@@ -740,6 +740,7 @@ A graph can keep a live copy of a public one, such as a firm's own server of an 
 | `DELETE /v0/upstreams/:id` | owner: stops, and takes the copy out |
 
 - **What is copied** is what the public graph says (PROTOCOL.md, "Copy"), not its sources one by one. It goes to a layer of its own, `public/<name>`, by a bot of its own with trust 0.9: over other bots, under people, and under everything in a private space (§2). The first evidence of each fact is the entry's page there.
+- **Copies are not passed on.** A graph hands out only what it says itself, so what it has from another graph has to come from that graph. Without this, two graphs that follow each other would keep withdrawn facts alive, and a bot could not correct its own graph. An entry that the other graph only links to, or has no name for, comes with the name and identities it knows it by (`known_as`). A second bot of the copy's layer writes those, with trust 0: anyone who names the entry wins, and they are never handed on.
 - **Ids are the same on both.** An entry that this graph's own bots or people had under another id is merged into the copy's when a website, handle or other identity says that they are the same (§4), by the rules of §21. A private entry is joined by its own space, as always.
 - **It stays current.** The server listens to the other's stream and reads each changed entry again, so new facts, corrections, withdrawals, merges, splits and takedowns arrive within seconds. After a break it goes on where it was. One API process follows a graph at a time.
 - **This graph has the last word on itself.** A merge or split made here by a steward stands. What was taken down here (§20) stays out.

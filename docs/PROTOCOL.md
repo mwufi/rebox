@@ -111,12 +111,14 @@ data: {"changes":[{"op":"insert","layer_id":"user/zen/sessions","subject":"local
 - 20 streams for an account, 10 for an address without one; 429 past that.
 - Without streaming, `GET /v0/changes?after=<seq>` still answers in pages. It can miss a change that was saved out of order; the stream cannot.
 
-## 5. Copy: the whole public graph
+## 5. Copy: what a public graph says
 
 A server that keeps a copy of a public graph (CONTRACTS §28) reads it here. Anyone may, without a key. A graph for its members only answers 403.
 
-- `GET /v0/copy?after=<id>&limit=<1-200>` → `{"entries": [Entry], "next": id | null}`: every entry, in the order of ids compared byte by byte. A page can hold fewer than `limit` when its entries have much to say; only `next: null` is the end.
-- `POST /v0/copy {"ids": [up to 200]}` → `{"entries": [Entry], "gone": [id], "rest": [id]}`: these entries as they are now. `gone` are not on the public graph (any more), or everything said about them was withdrawn; `rest` did not fit, so ask for them again.
+**A graph hands out only what it says itself.** What it has copied from graphs that it follows is left out; to have that too, follow those graphs. Otherwise two graphs that follow each other would keep a fact alive between them after the one that said it took it back.
+
+- `GET /v0/copy?after=<id>&limit=<1-200>` → `{"entries": [Entry], "next": id | null}`: every entry the graph itself speaks of, in the order of ids compared byte by byte. A page can hold fewer than `limit` when its entries have much to say; only `next: null` is the end.
+- `POST /v0/copy {"ids": [up to 200]}` → `{"entries": [Entry], "gone": [id], "rest": [id]}`: these entries as they are now. `gone` are not on the public graph (any more), or it says nothing itself about them (any more); `rest` did not fit, so ask for them again.
 
 ```json
 { "id": "rbx:person:ana", "facts": [
@@ -125,9 +127,11 @@ A server that keeps a copy of a public graph (CONTRACTS §28) reads it here. Any
 ```
 
 - `facts` is what the graph says after weighing its sources: one answer for each fact, with up to three pieces of evidence. Facts are listed with the entry they start from, never with the one a link points at.
+- An entry that a link leads to is there even when the graph says nothing else about it. One that the graph has no name for itself has `known_as`: `[{"predicate", "value", "graph"}]`, the name and identities (such as `domain`) that it was copied with, and the id of the server they came from. Use them to recognise the entry and as its name while you have no other. Do not hand them on, and leave out the ones whose `graph` is yours.
 - An entry merged into another has `merged_into` and no facts; the other has them all. `object` can name an entry that has been merged since.
 - Only what everyone sees is in it, whoever asks.
-- To keep a copy: take a cursor from `GET /v0/live`, read all the pages, then go on from that cursor and ask again for the `subject` of every change (and the `object_id` of a `merge` or `split`). Replace what you hold about an entry with the answer. After `reset`, read all the pages again.
+- To keep a copy: take a cursor from `GET /v0/live`, read all the pages, then go on from that cursor and ask again for the `subject` and the `object_id` of every change, and for the entry that one of them turns out to be `merged_into`. Replace what you hold about an entry with the answer. After `reset`, read all the pages again.
+- `copy` in `GET /v0/server` is the format: 2 is the one described here, and a server that does not say has the one before, which also passed on what it had copied. When the number changes, read all the pages again: no change tells about what is left out now.
 
 ## Limits and errors
 

@@ -11,7 +11,7 @@ import { ApiError, badRequest, conflict, notFound } from '../errors.js';
 import type { Identity } from '../identity.js';
 import { META, OWN, predicate, type PredicateIn } from '../routes/vocabulary.js';
 import type { VocabCache } from '../vocab.js';
-import { applyEntries, forget, missingBetween, type Copy } from './apply.js';
+import { applyEntries, forget, mergedInto, missingBetween, type Copy } from './apply.js';
 import { originOf, remoteAt, UpstreamError, type Card, type Remote } from './client.js';
 
 export interface UpstreamDeps {
@@ -30,6 +30,9 @@ export interface UpstreamRow {
   name: string;
   layer_id: string;
   worker_id: string;
+  /** Null until it is followed for the first time since names are borrowed (migration 0200). */
+  names_worker_id: string | null;
+  copy_format: number;
   copy_after: string | null;
   cursor: string | null;
   copied: number;
@@ -52,7 +55,7 @@ const TRUST = 0.9;
 /** Entries asked for in one go. */
 const BATCH = 200;
 
-export const copyOf = (u: Pick<UpstreamRow, 'layer_id' | 'worker_id' | 'address'>): Copy => ({ layer: u.layer_id, worker: u.worker_id, origin: u.address });
+const copyOf = (u: UpstreamRow, names: string, self: string): Copy => ({ layer: u.layer_id, worker: u.worker_id, names, self, origin: u.address });
 export const pinOf = (u: Pick<UpstreamRow, 'server_id' | 'server_key'>) => ({ id: u.server_id, key: u.server_key });
 
 /** What went wrong over there, as an answer to a request here. */
@@ -150,13 +153,28 @@ async function learnWords(deps: UpstreamDeps, u: UpstreamRow, remote: Remote, ca
   return skipped;
 }
 
+/** The bot that writes the names this graph has from others, made when it is first needed. */
+async function namesWorker(db: Db, u: UpstreamRow): Promise<string> {
+  if (u.names_worker_id) return u.names_worker_id;
+  const source = u.layer_id.slice('public/'.length);
+  const id = `${source}-names-${String(randomInt(0, 1_000_000)).padStart(6, '0')}`;
+  await db.withView(NO_VIEW, async (tx) => {
+    await tx`
+      insert into worker (id, kind, source, trust, layers, description)
+      values (${id}, 'connector', ${source}, 0, ${[u.layer_id]}, ${`Names of entries that ${u.name} knows from other graphs`})`;
+    await tx`update upstream set names_worker_id = ${id} where id = ${u.id}`;
+  });
+  u.names_worker_id = id;
+  return id;
+}
+
 /** Follows one graph until `signal` aborts or something goes wrong, which it throws. */
 export async function follow(deps: UpstreamDeps, u: UpstreamRow, signal: AbortSignal, heard: (changed: boolean) => Promise<void> = async () => {}): Promise<void> {
   const remote = remoteAt(u.address, deps.local);
-  const c = copyOf(u);
   const card = await remote.card(pinOf(u));
+  const c = copyOf(u, await namesWorker(deps.db, u), (await deps.identity()).id);
   let skipped = new Set((await learnWords(deps, u, remote, card)).map((s) => s.id));
-  const save = (tx: Tx, set: Partial<Pick<UpstreamRow, 'copy_after' | 'cursor' | 'copied'>>) => tx`update upstream set ${tx({ ...set, heard_at: new Date(), error: null })} where id = ${u.id}`;
+  const save = (tx: Tx, set: Partial<Pick<UpstreamRow, 'copy_after' | 'cursor' | 'copied' | 'copy_format'>>) => tx`update upstream set ${tx({ ...set, heard_at: new Date(), error: null })} where id = ${u.id}`;
   const apply: View = NO_VIEW;
 
   /** Learns words that came up since; what stays unknown is left out. */
@@ -187,14 +205,22 @@ export async function follow(deps: UpstreamDeps, u: UpstreamRow, signal: AbortSi
     }
   };
   const readAgain = async (ids: string[]) => {
+    const seen = new Set(ids);
     for (let left = ids; left.length && !signal.aborted; ) {
       const asked = left.slice(0, BATCH);
       const { entries, gone, rest } = await patiently(signal, () => remote.entries(asked));
       if (rest.length >= asked.length) throw new UpstreamError(`${u.name} does not answer what it is asked.`);
       const vocab = await vocabFor(entries);
       const wanted = new Set(asked);
-      await deps.db.withView(apply, (tx) => applyEntries(tx, c, vocab, entries.filter((e) => wanted.has(e.id)), gone.filter((id) => wanted.has(id))));
-      left = [...rest.filter((id) => wanted.has(id)), ...left.slice(BATCH)];
+      // What is said about an entry that was merged is with the one it became, also when both are gone.
+      const became = await deps.db.withView(apply, async (tx) => {
+        const roots = await mergedInto(tx, gone);
+        await applyEntries(tx, c, vocab, entries.filter((e) => wanted.has(e.id)), gone.filter((id) => wanted.has(id)));
+        return roots;
+      });
+      const into = [...became, ...entries.flatMap((e) => e.merged_into ?? [])].filter((id) => !seen.has(id));
+      for (const id of into) seen.add(id);
+      left = [...rest.filter((id) => wanted.has(id)), ...left.slice(BATCH), ...new Set(into)];
     }
   };
 
@@ -202,13 +228,19 @@ export async function follow(deps: UpstreamDeps, u: UpstreamRow, signal: AbortSi
     const first = new AbortController();
     for await (const e of remote.live(null, AbortSignal.any([signal, first.signal]))) {
       if (e.event !== 'ready') continue;
-      Object.assign(u, { cursor: e.cursor, copy_after: '', copied: 0 });
-      await deps.db.withView(NO_VIEW, (tx) => save(tx, { cursor: e.cursor, copy_after: '', copied: 0 }));
+      const start = { cursor: e.cursor, copy_after: '', copied: 0, copy_format: card.copy };
+      Object.assign(u, start);
+      await deps.db.withView(NO_VIEW, (tx) => save(tx, start));
       break;
     }
     first.abort();
     if (signal.aborted) return;
     if (u.cursor === null) throw new UpstreamError(`${u.name} does not say what changes, so it cannot be followed.`);
+  }
+  if (u.copy_format !== card.copy) {
+    const again = { copy_after: '', copied: 0, copy_format: card.copy };
+    Object.assign(u, again);
+    await deps.db.withView(NO_VIEW, (tx) => save(tx, again));
   }
   await copyAll();
   if (signal.aborted) return;
@@ -221,7 +253,8 @@ export async function follow(deps: UpstreamDeps, u: UpstreamRow, signal: AbortSi
       return;
     }
     if (e.event === 'changes') {
-      const about = e.changes.flatMap((ch) => (ch.op === 'merge' || ch.op === 'split' ? [ch.subject, ch.object_id] : [ch.subject]));
+      // The entry at the other end of a link too: it may be there only because of the link.
+      const about = e.changes.flatMap((ch) => [ch.subject, ch.object_id]);
       await readAgain([...new Set(about)].filter((id): id is string => id !== null && /^rbx:[a-z]+:[a-z0-9-]+$/.test(id)));
       if (signal.aborted) return;
       u.cursor = e.cursor;
@@ -256,7 +289,7 @@ const pause = (ms: number, signal: AbortSignal) =>
 
 /** Takes the copy out in steps, and then the last trace of having followed. */
 export async function takeOut(deps: UpstreamDeps, u: UpstreamRow, signal: AbortSignal): Promise<void> {
-  const c = copyOf(u);
+  const c = copyOf(u, u.names_worker_id ?? u.worker_id, '');
   for (let after = ''; !signal.aborted; ) {
     const ids = await deps.db.withView(NO_VIEW, async (tx) => (await missingBetween(tx, c, after, null, [])).sort());
     if (ids.length === 0) break;
@@ -266,7 +299,7 @@ export async function takeOut(deps: UpstreamDeps, u: UpstreamRow, signal: AbortS
   if (signal.aborted) return;
   await deps.db.withView(NO_VIEW, async (tx) => {
     await tx`delete from upstream where id = ${u.id}`;
-    await tx`update worker set status = 'revoked' where id = ${u.worker_id}`;
+    await tx`update worker set status = 'revoked' where id = any(${[u.worker_id, ...(u.names_worker_id ? [u.names_worker_id] : [])]}::text[])`;
   });
 }
 

@@ -114,6 +114,7 @@ The server reads each calendar every hour, straight from the internet over HTTPS
 Your server can keep a live copy of a public Rebox graph, with your private facts on top. As an owner, open **Settings > Public graphs** and enter its address. The first copy takes a few seconds for thousands of entries and longer for a large graph; after that, changes there arrive within seconds. Your people then search only your server. The copy counts towards your disk and your backups.
 
 - The other graph must be open to everyone, answer over HTTPS, and list its address in `REBOX_ORIGINS`.
+- You get what that graph says itself, not what it has copied from others. To have that too, follow those graphs as well.
 - To send facts back, someone with an account there makes a key under **Settings > Apps > Make a key for another graph**, and an owner here pastes it. A key that suggests sends to their review; one from an editor or owner there can publish at once. Nothing is sent by itself: a steward here opens an entry, chooses **Send to** in its menu, and ticks the facts.
 - That key is stored in your database, so it is in its backups too. End it over there at any time.
 - **Stop following** takes the copy out again. What your team said stays.

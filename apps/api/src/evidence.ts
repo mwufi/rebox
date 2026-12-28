@@ -117,7 +117,7 @@ export async function inspectEvidence(tx: Tx, vocab: Vocab, q: z.infer<typeof ev
            case when r.failed_at > k.checked_at then r.failure end as failure
     from claim c join layer l on l.id = c.layer_id
     left join worker wk on wk.id = c.worker_id
-    left join upstream u on u.worker_id = c.worker_id
+    left join upstream u on u.layer_id = c.layer_id
     left join claim_origin o on o.claim_id = c.id and o.layer_id = c.layer_id and o.version_at = c.updated_at
     left join raw_record r on r.layer_id = case when l.scope = 'public' then 'public' else c.layer_id end
       and r.source = o.source and r.external_id = o.external_id
