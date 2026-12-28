@@ -187,6 +187,7 @@ export async function follow(deps: UpstreamDeps, u: UpstreamRow, signal: AbortSi
     }
   };
   const readAgain = async (ids: string[]) => {
+    const seen = new Set(ids);
     for (let left = ids; left.length && !signal.aborted; ) {
       const asked = left.slice(0, BATCH);
       const { entries, gone, rest } = await patiently(signal, () => remote.entries(asked));
@@ -194,7 +195,10 @@ export async function follow(deps: UpstreamDeps, u: UpstreamRow, signal: AbortSi
       const vocab = await vocabFor(entries);
       const wanted = new Set(asked);
       await deps.db.withView(apply, (tx) => applyEntries(tx, c, vocab, entries.filter((e) => wanted.has(e.id)), gone.filter((id) => wanted.has(id))));
-      left = [...rest.filter((id) => wanted.has(id)), ...left.slice(BATCH)];
+      // What is said about an entry that was merged is with the one it became.
+      const into = entries.flatMap((e) => (e.merged_into && !seen.has(e.merged_into) ? [e.merged_into] : []));
+      for (const id of into) seen.add(id);
+      left = [...rest.filter((id) => wanted.has(id)), ...left.slice(BATCH), ...new Set(into)];
     }
   };
 
