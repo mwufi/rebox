@@ -32,7 +32,7 @@
     "@types/node": "22.20.4",
     "@types/react": "18.3.26",
     "@types/react-dom": "18.3.7",
-    "@vitejs/plugin-react": "5.1.4",
+    "@vitejs/plugin-react": "6.4.0",
     "jsdom": "29.1.1",
     "typescript": "5.9.3",
     "vite": "7.3.8",
